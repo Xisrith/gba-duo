@@ -97,6 +97,26 @@ class Gen3Battle private constructor(
     fun isBattleScene(read8: (Long) -> Int, read32: (Long) -> Long): Boolean =
         read8(game.gMain + game.inBattleOffset) and IN_BATTLE != 0 && read32(game.gMain + 4) == game.battleMainCb2
 
+    /** Emu thread, live memory: one loop of [mirror] for the game's full-screen menus (nothing without [Gen3Game.menus]). */
+    fun stepMenus(mirror: MenuMirror, read8: (Long) -> Int, read32: (Long) -> Long) {
+        val menus = game.menus ?: return
+        val screens = menus.screens
+        val callback2 = read32(game.gMain + 4)
+        val settled = Gen3Menus.fadeSettled(read32(menus.paletteFade + 4))
+        val inBattle = read8(game.gMain + game.inBattleOffset) and IN_BATTLE != 0
+        val fromBattle = inBattle && screens.battleCommands.isNotEmpty() &&
+            read32(game.execFlags) and 1L != 0L && read8(game.bufferA) in screens.battleCommands
+        val fromStartMenu = screens.startMenuCallbacks.isNotEmpty() && read32(menus.startMenuCallback) in screens.startMenuCallbacks
+        // Only while a fade is under way: either can still be set for a moment once the game is back home.
+        val opening = (fromBattle || fromStartMenu) && !settled
+        val home = callback2 == game.battleMainCb2 || callback2 == menus.overworldCb2
+        mirror.step(callback2 in screens.callbacks, opening, home, settled)
+    }
+
+    /** Render thread: the padding colour's palette RAM index for the mirrored screen in [snapshot], or -1 on another. */
+    fun mirrorPadding(snapshot: ByteBuffer): Int =
+        game.menus?.screens?.callbacks?.get(RamView(snapshot).u32(game.gMain + 4)) ?: -1
+
     /** Render thread: which of its screens the battle in [snapshot] is on, or null outside the battle scene. Cheap. */
     fun mode(snapshot: ByteBuffer): BattleMode? = modeOf(RamView(snapshot))
 

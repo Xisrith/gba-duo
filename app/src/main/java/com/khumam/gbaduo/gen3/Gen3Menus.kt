@@ -1,0 +1,131 @@
+package com.khumam.gbaduo.gen3
+
+/**
+ * The game's full-screen menus (the Bag, the party) that the bottom screen shows whole while the top screen holds its
+ * picture, for one release (see [MenuMirror]). Every address was checked in a headless mGBA against the release's own
+ * ROM (gMain.callback2 read while the screen is open), from the pret symbol files.
+ */
+class Gen3Menus(
+    /** gPaletteFade: the game's palette fade (see [fadeSettled]). */
+    val paletteFade: Long,
+    /** CB2_Overworld: gMain.callback2 while walking around. */
+    val overworldCb2: Long,
+    /** The start menu's callback pointer (FR / LG sStartMenuCallback, Emerald gMenuCallback): what the chosen item runs. */
+    val startMenuCallback: Long,
+    /** The mirrored screens, and what leads to them. */
+    val screens: MenuScreens,
+) {
+    companion object {
+        /**
+         * Whether the game's palette fade is done and clear, from the u32 at gPaletteFade + 4 (y, the blend toward the
+         * fade's colour, in bits 6..10; active in bit 31). A screen faded to black and left there is not settled.
+         */
+        fun fadeSettled(fade4: Long): Boolean = fade4 and FADE_ACTIVE == 0L && (fade4 shr 6) and 0x1F == 0L
+
+        private const val FADE_ACTIVE = 0x80000000L
+
+        /** Palette RAM colour 0: the backdrop, the colour the game shows where nothing is drawn. */
+        const val BACKDROP = 0
+
+        // ---- The Bag ----------------------------------------------------------------------------------------------
+
+        private val FIRERED_11_BAG = MenuScreens()
+        private val LEAFGREEN_11_BAG = MenuScreens()
+        private val EMERALD_BAG = MenuScreens()
+
+        // ---- The party menu and the Pokémon summary ----------------------------------------------------------------
+
+        private val FIRERED_11_PARTY = MenuScreens()
+        private val LEAFGREEN_11_PARTY = MenuScreens()
+        private val EMERALD_PARTY = MenuScreens()
+
+        // ---- Per release --------------------------------------------------------------------------------------------
+
+        val FIRERED_11 = Gen3Menus(
+            paletteFade = 0x02037AB8, overworldCb2 = 0x080565C9, startMenuCallback = 0x020370F0,
+            screens = FIRERED_11_BAG + FIRERED_11_PARTY,
+        )
+        val LEAFGREEN_11 = Gen3Menus(
+            paletteFade = 0x02037AB8, overworldCb2 = 0x080565C9, startMenuCallback = 0x020370F0,
+            screens = LEAFGREEN_11_BAG + LEAFGREEN_11_PARTY,
+        )
+        val EMERALD = Gen3Menus(
+            paletteFade = 0x02037FD4, overworldCb2 = 0x08085E5D, startMenuCallback = 0x03005DF4,
+            screens = EMERALD_BAG + EMERALD_PARTY,
+        )
+    }
+}
+
+/** Some of a release's mirrored screens (the Bag's, the party's), and what leads to them. */
+class MenuScreens(
+    /** gMain.callback2 of each mirrored screen, to the palette RAM colour (index 0..511) the padding around it takes. */
+    val callbacks: Map<Long, Int> = emptyMap(),
+    /** Battle controller commands (gBattleBufferA[0][0]) that fade out to one: the top holds from the start. */
+    val battleCommands: Set<Int> = emptySet(),
+    /** Start menu callbacks ([Gen3Menus.startMenuCallback]) that fade out to one: the top holds from the start. */
+    val startMenuCallbacks: Set<Long> = emptySet(),
+) {
+    operator fun plus(other: MenuScreens) = MenuScreens(
+        callbacks + other.callbacks, battleCommands + other.battleCommands, startMenuCallbacks + other.startMenuCallbacks,
+    )
+}
+
+/**
+ * Whether a full-screen menu is mirrored to the bottom screen ([mirror]) and the top screen holds its picture ([hold]),
+ * decided once a loop on the emu thread from the game's state, with the same steadiness as the battle split: the
+ * mirror starts once the menu's screen has held for [ON_LOOPS] loops and ends once the game is back home (the battle
+ * scene or the overworld) for [OFF_LOOPS] loops; the hold ends once home has also finished its fade back in for as
+ * long. In between (a menu's setup, its fade out, a second menu opened from the first) the bottom keeps showing the
+ * game's whole frame and the top keeps holding, so the top never shows the black between the menu and home.
+ * A battle command that leads to a menu holds the top at once, before its fade to black shows. Pure logic.
+ */
+class MenuMirror {
+
+    var mirror = false
+        private set
+
+    var hold = false
+        private set
+
+    /** The picture has been steady at home for a while and nothing holds it: worth keeping a copy of (for [hold]). */
+    var keep = false
+        private set
+
+    private var menuStreak = 0
+    private var homeStreak = 0
+    private var settledStreak = 0
+
+    /**
+     * One loop: [menu] the game is on a mirrored screen, [opening] a battle command is fading out to one, [home] the
+     * game is on the battle scene or the overworld, [settled] its palette fade is done and clear.
+     */
+    fun step(menu: Boolean, opening: Boolean, home: Boolean, settled: Boolean) {
+        menuStreak = if (menu) menuStreak + 1 else 0
+        homeStreak = if (!menu && !opening && home) homeStreak + 1 else 0
+        settledStreak = if (homeStreak > 0 && settled) settledStreak + 1 else 0
+        if (!mirror && menuStreak >= ON_LOOPS) {
+            mirror = true
+            hold = true
+        } else if (opening) {
+            hold = true
+        }
+        if (homeStreak >= OFF_LOOPS) mirror = false
+        if (settledStreak >= OFF_LOOPS) hold = false
+        keep = !hold && settledStreak >= KEEP_LOOPS
+    }
+
+    fun reset() {
+        mirror = false
+        hold = false
+        keep = false
+        menuStreak = 0
+        homeStreak = 0
+        settledStreak = 0
+    }
+
+    companion object {
+        const val ON_LOOPS = 2
+        const val OFF_LOOPS = 3
+        const val KEEP_LOOPS = 2
+    }
+}

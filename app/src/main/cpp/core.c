@@ -56,6 +56,14 @@ struct GbaDuoState {
     unsigned splitY;
     unsigned splitH;
     uint32_t splitSeq; /* counts bands written, so the other screen knows a new one is there */
+    /* Mirror (GBA only, see setMirror): the whole frame goes to g_splitBand for the other screen, the picture is left as
+     * it is. Hold (see holdTop): the picture is left as it is (the band, if split, still goes out). */
+    bool mirror;
+    bool hold;
+    /* keepTop's copy of the picture, put back when a hold starts (a picture from before a fade to black). */
+    color_t* topKept;
+    unsigned keptWidth;
+    unsigned keptHeight;
 };
 
 static struct GbaDuoState g_state;
@@ -174,7 +182,10 @@ Java_com_khumam_gbaduo_emu_NativeCore_load(JNIEnv* env, jobject thiz, jbyteArray
     bool gba = core->platform(core) == mPLATFORM_GBA;
     size_t bufferBytes = (size_t) (gba ? WIDE_MAX_W : videoWidth) * (gba ? WIDE_MAX_H : videoHeight) * sizeof(color_t);
     color_t* videoBuffer = calloc(1, bufferBytes);
-    if (!videoBuffer) {
+    color_t* topKept = gba ? calloc(1, bufferBytes) : NULL;
+    if (!videoBuffer || (gba && !topKept)) {
+        free(videoBuffer);
+        free(topKept);
         mCoreConfigDeinit(&core->config);
         core->deinit(core);
         romFile->close(romFile);
@@ -188,6 +199,7 @@ Java_com_khumam_gbaduo_emu_NativeCore_load(JNIEnv* env, jobject thiz, jbyteArray
         mCoreConfigDeinit(&core->config);
         core->deinit(core); // owns (and closes) romFile once loadROM has seen it
         free(videoBuffer);
+        free(topKept);
         free(romBuffer);
         return JNI_FALSE;
     }
@@ -208,6 +220,7 @@ Java_com_khumam_gbaduo_emu_NativeCore_load(JNIEnv* env, jobject thiz, jbyteArray
     g_state.core = core;
     g_state.videoBuffer = videoBuffer;
     g_state.videoBufferBytes = bufferBytes;
+    g_state.topKept = topKept;
     g_state.videoWidth = videoWidth;
     g_state.videoHeight = videoHeight;
     g_state.romBuffer = romBuffer;
@@ -328,13 +341,35 @@ static void probe_wide(void) {
 
 /* After each emulated frame while split: the top of the frame (in the staging buffer) into the picture, the band into
  * g_splitBand, made opaque (the alpha byte can carry the layer probe's depth). */
-static void split_frame(void) {
-    memcpy(g_state.videoBuffer, g_wideStage, (size_t) WIDE_FRAME_W * g_state.splitY * sizeof(color_t));
+static void split_frame(bool top) {
+    if (top) memcpy(g_state.videoBuffer, g_wideStage, (size_t) WIDE_FRAME_W * g_state.splitY * sizeof(color_t));
     const uint32_t* from = (const uint32_t*) (g_wideStage + (size_t) WIDE_FRAME_W * g_state.splitY);
     uint32_t* to = (uint32_t*) g_splitBand;
     size_t n = (size_t) WIDE_FRAME_W * g_state.splitH;
     for (size_t i = 0; i < n; i++) to[i] = from[i] | 0xFF000000u;
     g_state.splitSeq++;
+}
+
+/* After each emulated frame while mirrored: the whole frame (in the staging buffer) into g_splitBand, opaque. The
+ * picture is not touched. */
+static void mirror_frame(void) {
+    const uint32_t* from = (const uint32_t*) g_wideStage;
+    uint32_t* to = (uint32_t*) g_splitBand;
+    size_t n = (size_t) WIDE_FRAME_W * WIDE_FRAME_H;
+    for (size_t i = 0; i < n; i++) to[i] = from[i] | 0xFF000000u;
+    g_state.splitSeq++;
+}
+
+/* Where mGBA draws: straight into the picture only while nothing else needs the frame first (split, Wide view, a
+ * mirror or a hold). */
+static void route_video(void) {
+    bool staged = g_state.splitY > 0 || g_state.mirror || g_state.hold ||
+                  g_state.videoWidth > WIDE_FRAME_W || g_state.videoHeight > WIDE_FRAME_H;
+    if (staged) {
+        g_state.core->setVideoBuffer(g_state.core, g_wideStage, WIDE_FRAME_W);
+    } else {
+        g_state.core->setVideoBuffer(g_state.core, g_state.videoBuffer, g_state.videoWidth);
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -347,15 +382,24 @@ Java_com_khumam_gbaduo_emu_NativeCore_runFrame(JNIEnv* env, jobject thiz, jint k
     uint32_t frameKeys = gbaduo_script_take_confirm() ? 1u : (uint32_t) keys;
     g_state.core->setKeys(g_state.core, frameKeys);
     g_state.core->runFrame(g_state.core);
-    if (g_state.splitY > 0) {
-        split_frame();
+    if (g_state.mirror) {
+        mirror_frame();
+    } else if (g_state.splitY > 0) {
+        split_frame(!g_state.hold);
+    } else if (g_state.hold) {
+        /* the picture stays as it is */
     } else if (g_state.videoWidth > WIDE_FRAME_W || g_state.videoHeight > WIDE_FRAME_H) {
         paint_wide_margins();
     } else if (g_state.wideProbeW > 0) {
         probe_wide();
     }
     if (gbaduo_snapshot_on()) {
-        gbaduo_snapshot_publish(g_state.core, g_state.splitY > 0 ? (const uint32_t*) g_splitBand : NULL, g_state.splitH);
+        uint32_t flags = g_state.hold ? SNAP_FLAG_HOLD : 0;
+        if (g_state.mirror) {
+            gbaduo_snapshot_publish(g_state.core, (const uint32_t*) g_splitBand, WIDE_FRAME_H, flags | SNAP_FLAG_MIRROR);
+        } else {
+            gbaduo_snapshot_publish(g_state.core, g_state.splitY > 0 ? (const uint32_t*) g_splitBand : NULL, g_state.splitH, flags);
+        }
     }
 }
 
@@ -436,8 +480,8 @@ Java_com_khumam_gbaduo_emu_NativeCore_setWide(JNIEnv* env, jobject thiz, jint wi
     if (!g_state.core || g_state.core->platform(g_state.core) != mPLATFORM_GBA) {
         return (jint) g_state.videoWidth;
     }
-    if (g_state.splitY > 0) {
-        return (jint) g_state.videoWidth; /* the app ends the split first (setSplit(0, 0)) */
+    if (g_state.splitY > 0 || g_state.mirror || g_state.hold) {
+        return (jint) g_state.videoWidth; /* the app ends the split (setSplit(0, 0)) and the hold first */
     }
     unsigned wantedW = (unsigned) (width < WIDE_FRAME_W ? WIDE_FRAME_W : width > WIDE_MAX_W ? WIDE_MAX_W : width);
     unsigned wantedH = (unsigned) (height < WIDE_FRAME_H ? WIDE_FRAME_H : height > WIDE_MAX_H ? WIDE_MAX_H : height);
@@ -475,20 +519,23 @@ Java_com_khumam_gbaduo_emu_NativeCore_setSplit(JNIEnv* env, jobject thiz, jint y
         return (jint) g_state.videoHeight;
     }
     bool want = y >= GBADUO_SPLIT_MIN_Y && h >= GBADUO_SPLIT_MIN_H && y + h <= WIDE_FRAME_H;
+    if (g_state.mirror || g_state.hold) {
+        return (jint) g_state.videoHeight; /* the picture keeps its size while held (the app asks again after) */
+    }
     if (want) {
         bool plain = g_state.videoWidth == WIDE_FRAME_W && (g_state.videoHeight == WIDE_FRAME_H || g_state.splitY > 0);
         if (!plain) return (jint) g_state.videoHeight; /* Wide view is drawing: no split */
-        if (g_state.splitY == 0) g_state.core->setVideoBuffer(g_state.core, g_wideStage, WIDE_FRAME_W);
         g_state.splitY = (unsigned) y;
         g_state.splitH = (unsigned) h;
         g_state.videoHeight = (unsigned) y;
+        route_video();
     } else if (g_state.splitY > 0) {
         g_state.splitY = 0;
         g_state.splitH = 0;
-        g_state.core->setVideoBuffer(g_state.core, g_state.videoBuffer, WIDE_FRAME_W);
+        g_state.videoHeight = WIDE_FRAME_H;
+        route_video();
         /* The last frame, whole, so the picture is right until the next one is drawn. */
         memcpy(g_state.videoBuffer, g_wideStage, sizeof(g_wideStage));
-        g_state.videoHeight = WIDE_FRAME_H;
     }
     return (jint) g_state.videoHeight;
 }
@@ -503,6 +550,37 @@ Java_com_khumam_gbaduo_emu_NativeCore_splitBuffer(JNIEnv* env, jobject thiz) {
 JNIEXPORT jint JNICALL
 Java_com_khumam_gbaduo_emu_NativeCore_splitSeq(JNIEnv* env, jobject thiz) {
     return (jint) g_state.splitSeq;
+}
+
+/* Between frames: mirror on or off (GBA only). While on, the whole frame goes to splitBuffer() (and the snapshot, flagged
+ * SNAP_FLAG_MIRROR) for the other screen, and the picture is not touched: it stays as it was, at its size. */
+JNIEXPORT void JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_setMirror(JNIEnv* env, jobject thiz, jboolean on) {
+    if (!g_state.core || g_state.core->platform(g_state.core) != mPLATFORM_GBA) return;
+    g_state.mirror = on == JNI_TRUE;
+    route_video();
+}
+
+/* Between frames: hold the picture (GBA only): while on it is not touched (a split band still goes out). Turning it on
+ * puts back keepTop's copy when it has the picture's size. */
+JNIEXPORT void JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_holdTop(JNIEnv* env, jobject thiz, jboolean on) {
+    if (!g_state.core || g_state.core->platform(g_state.core) != mPLATFORM_GBA) return;
+    bool want = on == JNI_TRUE;
+    if (want && !g_state.hold && g_state.keptWidth == g_state.videoWidth && g_state.keptHeight == g_state.videoHeight) {
+        memcpy(g_state.videoBuffer, g_state.topKept, (size_t) g_state.keptWidth * g_state.keptHeight * sizeof(color_t));
+    }
+    g_state.hold = want;
+    route_video();
+}
+
+/* Between frames, while not held: copy the picture as it is now, for holdTop to put back. */
+JNIEXPORT void JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_keepTop(JNIEnv* env, jobject thiz) {
+    if (!g_state.topKept || g_state.hold || g_state.mirror) return;
+    memcpy(g_state.topKept, g_state.videoBuffer, (size_t) g_state.videoWidth * g_state.videoHeight * sizeof(color_t));
+    g_state.keptWidth = g_state.videoWidth;
+    g_state.keptHeight = g_state.videoHeight;
 }
 
 /* Between frames: the size Wide view would draw ([width] x [height]; 0 x 0 = Wide view not wanted), so that
@@ -726,6 +804,7 @@ Java_com_khumam_gbaduo_emu_NativeCore_unload(JNIEnv* env, jobject thiz) {
     mCoreConfigDeinit(&g_state.core->config);
     g_state.core->deinit(g_state.core);
     free(g_state.videoBuffer);
+    free(g_state.topKept);
     free(g_state.romBuffer);
     memset(&g_state, 0, sizeof(g_state));
 }

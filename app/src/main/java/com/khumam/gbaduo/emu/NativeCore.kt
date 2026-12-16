@@ -87,6 +87,19 @@ object NativeCore {
 
     /** Counts the bands written into [splitBuffer] (wraps): a changed value means a new band. */
     external fun splitSeq(): Int
+
+    /**
+     * Mirror (GBA only), between frames: while on, the whole frame goes to [splitBuffer] and the snapshot channel (for
+     * the other screen) and the picture is not touched, so it stays frozen at its size. The split and Wide view keep
+     * their state and are refused while it is on.
+     */
+    external fun setMirror(on: Boolean)
+
+    /** Between frames: hold the picture (not touched; a split band still goes out). Turning it on puts back [keepTop]'s copy. */
+    external fun holdTop(on: Boolean)
+
+    /** Between frames, while not held: keep a copy of the picture for [holdTop] (one from before a fade to black). */
+    external fun keepTop()
     external fun videoHeight(): Int
 
     /** Fills [out] (interleaved stereo s16) with as many frames as available; returns frame count. */

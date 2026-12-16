@@ -3,7 +3,7 @@
 // Lock-free triple buffering: the emu thread never waits for the renderer and the renderer never waits for the emu
 // thread, it just sees the newest complete frame (or nothing new).
 //
-// A buffer (offsets in snapshot.h): header (u64 frame, u32 band rows), IWRAM (0x03000000..), EWRAM (0x02000000..),
+// A buffer (offsets in snapshot.h): header (u64 frame, u32 band rows, u32 flags), IWRAM (0x03000000..), EWRAM (0x02000000..),
 // the split band's pixels (240 px wide, RGBA, `band rows` rows; the game's own picture of its text box and menus),
 // VRAM, palette RAM, OAM: the game's tiles, palettes and sprites, for drawing its art.
 
@@ -30,7 +30,7 @@ bool gbaduo_snapshot_on(void) {
     return atomic_load_explicit(&g_on, memory_order_relaxed);
 }
 
-void gbaduo_snapshot_publish(struct mCore* core, const uint32_t* band, unsigned bandRows) {
+void gbaduo_snapshot_publish(struct mCore* core, const uint32_t* band, unsigned bandRows, uint32_t flags) {
     if (!core || core->platform(core) != mPLATFORM_GBA) return;
     struct GBA* gba = core->board;
     uint8_t* slot = g_slots[g_write];
@@ -39,6 +39,7 @@ void gbaduo_snapshot_publish(struct mCore* core, const uint32_t* band, unsigned 
     if (rows > SNAP_BAND_MAX_ROWS) rows = SNAP_BAND_MAX_ROWS;
     memcpy(slot + SNAP_OFF_FRAME, &frame, sizeof(frame));
     memcpy(slot + SNAP_OFF_BAND_ROWS, &rows, sizeof(rows));
+    memcpy(slot + SNAP_OFF_FLAGS, &flags, sizeof(flags));
     memcpy(slot + SNAP_OFF_IWRAM, gba->memory.iwram, SNAP_IWRAM_SIZE);
     memcpy(slot + SNAP_OFF_EWRAM, gba->memory.wram, SNAP_EWRAM_SIZE);
     if (rows) memcpy(slot + SNAP_OFF_BAND, band, (size_t) SNAP_BAND_WIDTH * rows * 4);

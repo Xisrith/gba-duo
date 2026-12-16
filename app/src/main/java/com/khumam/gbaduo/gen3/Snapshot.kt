@@ -4,6 +4,14 @@ package com.khumam.gbaduo.gen3
 object Snapshot {
     const val OFF_FRAME = 0
     const val OFF_BAND_ROWS = 8
+    const val OFF_FLAGS = 12
+
+    /** In the flags: the band is the whole frame (160 rows), a full-screen menu mirrored to the bottom screen. */
+    const val FLAG_MIRROR = 1
+
+    /** In the flags: the top screen holds its picture (a menu opening or closing): the bottom keeps what it shows. */
+    const val FLAG_HOLD = 2
+
     const val IWRAM_SIZE = 0x8000
     const val EWRAM_SIZE = 0x40000
     const val BAND_WIDTH = 240

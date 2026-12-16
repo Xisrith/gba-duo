@@ -15,6 +15,7 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * The bottom screen's battle view for the Gen III games, drawn on its own thread from the snapshot channel: the app's
@@ -99,7 +100,89 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     /** Render thread, once a vsync: the newest snapshot, drawn when what it shows changed. */
     private fun renderOnce() {
         val b = battle
-        if (b?.assets != null) renderFromAssets(b) else renderLive()
+        var buffer: ByteBuffer? = null
+        if (b != null) {
+            val slot = Gen3Native.snapshotAcquire()
+            if (slot >= 0) buffer = slots[slot] ?: Gen3Native.snapshotBuffer(slot)?.also { slots[slot] = it }
+        }
+        if (buffer != null) {
+            val flags = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(Snapshot.OFF_FLAGS)
+            mirroring = flags and Snapshot.FLAG_MIRROR != 0
+            holding = flags and Snapshot.FLAG_HOLD != 0
+        } else if (b == null) {
+            mirroring = false
+            holding = false
+        }
+        if (mirroring && b != null) {
+            renderMirror(b, buffer)
+            return
+        }
+        if (mirrorShown) {
+            // Back from a menu: the last mirrored frame stays until the battle's next screen is steady (never the
+            // screen from before the menu, never a cleared one in between).
+            mirrorShown = false
+            shown = null
+            candidate = null
+            candidateCount = 0
+            afterMirror = true
+            redraw = true
+        }
+        if (b?.assets != null) renderFromAssets(b, buffer) else renderLive(buffer)
+    }
+
+    // ---- A full-screen menu, mirrored whole (the game's own frame) --------------------------------------------------
+
+    private var mirroring = false
+    /** The top holds its picture (a menu opening or closing): the bottom is never cleared meanwhile. */
+    private var holding = false
+    private var mirrorShown = false
+    private var afterMirror = false
+    private val mirrorFrame = Bitmap.createBitmap(Snapshot.BAND_WIDTH, Snapshot.BAND_MAX_ROWS, Bitmap.Config.ARGB_8888)
+    private var mirrorPadding = Color.BLACK
+
+    /**
+     * The game's whole frame at the biggest whole scale that fits, centred, the gap around it in one colour from the
+     * game's palette RAM (the menu screen's own [MenuScreens.callbacks] entry, as the game shows it now, so it fades with
+     * the frame); kept as it was while the game is on a screen that names none (a setup or the way back home).
+     */
+    private fun renderMirror(battle: Gen3Battle, buffer: ByteBuffer?) {
+        if (buffer != null) {
+            val view = buffer.duplicate()
+            view.position(Snapshot.OFF_BAND)
+            view.limit(Snapshot.OFF_BAND + Snapshot.BAND_WIDTH * Snapshot.BAND_MAX_ROWS * 4)
+            mirrorFrame.copyPixelsFromBuffer(view.slice())
+            val index = battle.mirrorPadding(buffer)
+            if (index in 0 until Snapshot.PALETTE_SIZE / 2) {
+                val c = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).getShort(Snapshot.OFF_PALETTE + index * 2).toInt()
+                mirrorPadding = gbaColor(c)
+            }
+        } else if (!redraw) {
+            return
+        }
+        synchronized(lock) {
+            val s = surface ?: return
+            val canvas = try {
+                s.lockHardwareCanvas()
+            } catch (e: IllegalStateException) {
+                return
+            } catch (e: IllegalArgumentException) {
+                return
+            }
+            try {
+                canvas.drawColor(mirrorPadding, PorterDuff.Mode.SRC)
+                val scale = minOf(surfaceWidth / Snapshot.BAND_WIDTH, surfaceHeight / Snapshot.BAND_MAX_ROWS).coerceAtLeast(1)
+                val w = Snapshot.BAND_WIDTH * scale
+                val h = Snapshot.BAND_MAX_ROWS * scale
+                val x = (surfaceWidth - w) / 2
+                val y = (surfaceHeight - h) / 2
+                blit(canvas, mirrorFrame, 0, 0, Snapshot.BAND_WIDTH, Snapshot.BAND_MAX_ROWS, x, y, x + w, y + h)
+            } finally {
+                s.unlockCanvasAndPost(canvas)
+            }
+        }
+        mirrorShown = true
+        redraw = false
+        clear = false
     }
 
     // ---- From the game's own art, preloaded (FR / LG / Emerald) ------------------------------------------------
@@ -119,7 +202,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
      * moves, or the battle starting or ending) must hold for two snapshots, so a frame in between never shows; within
      * a screen (the message printing on, the cursor moving) a change shows at once. Drawn only when it changed.
      */
-    private fun renderFromAssets(battle: Gen3Battle) {
+    private fun renderFromAssets(battle: Gen3Battle, buffer: ByteBuffer?) {
         if (builderFor !== battle) {
             builder = battle.newBandBuilder()
             builderFor = battle
@@ -129,24 +212,25 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             hasMenu = false
             redraw = true
         }
-        val slot = Gen3Native.snapshotAcquire()
-        if (slot >= 0) {
-            val buffer = slots[slot] ?: Gen3Native.snapshotBuffer(slot)?.also { slots[slot] = it }
-            if (buffer != null) {
-                val state = battle.bandState(buffer)
-                if (state?.mode == shown?.mode && (state == null) == (shown == null)) {
-                    candidate = state
-                    candidateCount = SCREEN_CHANGE_SNAPSHOTS
-                } else if (state?.mode == candidate?.mode && (state == null) == (candidate == null)) {
-                    candidate = state
-                    candidateCount++
-                } else {
-                    candidate = state
-                    candidateCount = 1
-                }
+        if (buffer != null) {
+            val state = battle.bandState(buffer)
+            if (!afterMirror && state?.mode == shown?.mode && (state == null) == (shown == null)) {
+                candidate = state
+                candidateCount = SCREEN_CHANGE_SNAPSHOTS
+            } else if (state?.mode == candidate?.mode && (state == null) == (candidate == null) && candidateCount > 0) {
+                candidate = state
+                candidateCount++
+            } else {
+                candidate = state
+                candidateCount = 1
             }
         }
+        if (afterMirror) {
+            if (candidateCount < SCREEN_CHANGE_SNAPSHOTS) return // the mirrored frame stays meanwhile
+            afterMirror = false
+        }
         val next = if (candidateCount >= SCREEN_CHANGE_SNAPSHOTS) candidate else shown
+        if (next == null && holding) return // a menu's way in or out: what shows stays until the hold ends
         if (next == shown && !redraw) return
         if (next == null && shown == null && clear && !redraw) return
         drawState(next)
@@ -203,18 +287,15 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
 
     // ---- From the game's live pixels (Ruby / Sapphire until their art is mapped) ------------------------------
 
-    private fun renderLive() {
+    private fun renderLive(buffer: ByteBuffer?) {
         var fresh = false
+        afterMirror = false
         if (battle != null) {
-            val slot = Gen3Native.snapshotAcquire()
-            if (slot >= 0) {
-                val buffer = slots[slot] ?: Gen3Native.snapshotBuffer(slot)?.also { slots[slot] = it }
-                if (buffer != null) {
-                    takeBand(buffer)
-                    mode = battle?.mode(buffer)
-                    keepMenuCopy()
-                    fresh = true
-                }
+            if (buffer != null) {
+                takeBand(buffer)
+                mode = battle?.mode(buffer)
+                keepMenuCopy()
+                fresh = true
             }
         } else {
             bandRows = 0
@@ -410,6 +491,12 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     }
 
     private companion object {
+        /** A GBA colour (BGR555) as the frame shows it (mGBA widens each 5-bit channel as x << 3 | x >> 2). */
+        fun gbaColor(c: Int): Int {
+            fun wide(x: Int) = (x shl 3) or (x shr 2)
+            return Color.rgb(wide(c and 0x1F), wide((c shr 5) and 0x1F), wide((c shr 10) and 0x1F))
+        }
+
         /** Band pixels trimmed off each side of a window's inside before it is scaled up. */
         const val CONTENT_RIM = 2
 

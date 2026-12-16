@@ -17,6 +17,7 @@ import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3BattleSurface
 import com.khumam.gbaduo.gen3.Gen3Game
 import com.khumam.gbaduo.gen3.Gen3Native
+import com.khumam.gbaduo.gen3.MenuMirror
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -199,6 +200,10 @@ class EmuThread(
     private var gen3: Gen3Battle? = null
     private var gen3Snapshots = false
     private var gen3Covering = false
+    /** The game's full-screen menus on the bottom screen while the top holds (see [applyMirror]). */
+    private val menuMirror = MenuMirror()
+    private var mirrorApplied = false
+    private var holdApplied = false
     private val read8: (Long) -> Int = { NativeCore.rawRead8(it) }
     private val read32: (Long) -> Long = { NativeCore.rawRead32(it) }
 
@@ -281,6 +286,7 @@ class EmuThread(
             val fastForward = input.fastForward()
             val speed = if (fastForward && !hardcore && !rewinding) ffMultiplier.coerceAtLeast(2) else 1
 
+            applyMirror()
             applyWide()
             applySplit()
             applyLighting()
@@ -587,6 +593,7 @@ class EmuThread(
         // A split band wins over Wide view: the picture goes back to the game's own 240x160 so it can be cut.
         val wanted = if (wideFallback.active || splitGate.band != SplitGate.NONE) WideView.OFF else target
         gameView.setSizeZoom(target != WideView.OFF)
+        if (holdApplied) return // the picture keeps its size while a menu holds it
         if (wanted == wideRequested) return
         wideRequested = wanted
         NativeCore.setWide(wanted.width, wanted.height)
@@ -606,10 +613,13 @@ class EmuThread(
         if (frontend != gen3Snapshots) {
             gen3Snapshots = frontend
             Gen3Native.snapshotEnable(frontend)
+            if (!frontend) menuMirror.reset()
         }
         if (surface != null && game != null) {
             if (surface.battle !== game) surface.battle = game
             splitGate.step(if (game.isBattleScene(read8, read32)) GEN3_BAND else SplitGate.NONE)
+            game.stepMenus(menuMirror, read8, read32)
+            if (menuMirror.keep) NativeCore.keepTop()
             return
         }
         val view = splitView
@@ -635,6 +645,7 @@ class EmuThread(
 
     /** Between frames: the split [splitGate] settled on, applied to the core and both screens. */
     private fun applySplit() {
+        if (holdApplied) return // the picture keeps its size (and the split its state) while a menu holds it
         val wanted = splitGate.band
         if (wanted == splitApplied) return
         val height = NativeCore.setSplit(SplitGate.y(wanted), SplitGate.rows(wanted))
@@ -643,9 +654,27 @@ class EmuThread(
         val on = splitApplied != SplitGate.NONE
         gameView.setVideoSize(NativeCore.videoWidth(), NativeCore.videoHeight())
         gameView.setAspectOverride(if (on) AspectRatio.ORIGINAL else null)
-        gen3Covering = on && gen3Snapshots
+        gen3Covering = (on || mirrorApplied) && gen3Snapshots
         if (!gen3Snapshots) splitView?.show(if (on) SplitGate.rows(splitApplied) else 0)
         Log.i(TAG, if (on) "split: rows ${SplitGate.y(splitApplied)}+${SplitGate.rows(splitApplied)} to the companion screen" else "split: off")
+    }
+
+    /**
+     * Between frames, before the split and Wide view: what [menuMirror] settled on, applied to the core. While it holds,
+     * the top picture stays as it is (split or not, at its size) and the split and Wide view wait; while it mirrors, the
+     * bottom screen draws the game's whole frame from the snapshot channel. Mirroring wins over the battle split.
+     */
+    private fun applyMirror() {
+        val hold = menuMirror.hold
+        val mirror = menuMirror.mirror
+        if (hold == holdApplied && mirror == mirrorApplied) return
+        if (hold && !holdApplied) NativeCore.holdTop(true)
+        if (mirror != mirrorApplied) NativeCore.setMirror(mirror)
+        if (!hold && holdApplied) NativeCore.holdTop(false)
+        holdApplied = hold
+        mirrorApplied = mirror
+        gen3Covering = (splitApplied != SplitGate.NONE || mirrorApplied) && gen3Snapshots
+        Log.i(TAG, "menu: mirror=$mirror hold=$hold")
     }
 
     // [wideTarget]'s inputs last time; the size is worked out again only when one of them changes.
