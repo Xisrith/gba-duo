@@ -98,23 +98,31 @@ class MenuMirror {
     private var menuStreak = 0
     private var homeStreak = 0
     private var settledStreak = 0
+    private var mirrored = false
 
     /**
-     * One loop: [menu] the game is on a mirrored screen, [opening] a battle command is fading out to one, [home] the
-     * game is on the battle scene or the overworld, [settled] its palette fade is done and clear.
+     * One loop: [menu] the game is on a mirrored screen, [opening] a way in (a battle command, a start menu choice) is
+     * fading out to one, [home] the game is on the battle scene or the overworld, [settled] its palette fade is done and
+     * clear.
      */
     fun step(menu: Boolean, opening: Boolean, home: Boolean, settled: Boolean) {
         menuStreak = if (menu) menuStreak + 1 else 0
-        homeStreak = if (!menu && !opening && home) homeStreak + 1 else 0
+        // On the way back the way in can still read as set (the battle command ends after the fade back in): once a
+        // menu has been mirrored it no longer keeps the game from being home.
+        homeStreak = if (!menu && (!opening || mirrored) && home) homeStreak + 1 else 0
         settledStreak = if (homeStreak > 0 && settled) settledStreak + 1 else 0
         if (!mirror && menuStreak >= ON_LOOPS) {
             mirror = true
+            mirrored = true
             hold = true
         } else if (opening) {
             hold = true
         }
         if (homeStreak >= OFF_LOOPS) mirror = false
-        if (settledStreak >= OFF_LOOPS) hold = false
+        if (settledStreak >= OFF_LOOPS) {
+            hold = false
+            mirrored = false
+        }
         keep = !hold && settledStreak >= KEEP_LOOPS
     }
 
@@ -125,6 +133,7 @@ class MenuMirror {
         menuStreak = 0
         homeStreak = 0
         settledStreak = 0
+        mirrored = false
     }
 
     companion object {

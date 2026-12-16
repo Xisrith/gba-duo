@@ -145,14 +145,20 @@ class MenuMirrorTest {
         assertTrue(mirror.mirror)
 
         ram[game.gMain + 4] = game.battleMainCb2
-        ram[game.execFlags] = 0
-        ram[fade] = 0x80000400L // fading back in
+        ram[fade] = 0x80000400L // fading back in, CONTROLLER_OPENBAG still busy
         loops(3, mirror)
         assertFalse(mirror.mirror) // the battle's own screen is back on the bottom
         assertTrue(mirror.hold) // the top still holds the scene from before the fade
+        ram[game.execFlags] = 0
         ram[fade] = 0L
         loops(3, mirror)
         assertEquals(false, mirror.hold)
+
+        ram[game.execFlags] = 1 // BAG again: the next way in holds again
+        ram[fade] = 0x80000000L
+        loops(1, mirror)
+        assertTrue(mirror.hold)
+        assertFalse(mirror.mirror)
     }
 
     @Test fun aStartMenuChoiceHoldsOnlyWhileItsFadeRuns() {
