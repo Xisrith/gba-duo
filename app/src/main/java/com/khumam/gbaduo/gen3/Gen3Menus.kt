@@ -29,9 +29,13 @@ class Gen3Menus(
 
         // ---- The Bag ----------------------------------------------------------------------------------------------
 
-        private val FIRERED_11_BAG = MenuScreens()
-        private val LEAFGREEN_11_BAG = MenuScreens()
-        private val EMERALD_BAG = MenuScreens()
+        // The screen: CB2_BagMenuRun, the same from a battle and from the start menu (its setup, CB2_OpenBagMenu /
+        // CB2_Bag, is black and not mirrored on its own). Padding: FR / LG the dark blue of the bottom bar (colour 29),
+        // Emerald the purple of its stripes (colour 12), both along the frame's own edge. The way in: the battle's
+        // CONTROLLER_OPENBAG (21), the start menu's StartMenuBagCallback.
+        private val FIRERED_11_BAG = MenuScreens(mapOf(0x08107F59L to 29), setOf(21), setOf(0x0806F495L))
+        private val LEAFGREEN_11_BAG = MenuScreens(mapOf(0x08107F31L to 29), setOf(21), setOf(0x0806F495L))
+        private val EMERALD_BAG = MenuScreens(mapOf(0x081AAD5DL to 12), setOf(21), setOf(0x0809FC25L))
 
         // ---- The party menu and the Pokémon summary ----------------------------------------------------------------
 
