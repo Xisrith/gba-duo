@@ -35,9 +35,41 @@ class Gen3Menus(
 
         // ---- The party menu and the Pokémon summary ----------------------------------------------------------------
 
-        private val FIRERED_11_PARTY = MenuScreens()
-        private val LEAFGREEN_11_PARTY = MenuScreens()
-        private val EMERALD_PARTY = MenuScreens()
+        // The party menu (CB2_InitPartyMenu, CB2_UpdatePartyMenu), the summary opened from it (FR / LG CB2_SetUpPSS,
+        // CB2_RunPokemonSummaryScreen; Emerald CB2_InitSummaryScreen, MainCB2) and the one-frame steps between them
+        // (CB2_PartyMenuFromStartMenu, CB2_ShowPokemonSummaryScreen, CB2_ReturnToPartyMenuFromSummaryScreen), so the
+        // mirror never drops out between the party and the summary. The battle's way back (the reshow screens) and the
+        // switch-out animation run outside these and are not mirrored. Padding: the party menu's border colour (BG
+        // colour 19 in all three); the summary's border (FR / LG colour 15, Emerald colour 14, the same on every page).
+        // Ways in: CONTROLLER_CHOOSEPOKEMON (22) in battle, StartMenuPokemonCallback from the start menu.
+
+        private const val CHOOSE_POKEMON = 22
+        private const val PARTY_PADDING = 19
+
+        private val FIRERED_11_PARTY = MenuScreens(
+            callbacks = mapOf(
+                0x08126F29L to PARTY_PADDING, 0x0811EC49L to PARTY_PADDING, 0x0811EC19L to PARTY_PADDING,
+                0x08122DF1L to PARTY_PADDING, 0x08135CADL to 15, 0x08137F61L to 15, 0x08122E35L to PARTY_PADDING,
+            ),
+            battleCommands = setOf(CHOOSE_POKEMON),
+            startMenuCallbacks = setOf(0x0806F461L),
+        )
+        private val LEAFGREEN_11_PARTY = MenuScreens(
+            callbacks = mapOf(
+                0x08126F01L to PARTY_PADDING, 0x0811EC21L to PARTY_PADDING, 0x0811EBF1L to PARTY_PADDING,
+                0x08122DC9L to PARTY_PADDING, 0x08135C85L to 15, 0x08137F39L to 15, 0x08122E0DL to PARTY_PADDING,
+            ),
+            battleCommands = setOf(CHOOSE_POKEMON),
+            startMenuCallbacks = setOf(0x0806F461L),
+        )
+        private val EMERALD_PARTY = MenuScreens(
+            callbacks = mapOf(
+                0x081B7F35L to PARTY_PADDING, 0x081B01E1L to PARTY_PADDING, 0x081B01B1L to PARTY_PADDING,
+                0x081B3829L to PARTY_PADDING, 0x081BFAE5L to 14, 0x081BFAB5L to 14, 0x081B3895L to PARTY_PADDING,
+            ),
+            battleCommands = setOf(CHOOSE_POKEMON),
+            startMenuCallbacks = setOf(0x0809FBF1L),
+        )
 
         // ---- Per release --------------------------------------------------------------------------------------------
 
