@@ -98,7 +98,7 @@ target_compile_definitions(rcheevos PUBLIC
 # glslang + SPIRV-Cross (vendored under engine/) for the libretro slang shader chain.
 include("${CMAKE_CURRENT_SOURCE_DIR}/slang_toolchain.cmake")
 
-add_library(gbaduo SHARED core.c script.c memwrite.c wide.c achievements.c layers.c
+add_library(gbaduo SHARED core.c script.c memwrite.c wide.c achievements.c layers.c snapshot.c
     slang_source.cpp slang_preset.cpp slang_translate.cpp slang_chain_plan.cpp slang_chain.cpp slang_jni.cpp)
 
 target_compile_definitions(gbaduo PRIVATE USE_PTHREADS M_CORE_GBA M_CORE_GB)

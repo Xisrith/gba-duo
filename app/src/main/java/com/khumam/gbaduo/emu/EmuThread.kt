@@ -13,6 +13,10 @@ import com.khumam.gbaduo.companion.PackVariant
 import com.khumam.gbaduo.companion.RomVersion
 import com.khumam.gbaduo.companion.WideMode
 import com.khumam.gbaduo.companion.WideState
+import com.khumam.gbaduo.gen3.Gen3Battle
+import com.khumam.gbaduo.gen3.Gen3BattleSurface
+import com.khumam.gbaduo.gen3.Gen3Game
+import com.khumam.gbaduo.gen3.Gen3Native
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -175,6 +179,29 @@ class EmuThread(
     private var wideProbed = WideView.OFF
     private var gameErrorLogCountdown = 0
 
+    /**
+     * Where game.lua's split band goes: the companion screen's band view, set by PlayerActivity while the companion
+     * has a screen of its own (null: no split at all, the whole picture stays on the game's screen).
+     */
+    @Volatile var splitView: SplitBandView? = null
+    private var gameSplitHook = false
+    private val splitOut = IntArray(2)
+    private val splitGate = SplitGate()
+    private var splitApplied = SplitGate.NONE
+    private var splitSeqSeen = 0
+
+    /**
+     * The Gen III frontend's battle UI on the companion screen (set by PlayerActivity, like [splitView]). With it and a
+     * known Gen III release ([gen3]), the cut comes from the frontend instead of game.lua, and the bottom screen draws
+     * its own battle UI from the snapshot channel instead of the copied band.
+     */
+    @Volatile var gen3Surface: Gen3BattleSurface? = null
+    private var gen3: Gen3Battle? = null
+    private var gen3Snapshots = false
+    private var gen3Covering = false
+    private val read8: (Long) -> Int = { NativeCore.rawRead8(it) }
+    private val read32: (Long) -> Long = { NativeCore.rawRead32(it) }
+
     @Volatile private var uiState: Map<String, Any?> = emptyMap()
     @Volatile private var uiStateChanged = true
     @Volatile private var snapshotRequested = false
@@ -195,6 +222,14 @@ class EmuThread(
     private fun play() {
         loaded = loadCore()
         if (!loaded) return
+        gen3 = Gen3Game.detect(NativeCore.gameCode(), NativeCore.rawRead8(ROM_REVISION))?.let { game ->
+            val started = System.nanoTime()
+            // The battle UI's art, read from the ROM once now: the bottom screen builds every picture from it.
+            Gen3Battle.load(game, read8) { address, length -> Gen3Native.romBytes(address, length) }.also {
+                val ms = (System.nanoTime() - started) / 1_000_000
+                Log.i(TAG, "Gen III frontend: ${game.name}, art ${if (it.assets != null) "loaded" else "not mapped"} in $ms ms")
+            }
+        }
         saveSeen = saveFile.length() to saveFile.lastModified()
         RetroAchievements.gameStarted(hardcore, File(saveFile.parentFile, AchievementList.FILE_NAME))
 
@@ -247,6 +282,7 @@ class EmuThread(
             val speed = if (fastForward && !hardcore && !rewinding) ffMultiplier.coerceAtLeast(2) else 1
 
             applyWide()
+            applySplit()
             applyLighting()
             repeat(speed) {
                 enforceCheatLock()
@@ -275,6 +311,7 @@ class EmuThread(
                 gameView.setWorld(world[0], world[1])
             }
             gameView.postFrame()
+            readSplit()
 
             serviceCompanion(activePack)
             checkSaveFile()
@@ -288,6 +325,7 @@ class EmuThread(
             }
         }
 
+        Gen3Native.snapshotEnable(false)
         writeAutoState() // before the core is unloaded
         LuaScript.unload()
         NativeCore.unloadGameScript()
@@ -401,7 +439,9 @@ class EmuThread(
         }
         framesSinceSnapshot++
         val interval = (60 / pack.tickHz).coerceAtLeast(1)
-        if (due || framesSinceSnapshot >= interval) {
+        // While the Gen III battle UI covers the companion screen, the pack's screen isn't rebuilt (main-thread work
+        // nobody would see); a tap's answer still is.
+        if (due || (framesSinceSnapshot >= interval && !gen3Covering)) {
             framesSinceSnapshot = 0
             val pending = CompanionSnapshot.gather(pack, NativeCoreMemoryReader, NativeCore.frameCounter(), scriptActive, WideState(wideMode, wideAvailable), ambientOn, ambientAvailable, writePermission, unsupportedReason)
             deliverSnapshot(pending)
@@ -499,6 +539,8 @@ class EmuThread(
         gameScriptLoadedForPack = pack
         gameFrameHook = false
         gameWideHook = false
+        gameSplitHook = false
+        splitGate.reset()
         wideAvailable = false
         ambientAvailable = false
         lookCheckedAt = Long.MIN_VALUE / 2
@@ -516,6 +558,7 @@ class EmuThread(
         }
         gameFrameHook = NativeCore.gameHas("frame")
         gameWideHook = NativeCore.gameHas("wide")
+        gameSplitHook = NativeCore.gameHas("split")
         ambientAvailable = NativeCore.gameHas("ambient")
         wideAvailable = gameWideHook
     }
@@ -541,7 +584,8 @@ class EmuThread(
             wideFellBack = wideFallback.active
             Log.i(TAG, "wide view ${if (wideFellBack) "fell back" else "back"}: shown=${NativeCore.wideShown()} coverage=${NativeCore.wideCoverage()} match=${NativeCore.wideMatch()}")
         }
-        val wanted = if (wideFallback.active) WideView.OFF else target
+        // A split band wins over Wide view: the picture goes back to the game's own 240x160 so it can be cut.
+        val wanted = if (wideFallback.active || splitGate.band != SplitGate.NONE) WideView.OFF else target
         gameView.setSizeZoom(target != WideView.OFF)
         if (wanted == wideRequested) return
         wideRequested = wanted
@@ -549,6 +593,59 @@ class EmuThread(
         gameView.setVideoSize(NativeCore.videoWidth(), NativeCore.videoHeight())
         val wide = NativeCore.videoWidth() > WideView.FRAME_WIDTH || NativeCore.videoHeight() > WideView.FRAME_HEIGHT
         gameView.setAspectOverride(if (wide) AspectRatio.ORIGINAL else null)
+    }
+
+    /**
+     * After the frames of one loop: game.lua's `split()` for the last frame (only while the companion has a screen of
+     * its own), into [splitGate]; and the band of that frame to the companion screen while split.
+     */
+    private fun readSplit() {
+        val surface = gen3Surface
+        val game = gen3
+        val frontend = surface != null && game != null
+        if (frontend != gen3Snapshots) {
+            gen3Snapshots = frontend
+            Gen3Native.snapshotEnable(frontend)
+        }
+        if (surface != null && game != null) {
+            if (surface.battle !== game) surface.battle = game
+            splitGate.step(if (game.isBattleScene(read8, read32)) GEN3_BAND else SplitGate.NONE)
+            return
+        }
+        val view = splitView
+        val band = if (view == null || !gameSplitHook) {
+            SplitGate.NONE
+        } else {
+            when (NativeCore.gameSplit(splitOut)) {
+                1 -> SplitGate.pack(splitOut[0], splitOut[1])
+                0 -> SplitGate.NONE
+                // An error: keep what holds now (five in a row switch game.lua off; split() then answers 0).
+                else -> splitGate.band
+            }
+        }
+        splitGate.step(band)
+        if (view != null && splitApplied != SplitGate.NONE) {
+            val seq = NativeCore.splitSeq()
+            if (seq != splitSeqSeen) {
+                splitSeqSeen = seq
+                NativeCore.splitBuffer()?.let { view.offer(it, SplitGate.rows(splitApplied)) }
+            }
+        }
+    }
+
+    /** Between frames: the split [splitGate] settled on, applied to the core and both screens. */
+    private fun applySplit() {
+        val wanted = splitGate.band
+        if (wanted == splitApplied) return
+        val height = NativeCore.setSplit(SplitGate.y(wanted), SplitGate.rows(wanted))
+        // Refused (Wide view still drawing this loop): asked again next loop.
+        splitApplied = if (wanted != SplitGate.NONE && height != SplitGate.y(wanted)) SplitGate.NONE else wanted
+        val on = splitApplied != SplitGate.NONE
+        gameView.setVideoSize(NativeCore.videoWidth(), NativeCore.videoHeight())
+        gameView.setAspectOverride(if (on) AspectRatio.ORIGINAL else null)
+        gen3Covering = on && gen3Snapshots
+        if (!gen3Snapshots) splitView?.show(if (on) SplitGate.rows(splitApplied) else 0)
+        Log.i(TAG, if (on) "split: rows ${SplitGate.y(splitApplied)}+${SplitGate.rows(splitApplied)} to the companion screen" else "split: off")
     }
 
     // [wideTarget]'s inputs last time; the size is worked out again only when one of them changes.
@@ -649,6 +746,12 @@ class EmuThread(
 
     private companion object {
         const val TAG = "EmuThread"
+
+        /** The ROM header's version byte (which release of a game). */
+        const val ROM_REVISION = 0x080000BCL
+
+        /** Gen III battles: the text box and command menus are the frame's bottom 48 rows. */
+        val GEN3_BAND = SplitGate.pack(112, 48)
 
         /** About every 3 seconds. */
         const val SAVE_CHECK_FRAMES = 180

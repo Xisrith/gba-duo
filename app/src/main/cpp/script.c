@@ -87,7 +87,7 @@ struct GbaDuoScript {
     unsigned confirmFrames;
     uint32_t tapBytesLeft;
     /* game.lua: consecutive errors of frame() / wide(); five of either switch it off. */
-    int errorStreak[3];
+    int errorStreak[4];
     bool disabled;
     bool loggedWrite;
 };
@@ -1973,7 +1973,7 @@ const char* gbaduo_game_last_error(void) {
 
 /* ---- game.lua hooks ----------------------------------------------------------- */
 
-enum { HOOK_FRAME = 0, HOOK_WIDE = 1, HOOK_AMBIENT = 2 };
+enum { HOOK_FRAME = 0, HOOK_WIDE = 1, HOOK_AMBIENT = 2, HOOK_SPLIT = 3 };
 
 bool gbaduo_game_has(const char* hook) {
     activate(SCRIPT_GAME);
@@ -2467,6 +2467,58 @@ int gbaduo_game_ambient(float* look) {
     return result;
 }
 
+/* One integer field of the table on top of the stack, in [lo, hi]. False (with the reason in the error) otherwise. */
+static bool split_field(lua_State* L, const char* name, int lo, int hi, int* out) {
+    lua_getfield(L, -1, name);
+    int isnum = 0;
+    lua_Integer v = lua_tointegerx(L, -1, &isnum);
+    lua_pop(L, 1);
+    if (!isnum || v < lo || v > hi) {
+        char message[128];
+        snprintf(message, sizeof(message), "'%s' must be an integer from %d to %d", name, lo, hi);
+        set_error(message);
+        return false;
+    }
+    *out = (int) v;
+    return true;
+}
+
+int gbaduo_game_split(int* y, int* h) {
+    activate(SCRIPT_GAME);
+    if (!g_script.L || g_script.disabled) return 0;
+    lua_State* L = g_script.L;
+    g_script.lastError[0] = '\0';
+    if (lua_getglobal(L, "split") != LUA_TFUNCTION) {
+        lua_pop(L, 1);
+        return 0;
+    }
+    start_budget(INSTRUCTION_BUDGET_PER_FRAME, TIME_BUDGET_PER_FRAME_MS);
+    g_script.writeWindow = false;
+    g_script.tapBytesLeft = 0;
+    if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
+        hook_failed(HOOK_SPLIT, "split()", lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return -1;
+    }
+    int result = -1;
+    if (lua_isnil(L, -1) || (lua_isboolean(L, -1) && !lua_toboolean(L, -1))) {
+        g_script.errorStreak[HOOK_SPLIT] = 0; /* the whole picture on the game's screen: not an error */
+        result = 0;
+    } else if (!lua_istable(L, -1)) {
+        hook_failed(HOOK_SPLIT, "split()", "must return a table, nil or false");
+    } else if (!split_field(L, "y", GBADUO_SPLIT_MIN_Y, WIDE_FRAME_H - GBADUO_SPLIT_MIN_H, y) ||
+               !split_field(L, "h", GBADUO_SPLIT_MIN_H, WIDE_FRAME_H - *y, h)) {
+        char reason[512];
+        snprintf(reason, sizeof(reason), "%s", g_script.lastError);
+        hook_failed(HOOK_SPLIT, "split()", reason);
+    } else {
+        g_script.errorStreak[HOOK_SPLIT] = 0;
+        result = 1;
+    }
+    lua_pop(L, 1);
+    return result;
+}
+
 /* The table on top of the stack as malloc'd JSON, popped; NULL (with [what] in the error) if too large. */
 static char* pop_json(lua_State* L, const char* what) {
     struct JsonBuf buf = {0};
@@ -2834,6 +2886,15 @@ Java_com_khumam_gbaduo_emu_NativeCore_gameAmbient(JNIEnv* env, jobject thiz, jfl
     float look[AMB_FIELDS];
     int r = gbaduo_game_ambient(look);
     if (r == 1 && (*env)->GetArrayLength(env, out) >= AMB_FIELDS) (*env)->SetFloatArrayRegion(env, out, 0, AMB_FIELDS, look);
+    return r;
+}
+
+/* split() into out[0] = y, out[1] = h: 1 a band to move to the other screen, 0 none (or no hook), -1 an error. */
+JNIEXPORT jint JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_gameSplit(JNIEnv* env, jobject thiz, jintArray out) {
+    int band[2] = {0, 0};
+    int r = gbaduo_game_split(&band[0], &band[1]);
+    if (r == 1 && (*env)->GetArrayLength(env, out) >= 2) (*env)->SetIntArrayRegion(env, out, 0, 2, (const jint*) band);
     return r;
 }
 

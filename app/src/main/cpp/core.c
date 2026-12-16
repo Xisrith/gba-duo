@@ -16,6 +16,7 @@
 #include "bus.h"
 #include "layers.h"
 #include "script.h"
+#include "snapshot.h"
 #include "wide.h"
 
 #define LOG_TAG "GBADuoCore"
@@ -50,12 +51,20 @@ struct GbaDuoState {
     /* Rewind (see setRewind): a state before each frame, kept as diffs on mGBA's own diffing thread. */
     struct mCoreRewindContext rewind;
     bool rewindOn;
+    /* Split (GBA only, see setSplit): the picture is the frame's rows [0, splitY); rows [splitY, splitY + splitH) go to
+     * g_splitBand for the other screen. 0 = off. */
+    unsigned splitY;
+    unsigned splitH;
+    uint32_t splitSeq; /* counts bands written, so the other screen knows a new one is there */
 };
 
 static struct GbaDuoState g_state;
 
 /* While the picture is bigger than the game's frame, mGBA draws the frame here and paint_wide_margins() puts it into the picture. */
 static color_t g_wideStage[WIDE_FRAME_W * WIDE_FRAME_H];
+
+/* While split: the band cut off the bottom of the frame, WIDE_FRAME_W wide, opaque. */
+static color_t g_splitBand[WIDE_FRAME_W * WIDE_FRAME_H];
 
 /** The loaded ROM's bytes (for achievements.c's RetroAchievements hash); NULL when none. */
 const void* gbaduo_rom(size_t* size) {
@@ -317,6 +326,17 @@ static void probe_wide(void) {
     wide_gate_step(&g_state.wideGate, have, g_state.wideMatch);
 }
 
+/* After each emulated frame while split: the top of the frame (in the staging buffer) into the picture, the band into
+ * g_splitBand, made opaque (the alpha byte can carry the layer probe's depth). */
+static void split_frame(void) {
+    memcpy(g_state.videoBuffer, g_wideStage, (size_t) WIDE_FRAME_W * g_state.splitY * sizeof(color_t));
+    const uint32_t* from = (const uint32_t*) (g_wideStage + (size_t) WIDE_FRAME_W * g_state.splitY);
+    uint32_t* to = (uint32_t*) g_splitBand;
+    size_t n = (size_t) WIDE_FRAME_W * g_state.splitH;
+    for (size_t i = 0; i < n; i++) to[i] = from[i] | 0xFF000000u;
+    g_state.splitSeq++;
+}
+
 JNIEXPORT void JNICALL
 Java_com_khumam_gbaduo_emu_NativeCore_runFrame(JNIEnv* env, jobject thiz, jint keys, jboolean allowPackConfirm) {
     if (!g_state.core) {
@@ -327,10 +347,15 @@ Java_com_khumam_gbaduo_emu_NativeCore_runFrame(JNIEnv* env, jobject thiz, jint k
     uint32_t frameKeys = gbaduo_script_take_confirm() ? 1u : (uint32_t) keys;
     g_state.core->setKeys(g_state.core, frameKeys);
     g_state.core->runFrame(g_state.core);
-    if (g_state.videoWidth > WIDE_FRAME_W || g_state.videoHeight > WIDE_FRAME_H) {
+    if (g_state.splitY > 0) {
+        split_frame();
+    } else if (g_state.videoWidth > WIDE_FRAME_W || g_state.videoHeight > WIDE_FRAME_H) {
         paint_wide_margins();
     } else if (g_state.wideProbeW > 0) {
         probe_wide();
+    }
+    if (gbaduo_snapshot_on()) {
+        gbaduo_snapshot_publish(g_state.core, g_state.splitY > 0 ? (const uint32_t*) g_splitBand : NULL, g_state.splitH);
     }
 }
 
@@ -411,6 +436,9 @@ Java_com_khumam_gbaduo_emu_NativeCore_setWide(JNIEnv* env, jobject thiz, jint wi
     if (!g_state.core || g_state.core->platform(g_state.core) != mPLATFORM_GBA) {
         return (jint) g_state.videoWidth;
     }
+    if (g_state.splitY > 0) {
+        return (jint) g_state.videoWidth; /* the app ends the split first (setSplit(0, 0)) */
+    }
     unsigned wantedW = (unsigned) (width < WIDE_FRAME_W ? WIDE_FRAME_W : width > WIDE_MAX_W ? WIDE_MAX_W : width);
     unsigned wantedH = (unsigned) (height < WIDE_FRAME_H ? WIDE_FRAME_H : height > WIDE_MAX_H ? WIDE_MAX_H : height);
     wantedW &= ~1u;
@@ -436,6 +464,45 @@ Java_com_khumam_gbaduo_emu_NativeCore_setWide(JNIEnv* env, jobject thiz, jint wi
     g_state.wideBlank = true;
     g_state.wideHiddenFrames = 0;
     return (jint) wantedW;
+}
+
+/* Between frames: split the picture (GBA only, and only while it is the game's own 240x160): the game's screen gets the
+ * frame's rows [0, y), the band [y, y + h) goes to splitBuffer() for the other screen. y = 0 ends the split. Returns the
+ * picture's height now in effect (read the width with videoWidth). */
+JNIEXPORT jint JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_setSplit(JNIEnv* env, jobject thiz, jint y, jint h) {
+    if (!g_state.core || g_state.core->platform(g_state.core) != mPLATFORM_GBA) {
+        return (jint) g_state.videoHeight;
+    }
+    bool want = y >= GBADUO_SPLIT_MIN_Y && h >= GBADUO_SPLIT_MIN_H && y + h <= WIDE_FRAME_H;
+    if (want) {
+        bool plain = g_state.videoWidth == WIDE_FRAME_W && (g_state.videoHeight == WIDE_FRAME_H || g_state.splitY > 0);
+        if (!plain) return (jint) g_state.videoHeight; /* Wide view is drawing: no split */
+        if (g_state.splitY == 0) g_state.core->setVideoBuffer(g_state.core, g_wideStage, WIDE_FRAME_W);
+        g_state.splitY = (unsigned) y;
+        g_state.splitH = (unsigned) h;
+        g_state.videoHeight = (unsigned) y;
+    } else if (g_state.splitY > 0) {
+        g_state.splitY = 0;
+        g_state.splitH = 0;
+        g_state.core->setVideoBuffer(g_state.core, g_state.videoBuffer, WIDE_FRAME_W);
+        /* The last frame, whole, so the picture is right until the next one is drawn. */
+        memcpy(g_state.videoBuffer, g_wideStage, sizeof(g_wideStage));
+        g_state.videoHeight = WIDE_FRAME_H;
+    }
+    return (jint) g_state.videoHeight;
+}
+
+/* The band (WIDE_FRAME_W wide, the split's h rows, RGBA bytes) for the other screen; see splitSeq. */
+JNIEXPORT jobject JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_splitBuffer(JNIEnv* env, jobject thiz) {
+    return (*env)->NewDirectByteBuffer(env, g_splitBand, (jlong) sizeof(g_splitBand));
+}
+
+/* How many bands split_frame() has written (wraps): a new value means a new band. */
+JNIEXPORT jint JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_splitSeq(JNIEnv* env, jobject thiz) {
+    return (jint) g_state.splitSeq;
 }
 
 /* Between frames: the size Wide view would draw ([width] x [height]; 0 x 0 = Wide view not wanted), so that

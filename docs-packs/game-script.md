@@ -27,6 +27,7 @@ All optional. The sandbox is the same as `main.lua`'s (`mem`, `gfx`, `lz77`, `lo
 | `frame(view)` | after each emulated frame | read and, if allowed, write the game's RAM |
 | `wide(view)` | after each emulated frame, only while **Wide view** is on | describe the world for the wide margins. Read-only. |
 | `ambient()` | four times a second, only while **Ambient** is on | the look of the game: colour grade and light. Read-only. |
+| `split()` | after each loop of emulated frames, only while the companion has a screen of its own | a band of the frame to show on the companion screen instead (a battle's text box). Read-only. |
 
 `view` is a table: `frame` (the frame counter, `frame()` only), `width` (the picture's width in
 pixels), `height` (the picture's height), `left` and `top` (columns before and rows above the game's
@@ -171,6 +172,32 @@ pack has no `wide()`).
   "children": [ { "type": "text", "text": "WIDE {_wideLabel}" } ]
 }
 ```
+
+## split(): a band of the frame on the companion screen
+
+On a two-screen device, `split()` can move a band off the bottom of the game's frame to the companion screen: the
+game's screen then shows only the rows above it, scaled up to fill the screen, and the band is drawn live (every frame,
+sharp pixels, the biggest whole scale that fits) across the top of the companion screen, with the pack's own layout
+in the room left below. The Pokémon packs use it for the battle's text box and command menus.
+
+Return `nil` or `false` for the whole picture, or `{ y = 112, h = 48 }`: rows `y` to `y + h - 1` of the 240x160
+frame go to the companion screen (`y` at least 64, `h` at least 8, `y + h` at most 160). The app waits for two loops in
+a row asking for the same band before it splits, and three asking for something else before it goes back, so a single
+odd frame doesn't flip the screens. GBA only; a split wins over Wide view (the picture goes back to 240x160 while split),
+and on one screen (the companion over the game) `split()` is never called. An error counts toward the five that switch
+`game.lua` off, as for the other hooks; until then the band in effect stays.
+
+```lua
+-- The battle scene only: inBattle stays set while the Bag or party is open from a battle, and those use the whole frame.
+function split()
+  if mem.u8(GMAIN + 0x439) & 0x02 ~= 0 and mem.u32(GMAIN + 4) == BATTLE_MAIN_CB2 then
+    return { y = 112, h = 48 }
+  end
+end
+```
+
+`pokemon-firered-companion/split.lua` (in gba-duo-companions) is the worked example for all five Gen III games, with the
+battle callback per ROM revision, and learned at a battle's start on a revision it doesn't know.
 
 ## ambient(): the look of the game
 

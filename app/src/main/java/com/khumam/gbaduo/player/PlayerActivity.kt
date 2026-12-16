@@ -315,6 +315,10 @@ class PlayerActivity : Activity() {
             CompanionPlacement.Target.Overlay -> showOverlayTarget(controller)
         }
         companionScreen = controller
+        // game.lua's split band (a battle's text box) goes to the companion's screen, when it has one of its own.
+        controller.onSplitBand = { emu.splitView = it }
+        // The Gen III games' own battle UI on that screen, drawn from the snapshot channel on its own thread.
+        controller.onGen3Surface = { emu.gen3Surface = it }
         // Typing in a pack's text field makes the companion's window focusable; when it ends the game takes the controller back.
         if (companionOverlay == null) controller.onTextEntryEnded = ::returnFocusToGame
 

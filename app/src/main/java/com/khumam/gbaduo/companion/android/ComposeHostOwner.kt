@@ -6,6 +6,8 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
@@ -17,6 +19,8 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.khumam.gbaduo.companion.CompanionController
+import com.khumam.gbaduo.emu.SplitBandView
+import com.khumam.gbaduo.gen3.Gen3BattleSurface
 
 /**
  * Compose needs a lifecycle and a saved-state registry from its host view. The
@@ -45,12 +49,38 @@ internal class ComposeHostOwner : LifecycleOwner, SavedStateRegistryOwner {
     }
 }
 
+/**
+ * [companionView] below a [SplitBandView] (game.lua's split band, shown only while there is one): the pack's screen
+ * gets the room the band leaves. For a companion on its own screen; registers the band with [controller].
+ */
+internal fun companionWithBand(context: Context, owner: ComposeHostOwner, controller: CompanionController): View {
+    val band = SplitBandView(context)
+    val column = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(band, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(composeFor(context, controller), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+    val root = FrameLayout(context).apply {
+        addView(column, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+    // The Gen III games' battle UI: drawn on its own thread over the whole screen, transparent outside a battle.
+    val gen3 = if (controller.supportsGen3) Gen3BattleSurface(context) else null
+    gen3?.let { root.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)) }
+    // Compose finds its lifecycle on the window's root view: here the layout, not the ComposeView.
+    owner.attach(root)
+    controller.splitBand = band
+    controller.gen3Surface = gen3
+    return root
+}
+
 /** A ComposeView showing [controller]'s screen, owned by [owner]. */
 internal fun companionView(context: Context, owner: ComposeHostOwner, controller: CompanionController): ComposeView =
+    composeFor(context, controller).apply { owner.attach(this) }
+
+private fun composeFor(context: Context, controller: CompanionController): ComposeView =
     ComposeView(context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent { controller.Content() }
-        owner.attach(this)
     }
 
 /**

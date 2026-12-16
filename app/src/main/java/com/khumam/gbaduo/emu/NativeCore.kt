@@ -68,6 +68,25 @@ object NativeCore {
 
     /** How well game.lua's world predicted the frame's edge columns last frame, 0..1 (for calibration). */
     external fun wideMatch(): Float
+
+    /**
+     * Calls game.lua's `split()` into [out] (y, h): 1 a band of rows [y, y + h) for the other screen, 0 none here or no
+     * hook, -1 an error (see [lastGameError]).
+     */
+    external fun gameSplit(out: IntArray): Int
+
+    /**
+     * Split (GBA only), between frames: the picture becomes the frame's rows [0, [y]) and rows [[y], [y] + [h]) go to
+     * [splitBuffer] each frame. [y] = 0 ends it. Refused while Wide view draws. Returns the picture's height now in
+     * effect; call `GameView.setVideoSize` afterwards.
+     */
+    external fun setSplit(y: Int, h: Int): Int
+
+    /** Direct RGBA8888 buffer, 240 px wide: the split's band in its first h rows. Valid until the next [unload]. */
+    external fun splitBuffer(): ByteBuffer?
+
+    /** Counts the bands written into [splitBuffer] (wraps): a changed value means a new band. */
+    external fun splitSeq(): Int
     external fun videoHeight(): Int
 
     /** Fills [out] (interleaved stereo s16) with as many frames as available; returns frame count. */

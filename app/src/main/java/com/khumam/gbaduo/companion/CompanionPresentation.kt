@@ -7,7 +7,7 @@ import android.view.View
 import android.view.Display
 import android.view.KeyEvent
 import com.khumam.gbaduo.companion.android.ComposeHostOwner
-import com.khumam.gbaduo.companion.android.companionView
+import com.khumam.gbaduo.companion.android.companionWithBand
 import com.khumam.gbaduo.companion.android.setTextEntry
 import com.khumam.gbaduo.companion.android.setUpForCompanion
 
@@ -35,7 +35,7 @@ class CompanionPresentation(
         window?.setUpForCompanion()
         if (controller != null) {
             controller.onTextFocus = { editing -> window?.setTextEntry(editing) }
-            setContentView(companionView(context, owner, controller))
+            setContentView(companionWithBand(context, owner, controller))
         } else {
             setContentView(blank?.invoke(context) ?: View(context))
         }
@@ -43,6 +43,8 @@ class CompanionPresentation(
 
     override fun onStop() {
         controller?.onTextFocus = {}
+        controller?.splitBand = null
+        controller?.gen3Surface = null
         owner.destroy()
         super.onStop()
     }

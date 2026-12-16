@@ -105,6 +105,17 @@ bool gbaduo_game_wide(int width, int height, int left, int top, float match, str
  */
 int gbaduo_game_ambient(float* look);
 
+/** Smallest band split() may cut off the bottom, and the least picture it must leave on top. */
+#define GBADUO_SPLIT_MIN_H 8
+#define GBADUO_SPLIT_MIN_Y 64
+
+/**
+ * Calls split() (read-only, no arguments): a band of the game's frame, rows [y, y + h), that the app shows on the
+ * other screen while the game's screen shows only rows [0, y). 1 with [y], [h] filled; 0 for nil/false or no hook
+ * (the whole picture); -1 for an error, a wrong field or the budget (the reason in gbaduo_game_last_error()).
+ */
+int gbaduo_game_split(int* y, int* h);
+
 /** [look] (AMB_FIELDS floats) at the defaults: a look that changes nothing. */
 void gbaduo_look_defaults(float* look);
 

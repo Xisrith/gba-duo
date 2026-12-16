@@ -59,6 +59,40 @@ class CompanionController(
     /** Called when editing a text field ends (done, tapped away, left the page): the game should take the controller back. */
     var onTextEntryEnded: () -> Unit = {}
 
+    /**
+     * The view showing game.lua's split band on this screen, set by the window hosting the companion (a Presentation
+     * or [CompanionActivity] on the other screen; null over the game, where there is no other screen). Main thread.
+     */
+    var splitBand: com.khumam.gbaduo.emu.SplitBandView? = null
+        set(value) {
+            field = value
+            onSplitBand(value)
+        }
+
+    /** A Gen III Pokémon game (FireRed, LeafGreen, Ruby, Sapphire, Emerald): its own battle UI on this screen. */
+    val supportsGen3: Boolean get() = gameCode in GEN3_CODES
+
+    /** The Gen III battle UI on this screen (see [splitBand] for who sets it). Main thread. */
+    var gen3Surface: com.khumam.gbaduo.gen3.Gen3BattleSurface? = null
+        set(value) {
+            field = value
+            onGen3Surface(value)
+        }
+
+    /** Called on the main thread when [gen3Surface] changes (and once with its value when set). */
+    var onGen3Surface: (com.khumam.gbaduo.gen3.Gen3BattleSurface?) -> Unit = {}
+        set(value) {
+            field = value
+            value(gen3Surface)
+        }
+
+    /** Called on the main thread when [splitBand] changes (and once with its value when set). */
+    var onSplitBand: (com.khumam.gbaduo.emu.SplitBandView?) -> Unit = {}
+        set(value) {
+            field = value
+            value(splitBand)
+        }
+
     /** The current UI state, or empty when no pack is shown. */
     val uiState: Map<String, Any?> get() = (content as? Content.Pack)?.tree?.ui ?: emptyMap()
 
@@ -171,6 +205,7 @@ class CompanionController(
 
     companion object {
         private const val TAG = "Companion"
+        private val GEN3_CODES = setOf("BPRE", "BPGE", "BPEE", "AXVE", "AXPE")
 
         /** Logs CSS/layout problems for pack authors (`adb logcat -s Companion`). */
         fun logWarnings(source: String, warnings: Collection<Any>) {

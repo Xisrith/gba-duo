@@ -29,6 +29,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installs beside the official release (different signing key), so its saves and packs stay untouched.
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

@@ -9,7 +9,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import com.khumam.gbaduo.companion.android.ComposeHostOwner
-import com.khumam.gbaduo.companion.android.companionView
+import com.khumam.gbaduo.companion.android.companionWithBand
 import com.khumam.gbaduo.companion.android.setTextEntry
 import com.khumam.gbaduo.companion.android.setUpForCompanion
 
@@ -50,7 +50,7 @@ class CompanionActivity : Activity() {
         window.setUpForCompanion()
         if (s.controller != null) {
             s.controller.onTextFocus = { editing -> window.setTextEntry(editing) }
-            setContentView(companionView(this, owner, s.controller))
+            setContentView(companionWithBand(this, owner, s.controller))
         } else {
             setContentView(s.blank?.invoke(this) ?: View(this))
         }
@@ -77,6 +77,10 @@ class CompanionActivity : Activity() {
 
     override fun onDestroy() {
         session?.controller?.onTextFocus = {}
+        session?.controller?.let {
+            if (it.splitBand?.context === this) it.splitBand = null
+            if (it.gen3Surface?.context === this) it.gen3Surface = null
+        }
         owner.destroy()
         session?.let { if (it.activity === this) it.activity = null }
         super.onDestroy()
