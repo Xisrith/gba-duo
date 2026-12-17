@@ -134,6 +134,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     private var mirrorShown = false
     private var afterMirror = false
     private val mirrorFrame = Bitmap.createBitmap(Snapshot.BAND_WIDTH, Snapshot.BAND_MAX_ROWS, Bitmap.Config.ARGB_8888)
+    private val party = com.khumam.gbaduo.gen3.party.PartyScreen() // PARTY v1
     private var mirrorPadding = Color.BLACK
 
     /**
@@ -142,6 +143,13 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
      * the frame); kept as it was while the game is on a screen that names none (a setup or the way back home).
      */
     private fun renderMirror(battle: Gen3Battle, buffer: ByteBuffer?) {
+        // ---- PARTY v1 (gen3/party/PartyScreen.kt): the party menu rebuilt at scale 6 while it chooses; else the mirror.
+        if (party.render(battle, buffer, redraw) { draw -> synchronized(lock) { surface?.let { party.paint(it, draw) } } }) {
+            mirrorShown = true
+            redraw = false
+            clear = false
+            return
+        }
         if (buffer != null) {
             val view = buffer.duplicate()
             view.position(Snapshot.OFF_BAND)
