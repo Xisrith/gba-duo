@@ -288,11 +288,19 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
         // Once in a fade (MENU FADE), the picture follows the game's fade until it is clear, whatever the battle's
         // controller says meanwhile.
         // OVERWORLD PARTY: and in a battle from its scene (its fade in and its fade out at the end, back to the idle party).
-        val fade = if ((fadeShown.level > 0 || next != null) && buffer != null) {
+        var fade = if ((fadeShown.level > 0 || next != null) && buffer != null) {
             // (in a battle only a fade of all the palettes: not a move's animation)
             battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade, allPalettes = next != null) } ?: MenuFade.CLEAR
         } else {
             fadeShown
+        }
+        // Between two fades (FR's battle end: a fast fade out, then a normal one) the game's fade reads clear for a
+        // snapshot or two while the screen stays dark: a black picture stays black that long.
+        if (fadeShown.level >= MenuFade.FULL - 1 && fade.level == 0 && darkGap < DARK_GAP_SNAPSHOTS) {
+            fade = fadeShown
+            darkGap++
+        } else {
+            darkGap = 0
         }
         if (fade != fadeShown) redraw = true
         if (next == shown && !redraw) return
@@ -328,6 +336,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
 
     /** The game's fade the bottom screen was last drawn with (MENU FADE). */
     private var fadeShown = MenuFade.CLEAR
+    private var darkGap = 0
 
     /**
      * The battle picture at [Gen3BattleLayout.SCALE] (as big as fits elsewhere), centred on [backdrop]; null: cleared;
@@ -455,5 +464,8 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
 
         /** Snapshots in a row a new screen (or the battle starting or ending) must hold before it shows. */
         const val SCREEN_CHANGE_SNAPSHOTS = 2
+
+        /** How long a black picture stays black while the game's fade reads clear between two fades. */
+        const val DARK_GAP_SNAPSHOTS = 20
     }
 }
