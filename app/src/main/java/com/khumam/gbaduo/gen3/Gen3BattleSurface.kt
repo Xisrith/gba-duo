@@ -118,6 +118,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             return
         }
         if (mirrorShown) {
+            bagPanel.reset() // BAG v1
             // Back from a menu: the last mirrored frame stays until the battle's next screen is steady (never the
             // screen from before the menu, never a cleared one in between).
             mirrorShown = false
@@ -139,6 +140,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     private var afterMirror = false
     private val mirrorFrame = Bitmap.createBitmap(Snapshot.BAND_WIDTH, Snapshot.BAND_MAX_ROWS, Bitmap.Config.ARGB_8888)
     private var mirrorPadding = Color.BLACK
+    private val bagPanel = com.khumam.gbaduo.gen3.bag.BagPanel() // BAG v1
 
     /**
      * The game's whole frame at the biggest whole scale that fits, centred, the gap around it in one colour from the
@@ -146,6 +148,14 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
      * the frame); kept as it was while the game is on a screen that names none (a setup or the way back home).
      */
     private fun renderMirror(battle: Gen3Battle, buffer: ByteBuffer?) {
+        // BAG v1 (gen3/bag): the Bag's item list rebuilt at scale 6 instead of the mirrored frame.
+        if (bagPanel.update(battle, buffer)) {
+            if (bagPanel.dirty || redraw) synchronized(lock) { surface?.let { bagPanel.drawTo(it, surfaceWidth, surfaceHeight) } }
+            mirrorShown = true
+            redraw = false
+            clear = false
+            return
+        }
         if (buffer != null) {
             val view = buffer.duplicate()
             view.position(Snapshot.OFF_BAND)
