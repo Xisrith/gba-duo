@@ -57,7 +57,9 @@ data class MenuFade(val level: Int, val white: Boolean = false) {
             }
             val counts = when {
                 selected == -1 -> true
-                selected == 0 -> active // the fade's last frames (it clears the field a little before it stops), a fast fade
+                // the fade's last frames (it clears the field a little before it stops); in a battle a move's fade of some
+                // palettes ends this way too
+                selected == 0 -> active && !allPalettes
                 else -> !allPalettes
             }
             val fade4 = if (counts) word else 0L

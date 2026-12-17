@@ -31,6 +31,7 @@ class MenuFadeTest {
         assertEquals(MenuFade(8), snap(-1, 0x80000000L or (8L shl 6), 0)) // a normal fade of every palette
         assertEquals(MenuFade.CLEAR, snap(0xFF00, 0x80000000L or (8L shl 6), 0, all = true)) // some palettes: not in a battle
         assertEquals(MenuFade(16), snap(0, 0x80000000L or (16L shl 6), 0)) // its last frames, field cleared
+        assertEquals(MenuFade.CLEAR, snap(0, 0xFFFF0000L or (16L shl 6), 0, all = true)) // in a battle: a move's white BG
         assertEquals(MenuFade.CLEAR, snap(0, 0x7FFF0000L or (16L shl 6), 0)) // finished, a white y left behind
         assertEquals(MenuFade(16), snap(0, 0, 0, 0)) // reset, palette RAM black
         // FR's battle end: a fast fade out to black (kind 3), y 29 of 31 left, the colour field stale white.
