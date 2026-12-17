@@ -287,8 +287,10 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
         }
         // Once in a fade (MENU FADE), the picture follows the game's fade until it is clear, whatever the battle's
         // controller says meanwhile.
-        val fade = if (fadeShown.level > 0 && buffer != null) {
-            battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+        // OVERWORLD PARTY: and in a battle from its scene (its fade in and its fade out at the end, back to the idle party).
+        val fade = if ((fadeShown.level > 0 || next != null) && buffer != null) {
+            // (in a battle only a fade of all the palettes: not a move's animation)
+            battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade, allPalettes = next != null) } ?: MenuFade.CLEAR
         } else {
             fadeShown
         }

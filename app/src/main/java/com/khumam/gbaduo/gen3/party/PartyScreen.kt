@@ -131,6 +131,12 @@ class PartyScreen {
             idleView = null
             return false
         }
+        // A battle setting up or ending (in a battle, not on its scene): what shows stays, this picture or the battle
+        // UI as it faded out (the game's screen is black meanwhile, its palettes not always).
+        if (reader.inBattle(buffer)) {
+            if (idleView != null && redraw) paint(::draw)
+            return true
+        }
         var view = reader.readIdle(buffer, acceptTorn = idleTorn >= TORN_SNAPSHOTS)
         idleTorn = if (view == null) idleTorn + 1 else 0
         if (view == null) view = idleView ?: return false // caught mid-copy: what shows stays

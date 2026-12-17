@@ -31,11 +31,24 @@ data class MenuFade(val level: Int, val white: Boolean = false) {
         val CLEAR = MenuFade(0)
 
         /** The game's fade in [snapshot] (a Gen3Native slot) for a release whose gPaletteFade is [paletteFade]. */
-        fun of(snapshot: ByteBuffer, paletteFade: Long): MenuFade {
-            val at = Snapshot.ramOffset(paletteFade + 4)
+        fun of(snapshot: ByteBuffer, paletteFade: Long, allPalettes: Boolean = false): MenuFade {
+            val at = Snapshot.ramOffset(paletteFade)
             if (at < 0) return CLEAR
             val b = snapshot.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-            return of(b.getInt(at).toLong() and 0xFFFFFFFFL) { i -> b.getShort(Snapshot.OFF_PALETTE + i * 2).toInt() and 0x7FFF }
+            // selectedPalettes (the u32 at +0): the palettes a running fade blends (a screen's: all, or all of BG; a
+            // move's animation in a battle: some, [allPalettes] leaves those out). Once a fade has run its course the
+            // field is 0 and y stays as it ended (white after a move's flash, too): then only a black palette RAM says
+            // the screen is dark.
+            val selected = b.getInt(at)
+            val word = b.getInt(at + 4).toLong() and 0xFFFFFFFFL
+            val active = word and 0x80000000L != 0L
+            val counts = when {
+                selected == -1 -> true
+                selected == 0 -> active // the fade's last frames (it clears the field a little before it stops)
+                else -> !allPalettes
+            }
+            val fade4 = if (counts) word else 0L
+            return of(fade4) { i -> b.getShort(Snapshot.OFF_PALETTE + i * 2).toInt() and 0x7FFF }
         }
 
         /** From gPaletteFade's second word [fade] and palette RAM's colours ([palette] of 0..511). */

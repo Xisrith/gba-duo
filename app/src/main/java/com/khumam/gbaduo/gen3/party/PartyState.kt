@@ -184,6 +184,9 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
      */
     fun idle(snapshot: ByteBuffer): Boolean = Ram(snapshot).u8(release.partyCount) in 1..6
 
+    /** gMain.inBattle: a battle is on (setting up, running or ending). */
+    fun inBattle(snapshot: ByteBuffer): Boolean = Ram(snapshot).u8(gMain + game.inBattleOffset) and 0x02 != 0
+
     private fun string(s: Ram, address: Long, max: Int): List<Int> {
         val out = ArrayList<Int>()
         for (i in 0 until max) {
