@@ -40,6 +40,8 @@ data class BagView(
 class BagReader(
     private val release: BagRelease,
     private val gMain: Long,
+    /** gPaletteFade (see [com.khumam.gbaduo.gen3.MenuFade]); 0: not known (no fade followed). */
+    private val paletteFade: Long = 0,
 ) {
 
     enum class Phase {
@@ -75,6 +77,9 @@ class BagReader(
     /** The game is on the Bag's screen (its list or anything over it). */
     fun onBagScreen(snapshot: ByteBuffer): Boolean = Ram(snapshot).u32(gMain + 4) == release.bagRun
 
+    /** The u32 at gPaletteFade + 4 (the fade's amount and colour), 0 when not known. */
+    fun fade(snapshot: ByteBuffer): Long = if (paletteFade == 0L) 0 else Ram(snapshot).u32(paletteFade + 4)
+
     fun phase(snapshot: ByteBuffer): Phase {
         val s = Ram(snapshot)
         if (s.u32(gMain + 4) != release.bagRun) return Phase.OTHER
@@ -95,11 +100,10 @@ class BagReader(
         val now = if (emerald) s.u8(release.state + 5) else s.u16(release.state + 6)
         if (now !in 0 until pockets) return null
         // A pocket switch is drawn as done at once: the pocket it goes to (FR / LG stop at the ends, Emerald wraps).
-        var pocket = now
-        if (func == release.switchTask) {
-            val dir = s.s16(task + 8 + SWITCH_DIR * 2).coerceIn(-1, 1)
-            pocket = if (emerald) (now + dir + pockets) % pockets else (now + dir).coerceIn(0, pockets - 1)
-        }
+        // A pocket switch is drawn as done at once: the pocket it goes to, as the bag sprite already shows it. (Not the
+        // game's pocket index plus the switch's direction: the game moves its index half way through the switch while
+        // the switch task still runs, which would show the pocket after the one it goes to for a few frames.)
+        val pocket = if (func == release.switchTask) switchTarget(s).takeIf { it in 0 until pockets } ?: now else now
         val cursorAt = release.state + 8
         val scrollAt = release.state + if (emerald) 0x12 else 0xE
         val saveBlock2 = s.u32(release.saveBlock2Ptr)
@@ -123,13 +127,24 @@ class BagReader(
         )
     }
 
+    /** The pocket a switch under way goes to, from the bag sprite (see [BagRelease.sprites]); -1 if unknown. */
+    private fun switchTarget(s: Ram): Int {
+        val id = if (emerald) s.u8(s.u32(release.bagMenuPtr) + 0x804) else s.u8(release.bagSpriteId)
+        if (id >= MAX_SPRITES) return -1
+        val sprite = release.sprites + id * SPRITE_SIZE
+        return if (emerald) s.u16(sprite + SPRITE_DATA0) - 1 else s.u8(sprite + SPRITE_ANIM_NUM)
+    }
+
     /** The places the Bag is rebuilt for: opened from the start menu or a battle (not a shop, the PC, a party Give). */
     private val shownLocations = if (emerald) setOf(0, 1) else setOf(0, 5)
 
     companion object {
         private const val TASKS = 16
         private const val TASK_SIZE = 0x28
-        private const val SWITCH_DIR = 11 // tSwitchDir / tPocketSwitchDir: data[11]
+        private const val MAX_SPRITES = 64
+        private const val SPRITE_SIZE = 0x44
+        private const val SPRITE_ANIM_NUM = 0x2A
+        private const val SPRITE_DATA0 = 0x2E
         /** Rows the game's list shows at most (FR / LG 6, Emerald MAX_ITEMS_SHOWN 8). */
         const val FRLG_SHOWN = 6
         const val EMERALD_SHOWN = 8

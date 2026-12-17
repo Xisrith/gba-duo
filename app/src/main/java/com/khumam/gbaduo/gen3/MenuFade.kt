@@ -9,11 +9,12 @@ import java.nio.ByteOrder
  * party menu and Bag) to fade with the top frame by frame on the way into and out of the full-screen menus: [level]
  * 0 (clear) .. 16 (all the fade colour), toward black or, with [white], toward white.
  *
- * From the game's palette fade (gPaletteFade: y, the blend toward its colour, in bits 6..10 of its second word, the
- * colour in bits 16..30), and, where the game has reset its fade but left the screen black (the setups between
- * screens), from palette RAM being all black. The fade's y runs a frame ahead of the colours on screen; close enough.
+ * From the game's palette fade (gPaletteFade: the u32 at +4 holds delayCounter in bits 0..5, y — the blend toward its
+ * colour — in bits 6..10, targetY in 11..15, the colour (BGR555) in 16..30, active in 31), and, where the game has reset
+ * its fade but left the screen black (the setups between screens), from palette RAM being all black. The fade's y runs a
+ * frame ahead of the colours on screen; close enough.
  *
- * Shared by the party (gen3/party) and Bag (gen3/bag) screens and Gen3BattleSurface; keep it small.
+ * Shared by the party (gen3/party), the Bag (gen3/bag, which blends its own pixels with [apply]) and Gen3BattleSurface.
  */
 data class MenuFade(val level: Int, val white: Boolean = false) {
 
@@ -37,12 +38,43 @@ data class MenuFade(val level: Int, val white: Boolean = false) {
             return of(b.getInt(at).toLong() and 0xFFFFFFFFL) { i -> b.getShort(Snapshot.OFF_PALETTE + i * 2).toInt() and 0x7FFF }
         }
 
-        /** From gPaletteFade's second word [fade] and palette RAM's colours ([color] of 0..511). */
-        fun of(fade: Long, color: (Int) -> Int): MenuFade {
-            val y = ((fade shr 6) and 0x1F).toInt()
-            if (y > 0) return MenuFade(y.coerceAtMost(FULL), white = (fade shr 16) and 0x7FFF == 0x7FFFL)
-            for (i in 0 until Snapshot.PALETTE_SIZE / 2) if (color(i) != 0) return CLEAR
+        /** From gPaletteFade's second word [fade] and palette RAM's colours ([palette] of 0..511). */
+        fun of(fade: Long, palette: (Int) -> Int): MenuFade {
+            val y = amount(fade)
+            if (y > 0) return MenuFade(y, white = color(fade) == 0x7FFF)
+            for (i in 0 until Snapshot.PALETTE_SIZE / 2) if (palette(i) != 0) return CLEAR
             return MenuFade(FULL)
+        }
+
+        /** The fade's amount (0..16) from the u32 at gPaletteFade + 4. */
+        fun amount(fade4: Long): Int = ((fade4 shr 6) and 0x1F).toInt().coerceAtMost(FULL)
+
+        /** The fade's colour (BGR555) from the u32 at gPaletteFade + 4. */
+        fun color(fade4: Long): Int = ((fade4 shr 16) and 0x7FFF).toInt()
+
+        /**
+         * [pixels] (ARGB, each channel a widened 5-bit value as mGBA shows it) faded [amount] / 16 of the way to [color]
+         * (BGR555) as the game blends its palettes (BlendPalette: c + (((target - c) * y) >> 4)), into [out].
+         */
+        fun apply(pixels: IntArray, amount: Int, color: Int, out: IntArray) {
+            if (amount <= 0) {
+                pixels.copyInto(out)
+                return
+            }
+            val tr = color and 31
+            val tg = (color shr 5) and 31
+            val tb = (color shr 10) and 31
+            fun wide(v: Int) = (v shl 3) or (v shr 2)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val r = (p shr 19) and 31
+                val g = (p shr 11) and 31
+                val b = (p shr 3) and 31
+                val nr = r + (((tr - r) * amount) shr 4)
+                val ng = g + (((tg - g) * amount) shr 4)
+                val nb = b + (((tb - b) * amount) shr 4)
+                out[i] = (p and 0xFF000000.toInt()) or (wide(nr) shl 16) or (wide(ng) shl 8) or wide(nb)
+            }
         }
     }
 }
