@@ -36,7 +36,7 @@ class PartyScreenRomTest {
         val ui = game.ui ?: return null
         val art = PartyArt.load(release, ui, battle.assets ?: return null, rom)
         assertNotNull("${game.name}: party art", art)
-        return Setup(PartyReader(release, art!!, game.gMain, ui.saveBlock2Ptr), PartyScreenBuilder(art))
+        return Setup(PartyReader(release, art!!, game, ui.saveBlock2Ptr), PartyScreenBuilder(art))
     }
 
     private fun snapshot(name: String): ByteBuffer? = File(captures, "$name.snap").takeIf { it.isFile }?.let { ByteBuffer.wrap(it.readBytes()) }
@@ -96,7 +96,7 @@ class PartyScreenRomTest {
     /** What a snapshot should read as: its mode, the cursor, and whether it is a steady frame to compare pixels on. */
     private class Expect(val mode: PartyMode, val cursor: Int? = null, val compare: Boolean = false, val inMenu: Boolean = true)
 
-    private fun check(prefix: String, s: Setup) {
+    private fun check(prefix: String, s: Setup, atLeast: Int = 10) {
         var checked = 0
         for ((name, e) in expected) {
             val snap = snapshot("${prefix}_$name") ?: continue
@@ -116,7 +116,7 @@ class PartyScreenRomTest {
                 assertTrue("$prefix $name: $bad pixels differ from the game's frame", bad == 0)
             }
         }
-        assertTrue("$prefix: snapshots", checked >= 10)
+        assertTrue("$prefix: snapshots", checked >= atLeast)
     }
 
     private val expected = linkedMapOf(
@@ -151,6 +151,14 @@ class PartyScreenRomTest {
         val s = setup("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1)
         assumeTrue(s != null && snapshot("party_firered_b_slot0") != null)
         check("party_firered", s!!)
+    }
+
+    // LeafGreen: harness only (the device holds the player's own LeafGreen save and is never used for it).
+    @Test
+    fun leafGreen() {
+        val s = setup("Pokemon - LeafGreen Version (USA, Europe) (Rev 1).gba", "BPGE", 1)
+        assumeTrue(s != null && snapshot("party_leafgreen_b_slot0") != null)
+        check("party_leafgreen", s!!, atLeast = 7)
     }
 
     @Test

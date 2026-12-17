@@ -14,8 +14,9 @@ import java.nio.ByteBuffer
  * The party menu rebuilt on the bottom screen (render thread), in place of the mirrored frame while the game's party
  * menu is choosing a Pokémon: the game's art at one GBA pixel = 6 bottom pixels (213x160, centred), the cursor where the
  * game's cursor is, so the player's buttons drive it as in the game. From the menu's first (black) setup frame it shows
- * as it will come up; while the menu closes and the game goes back (the black between), it stays as it was. Anything
- * else the menu opens (the action list, the summary, the slide of a switch, the other layouts) is left to the mirror.
+ * as it will come up. Anything else the menu opens (the action list, the summary, the slide of a switch, the other
+ * layouts) is left to the mirror.
+ * On the way out of the menu or one of its screens the bottom never shows the game's fade: see [PartyPolicy].
  */
 class PartyScreen {
 
@@ -30,12 +31,14 @@ class PartyScreen {
     private var shown: PartyView? = null
     /** The rebuilt menu is what the bottom screen shows now. */
     private var showing = false
+    /** This mirror session has been on the party menu (so its way out is held, not mirrored). */
+    private var involved = false
     private var lastFrame = -1L
     private var edge = 0
 
     /**
-     * One snapshot while the mirror is on: true if the bottom screen shows (or keeps) the rebuilt menu, drawn through
-     * [paint] when it changed (or [redraw]); false: the mirror draws as before.
+     * One snapshot while the mirror is on: true if the bottom screen shows (or keeps) the rebuilt menu, or keeps the
+     * mirrored frame it has (drawn through [paint] when it changed, or [redraw]); false: the mirror draws as before.
      */
     fun render(battle: Gen3Battle, buffer: ByteBuffer?, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
         val reader = readerFor(battle) ?: return false
@@ -48,24 +51,14 @@ class PartyScreen {
         if (lastFrame >= 0 && (frame - lastFrame > NEW_SESSION_FRAMES || frame < lastFrame)) {
             showing = false
             shown = null
+            involved = false
         }
         lastFrame = frame
-        when (reader.mode(buffer)) {
-            PartyMode.NONE -> {
-                // Back from the menu (the black on the way home): what shows stays until the mirror ends.
-                if (showing && !reader.inMenu(buffer)) {
-                    if (redraw) paint(::draw)
-                    return true
-                }
-                showing = false
-                shown = null
-                return false
-            }
-            PartyMode.KEEP -> {
-                if (showing && redraw) paint(::draw)
-                return showing
-            }
-            PartyMode.SHOW -> {
+        val mode = reader.mode(buffer)
+        val scene = reader.scene(buffer)
+        if (mode != PartyMode.NONE || scene.inMenu) involved = true
+        when (PartyPolicy.decide(mode, scene, showing, involved)) {
+            PartyAction.DRAW -> {
                 val view = reader.read(buffer) ?: return false
                 if (view != shown || redraw || !showing) {
                     val b = builder ?: return false
@@ -76,6 +69,18 @@ class PartyScreen {
                 }
                 showing = true
                 return true
+            }
+            PartyAction.KEEP -> {
+                if (showing) {
+                    if (redraw) paint(::draw)
+                    return true
+                }
+                return !redraw // the mirrored frame on screen stays (unless it has to be drawn again)
+            }
+            PartyAction.MIRROR -> {
+                showing = false
+                shown = null
+                return false
             }
         }
     }
@@ -105,7 +110,7 @@ class PartyScreen {
             val assets = battle.assets ?: return null
             art = PartyArt.load(release, ui, assets) { a, n -> Gen3Native.romBytes(a, n) }
             val a = art ?: return null
-            reader = PartyReader(release, a, battle.game.gMain, ui.saveBlock2Ptr)
+            reader = PartyReader(release, a, battle.game, ui.saveBlock2Ptr)
             builder = PartyScreenBuilder(a)
         }
         return reader

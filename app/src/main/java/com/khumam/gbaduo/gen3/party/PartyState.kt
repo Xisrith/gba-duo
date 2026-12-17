@@ -1,5 +1,7 @@
 package com.khumam.gbaduo.gen3.party
 
+import com.khumam.gbaduo.gen3.Gen3Game
+import com.khumam.gbaduo.gen3.Gen3Menus
 import com.khumam.gbaduo.gen3.Snapshot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -48,7 +50,9 @@ data class PartyView(
  */
 enum class PartyMode { NONE, SHOW, KEEP }
 
-class PartyReader(private val release: PartyRelease, private val art: PartyArt?, private val gMain: Long, private val saveBlock2Ptr: Long) {
+class PartyReader(private val release: PartyRelease, private val art: PartyArt?, private val game: Gen3Game, private val saveBlock2Ptr: Long) {
+
+    private val gMain = game.gMain
 
     private class Ram(buffer: ByteBuffer) {
         private val b = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
@@ -62,6 +66,31 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
     }
 
     fun frame(snapshot: ByteBuffer): Long = Ram(snapshot).frame()
+
+    /** The game's screen as [PartyPolicy] sees it. */
+    fun scene(snapshot: ByteBuffer): PartyScene {
+        val s = Ram(snapshot)
+        val fade = game.menus?.let { s.u32(it.paletteFade + 4) } ?: 0L
+        val active = fade and 0x80000000L != 0L
+        val cb2 = s.u32(gMain + 4)
+        return PartyScene(
+            inMenu = cb2 == release.initCb2 || cb2 == release.updateCb2,
+            settled = Gen3Menus.fadeSettled(fade),
+            fadingIn = active && (fade shr 11) and 0x1F == 0L,
+            dark = dark(snapshot),
+            home = cb2 == game.battleMainCb2 || cb2 == game.menus?.overworldCb2,
+        )
+    }
+
+    /** The frame (the whole frame while mirroring) is black: a few hundred of its pixels, all of them. */
+    private fun dark(snapshot: ByteBuffer): Boolean {
+        val b = snapshot.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        for (y in 4 until Snapshot.BAND_MAX_ROWS step 8) for (x in 4 until Snapshot.BAND_WIDTH step 8) {
+            val p = b.getInt(Snapshot.OFF_BAND + (y * Snapshot.BAND_WIDTH + x) * 4)
+            if (p and 0xF0F0F0 != 0) return false
+        }
+        return true
+    }
 
     /** The game is on the party menu's screen (setting up or running), whatever it is doing there. */
     fun inMenu(snapshot: ByteBuffer): Boolean = Ram(snapshot).u32(gMain + 4).let { it == release.initCb2 || it == release.updateCb2 }
@@ -85,7 +114,9 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
         }
         return when {
             task != 0L -> PartyMode.SHOW
-            cb2 == release.initCb2 -> PartyMode.SHOW // the setup: drawn as it will come up
+            // The setup: drawn as it will come up, when it comes up choosing (back from the summary it comes up with the
+            // action list: the mirror).
+            cb2 == release.initCb2 && ((s.u32(internal + 8) shr 18) and 0x3FFF).toInt() in CHOOSE_MESSAGES -> PartyMode.SHOW
             else -> PartyMode.NONE
         }
     }
@@ -121,7 +152,11 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
             )
         }
         val window = s.u8(internal + 12 + 1)
-        val prompt = if (window != WINDOW_NONE) string(s, release.stringVar4, PROMPT_MAX) else defaultPrompt(s, art, internal, action, mons)
+        // The message window's text, once it is up, from gStringVar4 when that holds one of the messages the menu chooses
+        // with (other code borrows the buffer for a frame now and then); else the message the menu was opened with.
+        val printed = if (window != WINDOW_NONE) string(s, release.stringVar4, PROMPT_MAX) else null
+        val prompt = printed?.takeIf { p -> CHOOSE_MESSAGES.any { art.actionStrings.getOrNull(it) == p } }
+            ?: defaultPrompt(s, art, internal, action, mons)
         val cancelBall = SpriteView(CANCEL_BALL_X - 16, CANCEL_BALL_Y - 16, if (cursor == SLOT_CANCEL) 1 else 0, true)
         val frameType = (s.u16(s.u32(saveBlock2Ptr) + OPTIONS) shr 3) and 0x1F
         return PartyView(slots, cursor, prompt, cancelBall, frameType)
@@ -275,6 +310,8 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
         const val ACTION_SOFTBOILED = 10
         private const val MSG_CHOOSE_MON = 0
         private const val MSG_CHOOSE_MON_OR_CANCEL = 1
+        /** The messages the menu chooses with (PARTY_MSG_CHOOSE_MON, _OR_CANCEL, MOVE_TO_WHERE .. GIVE_TO_WHICH_MON, CHOOSE_MON_2). */
+        private val CHOOSE_MESSAGES = setOf(0, 1, 3, 4, 5, 6, 15)
 
         const val PAL_SELECTED = 1
         const val PAL_FAINTED = 2
@@ -297,5 +334,42 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
         /** The CANCEL button's Poké Ball (CreatePokeballButtonSprite(198, 148)). */
         const val CANCEL_BALL_X = 198
         const val CANCEL_BALL_Y = 148
+    }
+}
+
+/** What the bottom screen does with one snapshot while the mirror is on: draw the rebuilt menu, keep what it shows, or mirror. */
+enum class PartyAction { DRAW, KEEP, MIRROR }
+
+/** The game's screen for [PartyPolicy]: where it is and how its fade stands. */
+data class PartyScene(
+    /** On the party menu's screen (setting up or running). */
+    val inMenu: Boolean,
+    /** The palette fade is done and clear. */
+    val settled: Boolean = true,
+    /** A fade back in (toward clear) is running. */
+    val fadingIn: Boolean = false,
+    /** The frame is black (a setup with the screen off, or faded out). */
+    val dark: Boolean = false,
+    /** Back on the battle scene or the overworld. */
+    val home: Boolean = false,
+)
+
+object PartyPolicy {
+    /**
+     * [mode] the menu's state, [scene] the game's screen, [showing] the rebuilt menu is on screen, [involved] this
+     * mirror session has been on the party menu. The bottom never shows the game's fades around the menu: leaving it,
+     * from it or from one of its screens (its fade out, the black, a summary setting up or fading in, the battle fading
+     * in), what shows stays (the rebuilt menu or the last mirrored frame) until the next screen is up and clear, or,
+     * back home, until the mirror ends; on the menu's screen, its black and its fades back in are held the same way.
+     */
+    fun decide(mode: PartyMode, scene: PartyScene, showing: Boolean, involved: Boolean): PartyAction {
+        val out = !scene.inMenu && (showing || !scene.settled || scene.dark || scene.home)
+        val inside = scene.inMenu && (scene.dark || scene.fadingIn)
+        return when {
+            mode == PartyMode.SHOW -> PartyAction.DRAW
+            mode == PartyMode.KEEP -> PartyAction.KEEP
+            involved && (out || inside) -> PartyAction.KEEP
+            else -> PartyAction.MIRROR
+        }
     }
 }
