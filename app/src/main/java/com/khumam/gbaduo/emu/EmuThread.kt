@@ -200,6 +200,8 @@ class EmuThread(
     private var gen3: Gen3Battle? = null
     private var gen3Snapshots = false
     private var gen3Covering = false
+    /** OVERWORLD PARTY (gen3/party): the idle party covers the companion screen outside a battle as well. */
+    private var idleCovering = false
     /** The game's full-screen menus on the bottom screen while the top holds (see [applyMirror]). */
     private val menuMirror = MenuMirror()
     private var mirrorApplied = false
@@ -447,7 +449,7 @@ class EmuThread(
         val interval = (60 / pack.tickHz).coerceAtLeast(1)
         // While the Gen III battle UI covers the companion screen, the pack's screen isn't rebuilt (main-thread work
         // nobody would see); a tap's answer still is.
-        if (due || (framesSinceSnapshot >= interval && !gen3Covering)) {
+        if (due || (framesSinceSnapshot >= interval && !gen3Covering && !idleCovering)) {
             framesSinceSnapshot = 0
             val pending = CompanionSnapshot.gather(pack, NativeCoreMemoryReader, NativeCore.frameCounter(), scriptActive, WideState(wideMode, wideAvailable), ambientOn, ambientAvailable, writePermission, unsupportedReason)
             deliverSnapshot(pending)
@@ -619,6 +621,7 @@ class EmuThread(
             if (surface.battle !== game) surface.battle = game
             splitGate.step(if (game.isBattleScene(read8, read32)) GEN3_BAND else SplitGate.NONE)
             game.stepMenus(menuMirror, read8, read32)
+            idleCovering = com.khumam.gbaduo.gen3.party.PartyIdle.covers(game, read8)
             if (menuMirror.keep) NativeCore.keepTop()
             return
         }

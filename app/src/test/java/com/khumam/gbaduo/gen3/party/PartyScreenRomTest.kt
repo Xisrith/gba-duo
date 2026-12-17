@@ -55,7 +55,7 @@ class PartyScreenRomTest {
             val inside = x >= 1 && gx < PartyScreenBuilder.WIDTH
             out[y * 1280 + x] = if (inside) pixels[(y / scale) * PartyScreenBuilder.WIDTH + gx] else edge
         }
-        Png.write(File(dir, "$name.png"), out, 1280, 960)
+        File(dir, "$name.png").also { it.parentFile?.mkdirs() }.let { Png.write(it, out, 1280, 960) }
     }
 
     /**
@@ -184,6 +184,43 @@ class PartyScreenRomTest {
 
     @Test
     fun promptsFitEmerald() = promptsFit(setup("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0), "Emerald")
+
+    /** OVERWORLD PARTY: the idle party from overworld snapshots with 1, 3 and 6 members; mocks in PARTY_MOCKS/overworld. */
+    private fun idle(prefix: String, s: Setup) {
+        var n = 0
+        for (k in listOf(1, 3, 6)) {
+            val snap = snapshot("${prefix}_ow$k") ?: continue
+            n++
+            assertTrue("$prefix ow$k idle", s.reader.idle(snap))
+            val view = s.reader.readIdle(snap)!!
+            assertEquals("$prefix ow$k members", k, view.slots.count { !it.empty })
+            assertTrue("$prefix ow$k: no selection", view.slots.none { it.palFlags and PartyReader.PAL_SELECTED != 0 } && view.slots.all { it.ball?.frame ?: 0 == 0 })
+            assertTrue("$prefix ow$k: no message", view.idle && view.prompt.isEmpty())
+            writeMock("overworld/${prefix}_ow$k", s.builder.build(view).copyOf())
+        }
+        assertTrue("$prefix: overworld snapshots", n == 3)
+    }
+
+    @Test
+    fun idleFireRed() {
+        val s = setup("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1)
+        assumeTrue(s != null && snapshot("party_firered_ow1") != null)
+        idle("party_firered", s!!)
+    }
+
+    @Test
+    fun idleEmerald() {
+        val s = setup("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0)
+        assumeTrue(s != null && snapshot("party_emerald_ow1") != null)
+        idle("party_emerald", s!!)
+    }
+
+    @Test
+    fun idleLeafGreen() {
+        val s = setup("Pokemon - LeafGreen Version (USA, Europe) (Rev 1).gba", "BPGE", 1)
+        assumeTrue(s != null && snapshot("party_leafgreen_ow1") != null)
+        idle("party_leafgreen", s!!)
+    }
 
     @Test
     fun hpBarMatchesTheGame() {

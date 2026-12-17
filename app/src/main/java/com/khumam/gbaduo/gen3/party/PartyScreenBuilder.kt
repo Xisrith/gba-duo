@@ -23,9 +23,11 @@ class PartyScreenBuilder(private val art: PartyArt) {
     fun build(view: PartyView): IntArray {
         drawBackground()
         for (i in 0 until 6) drawSlot(view, i)
-        drawCancel(view)
-        drawMessage(view)
-        sprite(view.cancelBall, art.pokeball, art.pokeballPalette, 32, 32, view.cancelBall.frame * 16, RIGHT_END_DX)
+        if (!view.idle) { // the idle party: the background where CANCEL and the message box go
+            drawCancel(view)
+            drawMessage(view)
+            sprite(view.cancelBall, art.pokeball, art.pokeballPalette, 32, 32, view.cancelBall.frame * 16, RIGHT_END_DX)
+        }
         return pixels
     }
 

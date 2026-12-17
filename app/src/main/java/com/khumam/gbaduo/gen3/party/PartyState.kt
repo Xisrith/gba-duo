@@ -41,6 +41,8 @@ data class PartyView(
     val cancelBall: SpriteView,
     /** The player's window frame (Options > FRAME), for Emerald's message box. */
     val frameType: Int,
+    /** The idle party (the overworld's bottom screen): no cursor, no message box, no CANCEL. */
+    val idle: Boolean = false,
 )
 
 /**
@@ -150,6 +152,37 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
         val frameType = (s.u16(s.u32(saveBlock2Ptr) + OPTIONS) shr 3) and 0x1F
         return PartyView(slots, cursor, prompt, cancelBall, frameType)
     }
+
+    /**
+     * The overworld's idle party (outside the battle scene, with at least one Pokémon): the six slots as the party menu
+     * draws them, with no cursor (every ball closed, every icon at rest), no message box and no CANCEL. Null when it
+     * doesn't apply, or where a Pokémon fails its checksum (see [read]).
+     */
+    fun readIdle(snapshot: ByteBuffer, acceptTorn: Boolean = false): PartyView? {
+        val art = art ?: return null
+        if (!idle(snapshot)) return null
+        val s = Ram(snapshot)
+        if (!acceptTorn && (0 until 6).any { !checksumOk(s, release.party + it * MON_SIZE) }) return null
+        val slots = (0 until 6).map { i ->
+            val m = readMon(s, release.party + i * MON_SIZE)
+                ?: return@map SlotView(empty = true, palFlags = if (release.noMonPalette) PAL_NO_MON else 0)
+            m.copy(
+                palFlags = if (m.hp == 0) PAL_FAINTED else 0,
+                icon = defaultIcon(art, i, false),
+                ball = defaultBall(art, i, false),
+                item = defaultItem(art, i, m),
+                status = defaultStatus(art, i, m),
+            )
+        }
+        val frameType = (s.u16(s.u32(saveBlock2Ptr) + OPTIONS) shr 3) and 0x1F
+        return PartyView(slots, NO_CURSOR, emptyList(), SpriteView(0, 0, 0, false), frameType, idle = true)
+    }
+
+    /**
+     * The player has 1..6 Pokémon (none: the intro, before the first one; the companion shows then). The caller asks
+     * only outside the battle scene (the battle UI has the bottom screen there).
+     */
+    fun idle(snapshot: ByteBuffer): Boolean = Ram(snapshot).u8(release.partyCount) in 1..6
 
     private fun string(s: Ram, address: Long, max: Int): List<Int> {
         val out = ArrayList<Int>()
@@ -304,6 +337,7 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
 
         const val LAYOUT_SINGLE = 0
         const val SLOT_CANCEL = 7
+        const val NO_CURSOR = -1
         const val ACTION_SEND_OUT = 1
         const val ACTION_SWITCH = 8
         const val ACTION_SWITCHING = 9

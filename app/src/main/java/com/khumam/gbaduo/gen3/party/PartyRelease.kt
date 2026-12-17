@@ -10,6 +10,8 @@ data class PartyRelease(
     // ---- RAM ----
     /** gPlayerParty: 6 x 100 bytes (in battle the menu shows it in battle order, which is how it sits then). */
     val party: Long,
+    /** gPlayerPartyCount (u8). */
+    val partyCount: Long,
     /** gPartyMenu: menuType:4 layout:2 at +8, slotId +9, slotId2 +10, action +11. */
     val partyMenu: Long,
     /** sPartyMenuInternal (a pointer): chooseMultiple / lastSelectedSlot / messageId bits at +8, windowId[3] at +12. */
@@ -89,7 +91,7 @@ data class PartyRelease(
 ) {
     companion object {
         val FIRERED_11 = PartyRelease(
-            party = 0x02024284, partyMenu = 0x0203B0A0, partyMenuInternal = 0x0203B09C, partyMenuBoxes = 0x0203B0B4,
+            party = 0x02024284, partyCount = 0x02024029, partyMenu = 0x0203B0A0, partyMenuInternal = 0x0203B09C, partyMenuBoxes = 0x0203B0B4,
             sprites = 0x0202063C, tasks = 0x03005090, stringVar4 = 0x02021D18,
             chooseMonTask = 0x0811FBA1, closeTask = 0x0811FB2D, initCb2 = 0x0811EC49, updateCb2 = 0x0811EC19,
             bgGfx = 0x08E82700, bgPal = 0x08E829C8, bgTilemap = 0x08E82AB0,
@@ -105,7 +107,7 @@ data class PartyRelease(
             numberPad = 0x00, letterSpacing = false, noMonPalette = false,
         )
         val LEAFGREEN_11 = PartyRelease(
-            party = 0x02024284, partyMenu = 0x0203B0A0, partyMenuInternal = 0x0203B09C, partyMenuBoxes = 0x0203B0B4,
+            party = 0x02024284, partyCount = 0x02024029, partyMenu = 0x0203B0A0, partyMenuInternal = 0x0203B09C, partyMenuBoxes = 0x0203B0B4,
             sprites = 0x0202063C, tasks = 0x03005090, stringVar4 = 0x02021D18,
             chooseMonTask = 0x0811FB79, closeTask = 0x0811FB05, initCb2 = 0x0811EC21, updateCb2 = 0x0811EBF1,
             bgGfx = 0x08E82780, bgPal = 0x08E82A48, bgTilemap = 0x08E82B30,
@@ -121,7 +123,7 @@ data class PartyRelease(
             numberPad = 0x00, letterSpacing = false, noMonPalette = false,
         )
         val EMERALD = PartyRelease(
-            party = 0x020244EC, partyMenu = 0x0203CEC8, partyMenuInternal = 0x0203CEC4, partyMenuBoxes = 0x0203CEDC,
+            party = 0x020244EC, partyCount = 0x020244E9, partyMenu = 0x0203CEC8, partyMenuInternal = 0x0203CEC4, partyMenuBoxes = 0x0203CEDC,
             sprites = 0x02020630, tasks = 0x03005E00, stringVar4 = 0x02021FC4,
             chooseMonTask = 0x081B1371, closeTask = 0x081B12F9, initCb2 = 0x081B01E1, updateCb2 = 0x081B01B1,
             bgGfx = 0x08D967EC, bgPal = 0x08D96AB4, bgTilemap = 0x08D96BA0,
@@ -144,5 +146,15 @@ data class PartyRelease(
             "Emerald" -> EMERALD
             else -> null
         }
+    }
+}
+
+/** OVERWORLD PARTY, for the emu thread: whether the idle party covers the companion screen (see PartyScreen.renderIdle). */
+object PartyIdle {
+    /** [read8] live memory: a release with the rebuilt party menu, and the player has 1..6 Pokémon. */
+    fun covers(battle: com.khumam.gbaduo.gen3.Gen3Battle, read8: (Long) -> Int): Boolean {
+        if (battle.game.ui == null || battle.assets == null) return false
+        val release = PartyRelease.of(battle.game.name) ?: return false
+        return read8(release.partyCount) in 1..6
     }
 }

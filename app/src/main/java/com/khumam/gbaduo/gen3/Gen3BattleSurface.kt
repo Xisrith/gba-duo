@@ -261,6 +261,17 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             afterMirror = false
         }
         val next = if (candidateCount >= SCREEN_CHANGE_SNAPSHOTS) candidate else shown
+        // ---- OVERWORLD PARTY (gen3/party/PartyScreen.kt): outside the battle scene the idle party, faded with the game,
+        // instead of the companion (false: no Pokémon yet, the companion as before).
+        if (next == null && party.renderIdle(battle, buffer, redraw) { draw -> synchronized(lock) { surface?.let { party.paint(it, draw) } } }) {
+            shown = null
+            redraw = false
+            clear = false
+            fadeShown = MenuFade.CLEAR
+            return
+        } else {
+            party.idleHidden() // OVERWORLD PARTY: the bottom screen shows something else from here
+        }
         if (next == null && holding) {
             // A menu's way in or out. Outside a battle (the companion below), MENU FADE: the companion darkens with
             // the game's fade. In a battle what shows stays until the hold ends.

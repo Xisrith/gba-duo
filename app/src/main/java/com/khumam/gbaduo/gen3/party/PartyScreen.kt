@@ -50,6 +50,7 @@ class PartyScreen {
      */
     fun render(battle: Gen3Battle, buffer: ByteBuffer?, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
         val reader = readerFor(battle) ?: return false
+        idleView = null // whatever the mirror session draws, the idle party is drawn afresh after it
         if (buffer == null) {
             if (showing && redraw) paint(::draw)
             return showing
@@ -104,6 +105,51 @@ class PartyScreen {
                 return false
             }
         }
+    }
+
+    private var idleView: PartyView? = null
+    private var idleTorn = 0
+
+    /** OVERWORLD PARTY: the bottom screen draws something else now; the idle party is drawn afresh when it is back. */
+    fun idleHidden() {
+        idleView = null
+    }
+
+    /**
+     * OVERWORLD PARTY: one snapshot outside a battle (and outside the mirror): true if the bottom screen shows the idle
+     * party (the six slots as the party menu draws them, no cursor, no message box, no CANCEL), faded as the game's
+     * screen is, drawn through [paint] only when what it shows changed (or [redraw]); false: not now (in a battle, no
+     * Pokémon yet, a release without the art), the bottom screen as before (the companion).
+     */
+    fun renderIdle(battle: Gen3Battle, buffer: ByteBuffer?, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
+        val reader = readerFor(battle) ?: return false
+        if (buffer == null) {
+            if (idleView != null && redraw) paint(::draw)
+            return idleView != null
+        }
+        if (!reader.idle(buffer)) {
+            idleView = null
+            return false
+        }
+        var view = reader.readIdle(buffer, acceptTorn = idleTorn >= TORN_SNAPSHOTS)
+        idleTorn = if (view == null) idleTorn + 1 else 0
+        if (view == null) view = idleView ?: return false // caught mid-copy: what shows stays
+        val fade = battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+        val fresh = view != idleView
+        if (fresh || fade != shownFade || redraw) {
+            val b = builder ?: return false
+            if (fresh) {
+                bitmap.setPixels(b.build(view), 0, PartyScreenBuilder.WIDTH, 0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
+                edge = b.pixels[0]
+            }
+            shownFade = fade
+            paint(::draw)
+            idleView = view
+        }
+        // The picture is the idle party's now: the menu's next one is drawn afresh.
+        shown = null
+        showing = false
+        return true
     }
 
     /**
