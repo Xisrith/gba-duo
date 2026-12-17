@@ -1,7 +1,7 @@
 package com.khumam.gbaduo.gen3.party
 
 import com.khumam.gbaduo.gen3.Gen3Game
-import com.khumam.gbaduo.gen3.Gen3Menus
+import com.khumam.gbaduo.gen3.MenuFade
 import com.khumam.gbaduo.gen3.Snapshot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -69,27 +69,11 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
 
     /** The game's screen as [PartyPolicy] sees it. */
     fun scene(snapshot: ByteBuffer): PartyScene {
-        val s = Ram(snapshot)
-        val fade = game.menus?.let { s.u32(it.paletteFade + 4) } ?: 0L
-        val active = fade and 0x80000000L != 0L
-        val cb2 = s.u32(gMain + 4)
+        val cb2 = Ram(snapshot).u32(gMain + 4)
         return PartyScene(
             inMenu = cb2 == release.initCb2 || cb2 == release.updateCb2,
-            settled = Gen3Menus.fadeSettled(fade),
-            fadingIn = active && (fade shr 11) and 0x1F == 0L,
-            dark = dark(snapshot),
             home = cb2 == game.battleMainCb2 || cb2 == game.menus?.overworldCb2,
         )
-    }
-
-    /** The frame (the whole frame while mirroring) is black: a few hundred of its pixels, all of them. */
-    private fun dark(snapshot: ByteBuffer): Boolean {
-        val b = snapshot.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-        for (y in 4 until Snapshot.BAND_MAX_ROWS step 8) for (x in 4 until Snapshot.BAND_WIDTH step 8) {
-            val p = b.getInt(Snapshot.OFF_BAND + (y * Snapshot.BAND_WIDTH + x) * 4)
-            if (p and 0xF0F0F0 != 0) return false
-        }
-        return true
     }
 
     /** The game is on the party menu's screen (setting up or running), whatever it is doing there. */
@@ -121,8 +105,12 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
         }
     }
 
-    /** The menu's picture from [snapshot] (call when [mode] is SHOW); [live]: the sprites are up (not the setup). */
-    fun read(snapshot: ByteBuffer): PartyView? {
+    /**
+     * The menu's picture from [snapshot] (call when [mode] is SHOW). Null where a Pokémon fails its checksum: the
+     * snapshot caught the game copying the party (it reorders it for the battle as the menu opens), unless [acceptTorn]
+     * (it keeps failing: a bad egg of the game's own).
+     */
+    fun read(snapshot: ByteBuffer, acceptTorn: Boolean = false): PartyView? {
         val art = art ?: return null
         val s = Ram(snapshot)
         val pm = release.partyMenu
@@ -134,6 +122,7 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
         val boxes = s.u32(release.partyMenuBoxes)
         val live = s.u32(gMain + 4) == release.updateCb2 && boxes != 0L
         val mons = (0 until 6).map { readMon(s, release.party + it * MON_SIZE) }
+        if (!acceptTorn && (0 until 6).any { !checksumOk(s, release.party + it * MON_SIZE) }) return null
         val slots = mons.mapIndexed { i, m ->
             if (m == null) return@mapIndexed SlotView(empty = true, palFlags = if (release.noMonPalette) PAL_NO_MON else 0)
             var flags = 0
@@ -181,6 +170,17 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
             if (action != ACTION_SEND_OUT && able <= 1) id = MSG_CHOOSE_MON_OR_CANCEL
         }
         return art.actionStrings.getOrElse(id) { emptyList() }
+    }
+
+    /** The Pokémon's encrypted data adds up to its checksum (an empty slot, all zero, does too). */
+    private fun checksumOk(s: Ram, mon: Long): Boolean {
+        val key = s.u32(mon) xor s.u32(mon + 4)
+        var sum = 0L
+        for (i in 0 until 12) {
+            val v = s.u32(mon + 0x20 + i * 4) xor key
+            sum += (v and 0xFFFF) + (v shr 16)
+        }
+        return (sum and 0xFFFF).toInt() == s.u16(mon + 0x1C)
     }
 
     /** One party Pokémon (null: an empty slot): the plain fields, and species / item / egg from its encrypted data. */
@@ -337,39 +337,30 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
     }
 }
 
-/** What the bottom screen does with one snapshot while the mirror is on: draw the rebuilt menu, keep what it shows, or mirror. */
-enum class PartyAction { DRAW, KEEP, MIRROR }
+/** What the bottom screen does with one snapshot while the mirror is on: the rebuilt menu, the fade's colour, or the mirror. */
+enum class PartyAction { DRAW, FILL, MIRROR }
 
-/** The game's screen for [PartyPolicy]: where it is and how its fade stands. */
+/** The game's screen for [PartyPolicy]: where it is. */
 data class PartyScene(
     /** On the party menu's screen (setting up or running). */
     val inMenu: Boolean,
-    /** The palette fade is done and clear. */
-    val settled: Boolean = true,
-    /** A fade back in (toward clear) is running. */
-    val fadingIn: Boolean = false,
-    /** The frame is black (a setup with the screen off, or faded out). */
-    val dark: Boolean = false,
     /** Back on the battle scene or the overworld. */
     val home: Boolean = false,
 )
 
 object PartyPolicy {
     /**
-     * [mode] the menu's state, [scene] the game's screen, [showing] the rebuilt menu is on screen, [involved] this
-     * mirror session has been on the party menu. The bottom never shows the game's fades around the menu: leaving it,
-     * from it or from one of its screens (its fade out, the black, a summary setting up or fading in, the battle fading
-     * in), what shows stays (the rebuilt menu or the last mirrored frame) until the next screen is up and clear, or,
-     * back home, until the mirror ends; on the menu's screen, its black and its fades back in are held the same way.
+     * [mode] the menu's state, [scene] where the game is, [showing] the rebuilt menu is on screen, [involved] this mirror
+     * session has been on the party menu, [fade] the game's fade (MenuFade level, 16 all black). The bottom follows the
+     * game's fades frame by frame: the rebuilt menu is drawn faded as the game's screen is (from its black setup, through
+     * its fade in, to its fade out when it closes); the action list, the summary and the rest are the game's own frames
+     * (their fades included); the black between screens and the way home while the mirror is still on (home fading in
+     * below the battle UI or the companion, which take over with the same fade) are the fade's colour.
      */
-    fun decide(mode: PartyMode, scene: PartyScene, showing: Boolean, involved: Boolean): PartyAction {
-        val out = !scene.inMenu && (showing || !scene.settled || scene.dark || scene.home)
-        val inside = scene.inMenu && (scene.dark || scene.fadingIn)
-        return when {
-            mode == PartyMode.SHOW -> PartyAction.DRAW
-            mode == PartyMode.KEEP -> PartyAction.KEEP
-            involved && (out || inside) -> PartyAction.KEEP
-            else -> PartyAction.MIRROR
-        }
+    fun decide(mode: PartyMode, scene: PartyScene, showing: Boolean, involved: Boolean, fade: Int): PartyAction = when {
+        mode == PartyMode.SHOW -> PartyAction.DRAW
+        mode == PartyMode.KEEP && showing -> PartyAction.DRAW
+        involved && (fade >= MenuFade.FULL || (!scene.inMenu && scene.home)) -> PartyAction.FILL
+        else -> PartyAction.MIRROR
     }
 }

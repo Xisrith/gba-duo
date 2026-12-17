@@ -231,10 +231,17 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             lastCommands = null
             redraw = true
         }
-        // On the way into or out of the Bag or the party screen: what shows stays (the commands going in, the menu's
-        // last frame coming back), never the empty message box the battle has meanwhile.
+        // MENU FADE (gen3/MenuFade.kt; the party and Bag screens fade their own pictures the same way): on the way into
+        // or out of the Bag or the party screen the battle UI fades with the game frame by frame (the commands as the
+        // player left them), never the empty message box the battle has meanwhile.
         if (buffer != null && battle.inMenuTransition(buffer)) {
-            if (!redraw) return
+            val fade = battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+            val picture = shown ?: lastCommands
+            if (picture == null || (fade == fadeShown && !redraw)) return
+            drawState(picture, fade)
+            redraw = false
+            clear = false
+            return
         } else if (buffer != null) {
             val state = battle.bandState(buffer)
             if (!afterMirror && state?.mode == shown?.mode && (state == null) == (shown == null)) {
@@ -253,7 +260,20 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             afterMirror = false
         }
         val next = if (candidateCount >= SCREEN_CHANGE_SNAPSHOTS) candidate else shown
-        if (next == null && holding) return // a menu's way in or out: what shows stays until the hold ends
+        if (next == null && holding) {
+            // A menu's way in or out. Outside a battle (the companion below), MENU FADE: the companion darkens with
+            // the game's fade. In a battle what shows stays until the hold ends.
+            if (shown == null && buffer != null) {
+                val fade = battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+                if (fade != fadeShown || redraw) {
+                    present(null, fade)
+                    redraw = false
+                    clear = fade.level == 0
+                }
+            }
+            return
+        }
+        if (next == shown && fadeShown.level > 0) redraw = true // a fade laid over the picture goes
         if (next == shown && !redraw) return
         if (next == null && shown == null && clear && !redraw) return
         drawState(next)
@@ -265,7 +285,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     private fun screenFor(windows: BattleWindows): BattleScreen =
         screen?.takeIf { screenFor === windows } ?: BattleScreen(windows).also { screen = it; screenFor = windows }
 
-    private fun drawState(state: BandState?) {
+    private fun drawState(state: BandState?, fade: MenuFade = MenuFade.CLEAR) {
         val builder = builder ?: return
         val game = battle?.game ?: return
         var backdrop = Color.TRANSPARENT
@@ -282,11 +302,18 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
         } else {
             lastCommands = null
         }
-        present(if (state != null) backdrop else null)
+        present(if (state != null) backdrop else null, fade)
     }
 
-    /** The battle picture at [Gen3BattleLayout.SCALE] (as big as fits elsewhere), centred on [backdrop]; null: cleared. */
-    private fun present(backdrop: Int?) {
+    /** The game's fade the bottom screen was last drawn with (MENU FADE). */
+    private var fadeShown = MenuFade.CLEAR
+
+    /**
+     * The battle picture at [Gen3BattleLayout.SCALE] (as big as fits elsewhere), centred on [backdrop]; null: cleared;
+     * [fade] laid over it all.
+     */
+    private fun present(backdrop: Int?, fade: MenuFade = MenuFade.CLEAR) {
+        fadeShown = fade
         synchronized(lock) {
             val s = surface ?: return
             val canvas = try {
@@ -307,6 +334,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
                     val y = (surfaceHeight - h) / 2
                     blit(canvas, screenBitmap, 0, 0, Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT, x, y, x + w, y + h)
                 }
+                fade.paint(canvas)
             } finally {
                 s.unlockCanvasAndPost(canvas)
             }

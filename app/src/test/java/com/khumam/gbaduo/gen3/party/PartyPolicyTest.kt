@@ -1,7 +1,7 @@
 package com.khumam.gbaduo.gen3.party
 
 import com.khumam.gbaduo.gen3.party.PartyAction.DRAW
-import com.khumam.gbaduo.gen3.party.PartyAction.KEEP
+import com.khumam.gbaduo.gen3.party.PartyAction.FILL
 import com.khumam.gbaduo.gen3.party.PartyAction.MIRROR
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -14,38 +14,27 @@ class PartyPolicyTest {
         var showing = false
         var involved = false
 
-        fun step(mode: PartyMode, scene: PartyScene): PartyAction {
+        fun step(mode: PartyMode, scene: PartyScene, fade: Int = 0): PartyAction {
             if (mode != PartyMode.NONE || scene.inMenu) involved = true
-            val a = PartyPolicy.decide(mode, scene, showing, involved)
-            when (a) {
-                DRAW -> showing = true
-                MIRROR -> showing = false
-                KEEP -> Unit
-            }
+            val a = PartyPolicy.decide(mode, scene, showing, involved, fade)
+            showing = a == DRAW
             return a
         }
     }
 
     private val menu = PartyScene(inMenu = true)
-    private val menuBlack = PartyScene(inMenu = true, settled = false, dark = true)
-    private val menuFadingIn = PartyScene(inMenu = true, settled = false, fadingIn = true)
-    private val fadingOut = PartyScene(inMenu = true, settled = false)
-    /** A setup with the screen off: the fade is reset (reads as clear), the frame is black. */
-    private val setup = PartyScene(inMenu = false, dark = true)
-    private val elsewhereFading = PartyScene(inMenu = false, settled = false)
     private val elsewhere = PartyScene(inMenu = false)
-    private val homeFading = PartyScene(inMenu = false, settled = false, fadingIn = true, home = true)
     private val home = PartyScene(inMenu = false, home = true)
 
     @Test
     fun fromTheBattleAndBackWithB() {
         val s = Session()
-        assertEquals(DRAW, s.step(PartyMode.SHOW, menuBlack)) // the setup, black: drawn as it comes up
+        assertEquals(DRAW, s.step(PartyMode.SHOW, menu, fade = 16)) // the setup, black: drawn faded all the way
+        assertEquals(DRAW, s.step(PartyMode.SHOW, menu, fade = 8)) // fading in
         assertEquals(DRAW, s.step(PartyMode.SHOW, menu)) // choosing
-        assertEquals(KEEP, s.step(PartyMode.KEEP, fadingOut)) // B: the menu fades out
-        assertEquals(KEEP, s.step(PartyMode.NONE, setup)) // the reshow, black
-        assertEquals(KEEP, s.step(PartyMode.NONE, homeFading)) // the battle fading in
-        assertEquals(KEEP, s.step(PartyMode.NONE, home)) // the battle, until the mirror ends
+        assertEquals(DRAW, s.step(PartyMode.KEEP, menu, fade = 6)) // B: the menu fades out, as it was
+        assertEquals(FILL, s.step(PartyMode.NONE, elsewhere, fade = 16)) // the reshow, black
+        assertEquals(FILL, s.step(PartyMode.NONE, home, fade = 14)) // the battle fading in: the battle UI takes over
     }
 
     @Test
@@ -55,11 +44,11 @@ class PartyPolicyTest {
         assertEquals(MIRROR, s.step(PartyMode.NONE, menu)) // "Do what with this PKMN?"
         assertEquals(DRAW, s.step(PartyMode.SHOW, menu)) // B: choosing again
         assertEquals(MIRROR, s.step(PartyMode.NONE, menu)) // the list again
-        // SHIFT: the menu fades out, the battle sets up (black), fades in, the switch: the list's frame stays.
-        assertEquals(KEEP, s.step(PartyMode.KEEP, fadingOut))
-        assertEquals(KEEP, s.step(PartyMode.NONE, setup))
-        assertEquals(KEEP, s.step(PartyMode.NONE, homeFading))
-        assertEquals(KEEP, s.step(PartyMode.NONE, home))
+        // SHIFT: the game's frame fades out with the list on it, then black, then home.
+        assertEquals(MIRROR, s.step(PartyMode.KEEP, menu, fade = 8))
+        assertEquals(FILL, s.step(PartyMode.KEEP, menu, fade = 16))
+        assertEquals(FILL, s.step(PartyMode.NONE, elsewhere, fade = 16))
+        assertEquals(FILL, s.step(PartyMode.NONE, home, fade = 12))
     }
 
     @Test
@@ -67,16 +56,13 @@ class PartyPolicyTest {
         val s = Session()
         assertEquals(DRAW, s.step(PartyMode.SHOW, menu))
         assertEquals(MIRROR, s.step(PartyMode.NONE, menu)) // the list
-        assertEquals(KEEP, s.step(PartyMode.KEEP, fadingOut)) // SUMMARY: the menu fades out
-        assertEquals(KEEP, s.step(PartyMode.NONE, setup)) // the summary's setup, black
-        assertEquals(KEEP, s.step(PartyMode.NONE, elsewhereFading)) // fading in
-        assertEquals(MIRROR, s.step(PartyMode.NONE, elsewhere)) // the summary, up and clear
-        assertEquals(KEEP, s.step(PartyMode.NONE, elsewhereFading)) // B: fading out
-        assertEquals(KEEP, s.step(PartyMode.NONE, setup)) // black
-        // Back on the menu with the action list up: its setup and fade in are held, then the list is mirrored.
-        assertEquals(KEEP, s.step(PartyMode.NONE, menuBlack))
-        assertEquals(KEEP, s.step(PartyMode.NONE, menuFadingIn))
-        assertEquals(MIRROR, s.step(PartyMode.NONE, menu))
+        assertEquals(MIRROR, s.step(PartyMode.KEEP, menu, fade = 8)) // SUMMARY: the game's frame fading out
+        assertEquals(FILL, s.step(PartyMode.NONE, elsewhere, fade = 16)) // the summary's setup, black
+        assertEquals(MIRROR, s.step(PartyMode.NONE, elsewhere, fade = 10)) // the summary fading in, its own frame
+        assertEquals(MIRROR, s.step(PartyMode.NONE, elsewhere))
+        assertEquals(FILL, s.step(PartyMode.NONE, elsewhere, fade = 16)) // B: black
+        assertEquals(FILL, s.step(PartyMode.NONE, menu, fade = 16)) // back on the menu with the list, its setup
+        assertEquals(MIRROR, s.step(PartyMode.NONE, menu, fade = 8)) // the list fading in
         assertEquals(DRAW, s.step(PartyMode.SHOW, menu)) // B: choosing
     }
 
@@ -84,17 +70,8 @@ class PartyPolicyTest {
     fun otherMenusAreLeftToTheMirror() {
         val s = Session()
         // The Bag from the start menu: never on the party menu.
-        assertEquals(MIRROR, s.step(PartyMode.NONE, setup))
-        assertEquals(MIRROR, s.step(PartyMode.NONE, elsewhereFading))
+        assertEquals(MIRROR, s.step(PartyMode.NONE, elsewhere, fade = 16))
         assertEquals(MIRROR, s.step(PartyMode.NONE, elsewhere))
         assertEquals(MIRROR, s.step(PartyMode.NONE, home))
-    }
-
-    @Test
-    fun aMenuLeftDimIsMirrored() {
-        // FR's first battle: Oak talks over the party menu darkened part way (not black, not fading back in).
-        val s = Session()
-        assertEquals(DRAW, s.step(PartyMode.SHOW, menuBlack))
-        assertEquals(MIRROR, s.step(PartyMode.NONE, PartyScene(inMenu = true, settled = false)))
     }
 }

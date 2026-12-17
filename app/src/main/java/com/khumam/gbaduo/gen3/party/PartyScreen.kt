@@ -2,12 +2,14 @@ package com.khumam.gbaduo.gen3.party
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.view.Surface
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Native
+import com.khumam.gbaduo.gen3.MenuFade
 import java.nio.ByteBuffer
 
 /**
@@ -31,14 +33,20 @@ class PartyScreen {
     private var shown: PartyView? = null
     /** The rebuilt menu is what the bottom screen shows now. */
     private var showing = false
-    /** This mirror session has been on the party menu (so its way out is held, not mirrored). */
+    /** This mirror session has been on the party menu. */
     private var involved = false
     private var lastFrame = -1L
+    /** The game's fade the picture on screen was drawn with; the fade colour last filled. */
+    private var shownFade = MenuFade.CLEAR
+    private var fillShown: MenuFade? = null
+    private var filled = false
+    /** Snapshots in a row whose party failed its checksums (caught mid-copy). */
+    private var torn = 0
     private var edge = 0
 
     /**
-     * One snapshot while the mirror is on: true if the bottom screen shows (or keeps) the rebuilt menu, or keeps the
-     * mirrored frame it has (drawn through [paint] when it changed, or [redraw]); false: the mirror draws as before.
+     * One snapshot while the mirror is on: true if the bottom screen shows the rebuilt menu (or the game's fade colour
+     * around it), drawn through [paint] when it changed (or [redraw]); false: the mirror draws as before.
      */
     fun render(battle: Gen3Battle, buffer: ByteBuffer?, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
         val reader = readerFor(battle) ?: return false
@@ -52,32 +60,45 @@ class PartyScreen {
             showing = false
             shown = null
             involved = false
+            torn = 0
         }
         lastFrame = frame
         val mode = reader.mode(buffer)
         val scene = reader.scene(buffer)
         if (mode != PartyMode.NONE || scene.inMenu) involved = true
-        when (PartyPolicy.decide(mode, scene, showing, involved)) {
+        val fade = battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+        when (PartyPolicy.decide(mode, scene, showing, involved, fade.level)) {
             PartyAction.DRAW -> {
-                val view = reader.read(buffer) ?: return false
-                if (view != shown || redraw || !showing) {
+                filled = false
+                // The party as the game has it now; while it closes, as it was last (the game no longer redraws it).
+                var view = if (mode == PartyMode.SHOW) reader.read(buffer, acceptTorn = torn >= TORN_SNAPSHOTS) else shown
+                if (mode == PartyMode.SHOW) torn = if (view == null) torn + 1 else 0
+                if (view == null) view = shown ?: return showing // a torn read: what shows stays
+                if (view != shown || fade != shownFade || redraw || !showing) {
                     val b = builder ?: return false
-                    bitmap.setPixels(b.build(view), 0, PartyScreenBuilder.WIDTH, 0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
-                    edge = b.pixels[0]
+                    if (view != shown || !showing) {
+                        bitmap.setPixels(b.build(view), 0, PartyScreenBuilder.WIDTH, 0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
+                        edge = b.pixels[0]
+                    }
+                    shownFade = fade
                     paint(::draw)
                     shown = view
                 }
                 showing = true
                 return true
             }
-            PartyAction.KEEP -> {
-                if (showing) {
-                    if (redraw) paint(::draw)
-                    return true
+            PartyAction.FILL -> {
+                if (!filled || fillShown != fade || redraw) {
+                    fillShown = fade
+                    paint { c -> c.drawColor(if (fade.white) Color.WHITE else Color.BLACK, PorterDuff.Mode.SRC) }
                 }
-                return !redraw // the mirrored frame on screen stays (unless it has to be drawn again)
+                filled = true
+                showing = false
+                shown = null
+                return true
             }
             PartyAction.MIRROR -> {
+                filled = false
                 showing = false
                 shown = null
                 return false
@@ -85,7 +106,10 @@ class PartyScreen {
         }
     }
 
-    /** The picture at the biggest whole scale that fits (6 on the 1280x960 screen), centred, the rest in its edge colour. */
+    /**
+     * The picture at the biggest whole scale that fits (6 on the 1280x960 screen), centred, the rest in its edge colour,
+     * faded as the game's screen is.
+     */
     private fun draw(c: Canvas) {
         c.drawColor(edge, PorterDuff.Mode.SRC)
         val scale = maxOf(1, minOf(c.width / PartyScreenBuilder.WIDTH, c.height / PartyScreenBuilder.HEIGHT))
@@ -95,6 +119,7 @@ class PartyScreen {
         val y = (c.height - h) / 2
         dst.set(x, y, x + w, y + h)
         c.drawBitmap(bitmap, src, dst, pixels)
+        shownFade.paint(c)
     }
 
     private fun readerFor(battle: Gen3Battle): PartyReader? {
@@ -135,5 +160,8 @@ class PartyScreen {
     private companion object {
         /** Snapshots this far apart are two visits to the menu. */
         const val NEW_SESSION_FRAMES = 30
+
+        /** A party that keeps failing its checksums is the game's own (a bad egg): drawn after this many snapshots. */
+        const val TORN_SNAPSHOTS = 3
     }
 }
