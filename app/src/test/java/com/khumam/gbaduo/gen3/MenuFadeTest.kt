@@ -17,6 +17,28 @@ class MenuFadeTest {
     private fun level(name: String, fade: Long): Int? =
         File(captures, "$name.snap").takeIf { it.isFile }?.let { MenuFade.of(ByteBuffer.wrap(it.readBytes()), fade).level }
 
+    /** gPaletteFade's three words in a snapshot; palette RAM all [color]. */
+    private fun snap(selected: Int, word4: Long, word8: Int, color: Int = 0x1234, all: Boolean = false): MenuFade {
+        val b = ByteBuffer.allocate(Snapshot.BYTES).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val at = Snapshot.ramOffset(0x02037AB8L)
+        b.putInt(at, selected).putInt(at + 4, word4.toInt()).putInt(at + 8, word8)
+        for (i in 0 until Snapshot.PALETTE_SIZE / 2) b.putShort(Snapshot.OFF_PALETTE + i * 2, color.toShort())
+        return MenuFade.of(b, 0x02037AB8L, allPalettes = all)
+    }
+
+    @Test
+    fun fadesAsTheGameRunsThem() {
+        assertEquals(MenuFade(8), snap(-1, 0x80000000L or (8L shl 6), 0)) // a normal fade of every palette
+        assertEquals(MenuFade.CLEAR, snap(0xFF00, 0x80000000L or (8L shl 6), 0, all = true)) // some palettes: not in a battle
+        assertEquals(MenuFade(16), snap(0, 0x80000000L or (16L shl 6), 0)) // its last frames, field cleared
+        assertEquals(MenuFade.CLEAR, snap(0, 0x7FFF0000L or (16L shl 6), 0)) // finished, a white y left behind
+        assertEquals(MenuFade(16), snap(0, 0, 0, 0)) // reset, palette RAM black
+        // FR's battle end: a fast fade out to black (kind 3), y 29 of 31 left, the colour field stale white.
+        assertEquals(MenuFade(1), snap(0, 0xFFFF0000L or (29L shl 6), 0x143))
+        assertEquals(MenuFade(15), snap(0, 0xFFFF0000L or (1L shl 6), 0x143))
+        assertEquals(MenuFade(15, white = true), snap(0, 0x80000000L or (29L shl 6), 0x100)) // in from white
+    }
+
     @Test
     fun fromTheFadeAndPalette() {
         assertEquals(MenuFade(8), MenuFade.of(0x80008200L) { 1 }) // y 8 toward black, fading

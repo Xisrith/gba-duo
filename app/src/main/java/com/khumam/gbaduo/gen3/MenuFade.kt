@@ -41,13 +41,19 @@ data class MenuFade(val level: Int, val white: Boolean = false) {
             // field is 0 and y stays as it ended (white after a move's flash, too): then only a black palette RAM says
             // the screen is dark.
             val selected = b.getInt(at)
-            var word = b.getInt(at + 4).toLong() and 0xFFFFFFFFL
+            val word = b.getInt(at + 4).toLong() and 0xFFFFFFFFL
             val active = word and 0x80000000L != 0L
-            // A fast fade (mode 1 in the u32 at +8, bits 8..9) blends every palette, y 0..31 (from or to white or
-            // black, the field unused): half its y on the 0..16 scale.
-            if (active && (b.getInt(at + 8) shr 8) and 3 == FAST_FADE) {
-                val half = (((word shr 6) and 0x1F) + 1) / 2
-                word = (word and 0x7C0L.inv()) or (half shl 6)
+            // A fast fade (mode 1 in the u32 at +8, bits 8..9; BeginFastPaletteFade) steps every palette's colours
+            // toward or from white or black, its kind in bits 0..5 (0 in from white, 1 out to white, 2 in from black,
+            // 3 out to black), y counting 31 down to 0 and its colour field unused: on the 0..16 scale, half of y for
+            // a fade in, half of 31 - y for a fade out.
+            val word8 = b.getInt(at + 8)
+            if (active && (word8 shr 8) and 3 == FAST_FADE) {
+                val y = (word shr 6) and 0x1F
+                val kind = word8 and 0x3F
+                val level = ((if (kind == 1 || kind == 3) 31 - y else y) + 1) / 2
+                val white = if (kind <= 1) 0x7FFFL else 0L
+                return of(0x80000000L or (white shl 16) or (level shl 6)) { 1 }
             }
             val counts = when {
                 selected == -1 -> true
