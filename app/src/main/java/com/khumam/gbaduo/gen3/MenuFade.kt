@@ -28,6 +28,7 @@ data class MenuFade(val level: Int, val white: Boolean = false) {
 
     companion object {
         const val FULL = 16
+        private const val FAST_FADE = 1
         val CLEAR = MenuFade(0)
 
         /** The game's fade in [snapshot] (a Gen3Native slot) for a release whose gPaletteFade is [paletteFade]. */
@@ -40,11 +41,17 @@ data class MenuFade(val level: Int, val white: Boolean = false) {
             // field is 0 and y stays as it ended (white after a move's flash, too): then only a black palette RAM says
             // the screen is dark.
             val selected = b.getInt(at)
-            val word = b.getInt(at + 4).toLong() and 0xFFFFFFFFL
+            var word = b.getInt(at + 4).toLong() and 0xFFFFFFFFL
             val active = word and 0x80000000L != 0L
+            // A fast fade (mode 1 in the u32 at +8, bits 8..9) blends every palette, y 0..31 (from or to white or
+            // black, the field unused): half its y on the 0..16 scale.
+            if (active && (b.getInt(at + 8) shr 8) and 3 == FAST_FADE) {
+                val half = (((word shr 6) and 0x1F) + 1) / 2
+                word = (word and 0x7C0L.inv()) or (half shl 6)
+            }
             val counts = when {
                 selected == -1 -> true
-                selected == 0 -> active // the fade's last frames (it clears the field a little before it stops)
+                selected == 0 -> active // the fade's last frames (it clears the field a little before it stops), a fast fade
                 else -> !allPalettes
             }
             val fade4 = if (counts) word else 0L
