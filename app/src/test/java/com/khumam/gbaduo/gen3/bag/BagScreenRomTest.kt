@@ -3,8 +3,10 @@ package com.khumam.gbaduo.gen3.bag
 import com.khumam.gbaduo.gen3.Gen3Game
 import com.khumam.gbaduo.gen3.Snapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -42,7 +44,8 @@ class BagScreenRomTest {
         val game = Gen3Game.detect(r.code, r.revision)!!
         val release = BagRelease.of(game.name)!!
         val art = BagArt.load(release, game.ui!!, read)!!
-        return Loaded(game, art, BagReader(release, game.gMain))
+        val menus = game.menus!!
+        return Loaded(game, art, BagReader(release, game.gMain, setOf(game.battleMainCb2, menus.overworldCb2), menus.paletteFade))
     }
 
     private fun snapshot(name: String): ByteBuffer? {
@@ -82,6 +85,40 @@ class BagScreenRomTest {
             assertEquals(BagReader.Phase.KEEP, l.reader.phase(snapshot("bag_${r.tag}_closing")!!))
             assertEquals(BagReader.Phase.LIST, l.reader.phase(snapshot("bag_${r.tag}_d3")!!))
             assertEquals(BagReader.Phase.OTHER, l.reader.phase(snapshot("bag_${r.tag}_closed")!!))
+            checked++
+        }
+        assumeTrue("ROMs or captures not here", checked > 0)
+    }
+
+    @Test
+    fun theRebuildShowsOnTheListAndHandsOverToTheMirror() {
+        var checked = 0
+        for (r in releases) {
+            val l = load(r) ?: continue
+            val callbacks = l.game.menus!!.screens.callbacks
+            val showing = BagShowing()
+            fun step(n: String): Boolean? {
+                val s = snapshot("bag_${r.tag}_$n") ?: return null
+                val cb2 = s.getInt(Snapshot.ramOffset(l.game.gMain + 4)).toLong() and 0xFFFFFFFFL
+                return showing.step(l.reader.phase(s), l.reader.onBagScreen(s), cb2 in callbacks, l.reader.elsewhere(s))
+            }
+            if (step("open") != true) continue // drawn as it comes
+            assertTrue(showing.showing)
+            step("d3")
+            assertTrue(showing.showing)
+            step("context") // the item menu: the mirror
+            assertFalse(showing.showing)
+            assertEquals(true, step("context_back")) // back on the list: drawn again
+            assertTrue(showing.showing)
+            step("closing") // fading out: stays
+            assertTrue(showing.showing)
+            step("closed") // home again (the mirror ends after a few loops): stays meanwhile
+            assertTrue(showing.showing)
+            if (r.tag == "firered") {
+                step("open")
+                step("tmcase_open") // the TM Case opened from the Bag: the mirror
+                assertFalse(showing.showing)
+            }
             checked++
         }
         assumeTrue("ROMs or captures not here", checked > 0)

@@ -1,5 +1,6 @@
 package com.khumam.gbaduo.gen3.bag
 
+import com.khumam.gbaduo.gen3.Gen3Menus
 import com.khumam.gbaduo.gen3.Snapshot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -37,7 +38,14 @@ data class BagView(
  * (Task_BagMenu_HandleInput copies them out of its list menu), and the pocket's items in the save's bag pockets
  * (quantities XORed with the save's key).
  */
-class BagReader(private val release: BagRelease, private val gMain: Long) {
+class BagReader(
+    private val release: BagRelease,
+    private val gMain: Long,
+    /** gMain.callback2 of the game's home screens (the battle scene, the overworld). */
+    private val home: Set<Long> = emptySet(),
+    /** gPaletteFade (see [Gen3Menus.fadeSettled]); 0: not known. */
+    private val paletteFade: Long = 0,
+) {
 
     enum class Phase {
         /** The item list, taking the player's buttons (or switching pockets): rebuilt. */
@@ -71,6 +79,17 @@ class BagReader(private val release: BagRelease, private val gMain: Long) {
 
     /** The game is on the Bag's screen (its list or anything over it). */
     fun onBagScreen(snapshot: ByteBuffer): Boolean = Ram(snapshot).u32(gMain + 4) == release.bagRun
+
+    /**
+     * The game is on a screen of its own that isn't the Bag or home, and done fading in: one opened from the Bag (FR / LG
+     * the TM Case or the Berry Pouch). Not the black setups and fades between screens.
+     */
+    fun elsewhere(snapshot: ByteBuffer): Boolean {
+        val s = Ram(snapshot)
+        val callback2 = s.u32(gMain + 4)
+        if (callback2 == release.bagRun || callback2 in home || paletteFade == 0L) return false
+        return Gen3Menus.fadeSettled(s.u32(paletteFade + 4))
+    }
 
     fun phase(snapshot: ByteBuffer): Phase {
         val s = Ram(snapshot)

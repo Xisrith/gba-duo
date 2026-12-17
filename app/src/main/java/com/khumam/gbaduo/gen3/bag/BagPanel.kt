@@ -11,10 +11,7 @@ import java.nio.ByteBuffer
 
 /**
  * The rebuilt Bag on the bottom screen, in place of the mirrored frame while the game is on the Bag's item list
- * (render thread only). [update] decides from each snapshot whether it shows: the item list (or a pocket switch) is
- * rebuilt; anything the rebuild doesn't draw on the Bag's screen (the USE / GIVE / TOSS menu, a quantity, a message)
- * or another mirrored screen (the party picked to use an item on) goes back to the mirror; on the way out (the Bag
- * fading, the black screens after it) the rebuilt picture stays, so neither the fade nor the black ever shows.
+ * (render thread only): [update] reads each snapshot and decides with [BagShowing], [drawTo] puts it on the screen.
  */
 class BagPanel {
 
@@ -27,9 +24,7 @@ class BagPanel {
     private val src = Rect()
     private val dst = Rect()
 
-    /** The rebuilt Bag is what the bottom screen shows (else the mirror). */
-    var showing = false
-        private set
+    private val decision = BagShowing()
 
     /** The picture changed since it was last drawn. */
     var dirty = false
@@ -37,32 +32,26 @@ class BagPanel {
 
     /** The mirror has ended: the next one starts from the mirror until the Bag's list is seen. */
     fun reset() {
-        showing = false
+        decision.reset()
         shownView = null
     }
 
-    /** One new snapshot (null: none since the last call): whether the rebuilt Bag shows. */
+    /** One new snapshot (null: none since the last call): whether the rebuilt Bag shows (see [BagShowing]). */
     fun update(battle: Gen3Battle, snapshot: ByteBuffer?): Boolean {
         if (forBattle !== battle) load(battle)
         val reader = reader ?: return false
-        if (snapshot == null) return showing
-        when (reader.phase(snapshot)) {
-            BagReader.Phase.LIST -> reader.view(snapshot)?.let { v ->
-                // Back from the mirror (the item menu closed): drawn again even if the list is as it was.
-                if (!showing) dirty = true
-                showing = true
-                if (v != shownView) {
-                    screen?.let { s -> bitmap.setPixels(s.build(v), 0, BagScreen.WIDTH, 0, 0, BagScreen.WIDTH, BagScreen.HEIGHT) }
-                    shownView = v
-                    dirty = true
-                }
-            }
-            BagReader.Phase.KEEP -> Unit
-            // On the Bag's screen (a menu over the list) or another mirrored screen: the mirror. On a screen in between
-            // (a setup, the black between, the battle coming back): what shows stays.
-            BagReader.Phase.OTHER -> if (reader.onBagScreen(snapshot) || battle.mirrorPadding(snapshot) >= 0) showing = false
+        if (snapshot == null) return decision.showing
+        val phase = reader.phase(snapshot)
+        val view = if (phase == BagReader.Phase.LIST) reader.view(snapshot) ?: return decision.showing else null
+        if (decision.step(phase, reader.onBagScreen(snapshot), battle.mirrorPadding(snapshot) >= 0, reader.elsewhere(snapshot))) {
+            dirty = true // back from the mirror (the item menu closed): drawn again even if the list is as it was
         }
-        return showing
+        if (view != null && view != shownView) {
+            screen?.let { s -> bitmap.setPixels(s.build(view), 0, BagScreen.WIDTH, 0, 0, BagScreen.WIDTH, BagScreen.HEIGHT) }
+            shownView = view
+            dirty = true
+        }
+        return decision.showing
     }
 
     /** Draws the picture on [surface] ([width] x [height]): the biggest whole scale that fits (6 on 1280 x 960), centred. */
@@ -111,7 +100,8 @@ class BagPanel {
         val release = BagRelease.of(game.name) ?: return
         val ui = game.ui ?: return
         val art = BagArt.load(release, ui) { address, length -> Gen3Native.romBytes(address, length) } ?: return
-        reader = BagReader(release, game.gMain)
+        val menus = game.menus
+        reader = BagReader(release, game.gMain, setOfNotNull(game.battleMainCb2, menus?.overworldCb2), menus?.paletteFade ?: 0)
         screen = BagScreen(art)
     }
 }
