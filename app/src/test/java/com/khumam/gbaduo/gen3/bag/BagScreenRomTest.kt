@@ -44,7 +44,7 @@ class BagScreenRomTest {
         val game = Gen3Game.detect(r.code, r.revision)!!
         val release = BagRelease.of(game.name)!!
         val art = BagArt.load(release, game.ui!!, read)!!
-        return Loaded(game, art, BagReader(release, game.gMain))
+        return Loaded(game, art, BagReader(release, game.gMain, game.menus!!.paletteFade))
     }
 
     private fun snapshot(name: String): ByteBuffer? {
@@ -87,6 +87,44 @@ class BagScreenRomTest {
             checked++
         }
         assumeTrue("ROMs or captures not here", checked > 0)
+    }
+
+    @Test
+    fun aPocketSwitchShowsThePocketItGoesToThroughout() {
+        var checked = 0
+        for (r in releases) {
+            val l = load(r) ?: continue
+            // Items (scrolled) to the next pocket: early in the switch (the game's index still on Items) and late (the
+            // game's index already moved, its switch task still running).
+            for (n in listOf("switch_early", "switch_late")) {
+                val v = snapshot("bag_${r.tag}_$n")?.let { l.reader.view(it) } ?: continue
+                assertEquals("${r.tag} $n", 1, v.pocket)
+                assertEquals("${r.tag} $n", 0, v.selected)
+                checked++
+            }
+        }
+        assumeTrue("ROMs or captures not here", checked > 0)
+    }
+
+    @Test
+    fun theFadeIsTheGames() {
+        var checked = 0
+        for (r in releases) {
+            val l = load(r) ?: continue
+            val closing = snapshot("bag_${r.tag}_closing") ?: continue
+            val d3 = snapshot("bag_${r.tag}_d3") ?: continue
+            assertEquals(0, com.khumam.gbaduo.gen3.MenuFade.amount(l.reader.fade(d3)))
+            val amount = com.khumam.gbaduo.gen3.MenuFade.amount(l.reader.fade(closing))
+            assertTrue("${r.tag} closing: $amount", amount in 1..16)
+            checked++
+        }
+        assumeTrue("ROMs or captures not here", checked > 0)
+        val px = intArrayOf(0xFFFFFFFF.toInt(), 0xFF7B7B7B.toInt())
+        val out = IntArray(2)
+        com.khumam.gbaduo.gen3.MenuFade.apply(px, 16, 0, out)
+        assertEquals(0xFF000000.toInt(), out[0])
+        com.khumam.gbaduo.gen3.MenuFade.apply(px, 8, 0, out)
+        assertEquals(0xFF7B7B7B.toInt(), out[0]) // 31 -> 31 - 15 = 16: half way
     }
 
     @Test

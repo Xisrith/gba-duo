@@ -60,6 +60,15 @@ class BagRelease(
     val selector: Long,
     /** The SELECT button picture shown on the registered key item (24x16, 4bpp tiles, window palette). */
     val selectIcon: Long,
+    /**
+     * gSprites (0x44 bytes each: animNum at +0x2A, data[0] at +0x2E) and where the bag sprite's id is: FR / LG
+     * sItemMenuIconSpriteIds[0]; Emerald gBagMenu->spriteIds[0] ([bagMenuPtr] points to gBagMenu, ids at +0x804).
+     * During a pocket switch the bag sprite already shows the pocket it goes to (FR / LG its animNum, Emerald its
+     * data[0] - 1), while the game moves its own pocket index some frames later.
+     */
+    val sprites: Long,
+    val bagSpriteId: Long = 0,
+    val bagMenuPtr: Long = 0,
     // Emerald only.
     /** gText_ReturnToVar1 and gBagMenu_ReturnToStrings: CLOSE BAG's description by where the Bag was opened. */
     val returnTo: Long = 0,
@@ -89,6 +98,7 @@ class BagRelease(
             bagMale = bagMale, bagFemale = bagFemale, bagPalette = bagPal, windowPalette = windowPal,
             arrowTiles = arrowTiles, arrowPalette = arrowPal, pocketNames = pocketNames, pocketCount = 3,
             cancelLabel = cancel, cancelDescription = closeBag, times = times, selector = selector, selectIcon = select,
+            sprites = 0x0202063C, bagSpriteId = 0x02039878,
         )
 
         val FIRERED_11 = frlg(
@@ -116,7 +126,7 @@ class BagRelease(
             bagMale = 0x08D98E84, bagFemale = 0x08D99A00, bagPalette = 0x08D9A560, windowPalette = 0,
             arrowTiles = 0x086142C8, arrowPalette = 0x086142A8, pocketNames = 0x085E91FC, pocketCount = 5,
             cancelLabel = 0x085E8DB4, cancelDescription = 0, times = 0x085E8DA0, selector = 0x085E8D60,
-            selectIcon = 0x086140A4, returnTo = 0x085E91C0, returnToPlaces = 0x085E9180,
+            selectIcon = 0x086140A4, sprites = 0x02020630, bagMenuPtr = 0x0203CE54, returnTo = 0x085E91C0, returnToPlaces = 0x085E9180,
             tmhmMoves = 0x08616040, moveNames = 0x0831977C, tmFormat = 0x085E9210, hmFormat = 0x085E921A,
             hmIcon = 0x08DC6378, ballTiles = 0x0857F584, ballPalette = 0x0857F564,
         )

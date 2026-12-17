@@ -98,6 +98,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
         val b = battle
         var buffer: ByteBuffer? = null
         if (b != null) {
+            bagPanel.prepare(b) // BAG v1: its art loads on its own thread before the Bag first opens
             val slot = Gen3Native.snapshotAcquire()
             if (slot >= 0) buffer = slots[slot] ?: Gen3Native.snapshotBuffer(slot)?.also { slots[slot] = it }
         }
