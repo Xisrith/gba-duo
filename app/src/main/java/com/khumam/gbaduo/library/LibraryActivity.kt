@@ -1,8 +1,6 @@
 package com.khumam.gbaduo.library
 
 import android.app.Activity
-import android.app.ActivityOptions
-import com.khumam.gbaduo.player.PixelMenuDialog
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -19,17 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import com.khumam.gbaduo.R
-import com.khumam.gbaduo.achievements.HardcoreMode
 import com.khumam.gbaduo.achievements.RetroAchievements
-import com.khumam.gbaduo.companion.PackInstaller
-import com.khumam.gbaduo.companion.PackManifest
-import com.khumam.gbaduo.BuildConfig
-import com.khumam.gbaduo.companion.Fetch
-import com.khumam.gbaduo.companion.PackDownloader
-import com.khumam.gbaduo.companion.PackStore
-import com.khumam.gbaduo.companion.PackUpdates
-import com.khumam.gbaduo.companion.ui.CompanionShelfActivity
-import com.khumam.gbaduo.library.artwork.UrlHttp
 import com.khumam.gbaduo.library.artwork.ArtworkLoader
 import com.khumam.gbaduo.library.ui.CartridgeCarousel
 import com.khumam.gbaduo.library.ui.CartridgeView
@@ -42,19 +30,17 @@ import com.khumam.gbaduo.library.ui.Pixel
 import com.khumam.gbaduo.library.ui.PixelBoxDrawable
 import com.khumam.gbaduo.library.ui.PixelButton
 import com.khumam.gbaduo.player.PlayerActivity
-import com.khumam.gbaduo.settings.PackCatalogActivity
 import com.khumam.gbaduo.settings.RomFoldersActivity
 import com.khumam.gbaduo.settings.SettingsActivity
 import com.khumam.gbaduo.settings.GameSettingsActivity
 import com.khumam.gbaduo.storage.GameStorage
 import com.khumam.gbaduo.storage.LegacyMigration
-import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
  * The library: your games as cartridges on a shelf, one centred and selected. Built for the
- * controller first (D-pad browses, A plays, Y opens the companion pack, Start opens
+ * controller first (D-pad browses, A plays, X opens the game's settings, Start opens
  * Settings) and for touch (tap a cartridge to centre it, tap it again to play).
  * Look: gbaduo-web/DESIGN.md (cream graph paper, ink outlines, hard shadows, Silkscreen).
  */
@@ -83,40 +69,27 @@ class LibraryActivity : Activity() {
     private lateinit var gameTitle: OutlineText
     private lateinit var tagPlatform: TextView
     private lateinit var tagCode: TextView
-    private lateinit var tagPack: TextView
     private lateinit var fileName: TextView
     private lateinit var hints: TextView
     private lateinit var position: TextView
 
-    private val packsDir by lazy { File(filesDir, "packs") }
-    private val packStore by lazy { PackStore(packsDir) }
     private val prefs by lazy { getSharedPreferences("library", MODE_PRIVATE) }
-    private val packUpdates by lazy { PackUpdates(getSharedPreferences("pack_updates", MODE_PRIVATE)) }
     /** Every game found; the carousel shows [filter] of them. */
     private var allEntries: List<RomEntry> = emptyList()
-    private var packCodes: Set<String> = emptySet()
-    private var packUpdateCodes: Set<String> = emptySet()
-
-    /** Game codes the Packs filter matches: installed packs (any source) plus the catalog's, upper-case. */
-    private var filterPackCodes: Set<String> = emptySet()
     private var filter: LibraryFilter = LibraryFilter.All
     private var marks = GameMarks()
     private var splitMode = false
-    private var pickPackFor: GameStorage? = null
 
     /** Folder scans and ROM hashing are blocking SAF I/O; one background thread keeps them ordered. */
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
-    /** A game's menus have their own thread, so the pack and settings buttons answer while [io] is still scanning. */
+    /** A game's settings have their own thread, so its button answers while [io] is still scanning. */
     private val menuIo: ExecutorService = Executors.newSingleThreadExecutor()
-    /** The catalog check has its own too: a slow network must hold back neither the shelf nor its buttons. */
-    private val netIo: ExecutorService = Executors.newSingleThreadExecutor()
     private var refreshGeneration = 0
 
     /** The Thor's bottom screen (~538dp wide) and other narrow windows get a tighter layout. */
     private val compact by lazy { resources.configuration.screenWidthDp < COMPACT_WIDTH_DP }
 
     private val blink = Handler(Looper.getMainLooper())
-    private val shelfPost = Runnable { launchClock() }
     private val motion by lazy { Pixel.motionEnabled(this) }
     private val blinkStep = object : Runnable {
         override fun run() {
@@ -130,6 +103,7 @@ class LibraryActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_library)
         library = RomLibrary(this)
+        LibrarySecondScreen.register(this)
         ScreenSetup.detect(this)    // one screen or two: decides where the companion goes and what offers to show it
         RetroAchievements.init(this) // logs back in with a stored token, if you've logged in before
         bindViews()
@@ -144,7 +118,6 @@ class LibraryActivity : Activity() {
         renderFilter()
         renderViewMode()
         findViewById<PixelButton>(R.id.split_play).setOnClickListener { play() }
-        findViewById<PixelButton>(R.id.split_pack).setOnClickListener { selectedEntry()?.let(::openCompanionPacks) }
         findViewById<PixelButton>(R.id.split_settings).setOnClickListener { selectedEntry()?.let(::openGameSettings) }
         findViewById<PixelButton>(R.id.split_favorite).setOnClickListener { toggleFavorite() }
         findViewById<PixelButton>(R.id.favorite_button).setOnClickListener { toggleFavorite() }
@@ -153,7 +126,6 @@ class LibraryActivity : Activity() {
 
         findViewById<PixelButton>(R.id.open_settings).setOnClickListener { openSettings() }
         findViewById<PixelButton>(R.id.play).setOnClickListener { play() }
-        findViewById<PixelButton>(R.id.pack_button).setOnClickListener { selectedEntry()?.let(::openCompanionPacks) }
         findViewById<PixelButton>(R.id.game_settings_button).setOnClickListener { selectedEntry()?.let(::openGameSettings) }
         emptyAction.setOnClickListener { startActivity(Intent(this, RomFoldersActivity::class.java)) }
     }
@@ -177,7 +149,6 @@ class LibraryActivity : Activity() {
         gameTitle = findViewById(R.id.game_title)
         tagPlatform = findViewById(R.id.tag_platform)
         tagCode = findViewById(R.id.tag_code)
-        tagPack = findViewById(R.id.tag_pack)
         fileName = findViewById(R.id.file_name)
         hints = findViewById(R.id.hints)
         position = findViewById(R.id.position)
@@ -223,10 +194,6 @@ class LibraryActivity : Activity() {
                 setMinWidth(narrow)
                 minimumWidth = narrow
                 textSize = 14f
-            }
-            findViewById<PixelButton>(R.id.pack_button).apply {
-                textSize = 14f
-                (layoutParams as LinearLayout.LayoutParams).marginStart = gap
             }
             findViewById<PixelButton>(R.id.game_settings_button).apply {
                 textSize = 14f
@@ -275,10 +242,9 @@ class LibraryActivity : Activity() {
         findViewById<View>(R.id.game_list_box).background = listBox
         // Inside the box's border (3dp) and its hard shadow, if the style has one (right and bottom).
         Pixel.dp(this, 3f).toInt().let { edge -> findViewById<View>(R.id.game_list_box).setPadding(edge, edge, edge + listBox.shadow.toInt(), edge + listBox.shadow.toInt()) }
-        // The four actions are pictures, not words; the words stay for screen readers.
+        // The three actions are pictures, not words; the words stay for screen readers.
         listOf(
             Triple(R.id.split_play, Pixel.YELLOW, R.drawable.ic_play),
-            Triple(R.id.split_pack, Pixel.CREAM, R.drawable.ic_pack),
             Triple(R.id.split_settings, Pixel.CREAM, R.drawable.ic_cog),
             Triple(R.id.split_favorite, Pixel.CREAM, R.drawable.ic_heart),
         ).forEach { (id, fill, picture) ->
@@ -287,7 +253,7 @@ class LibraryActivity : Activity() {
                 iconify(this, picture)
                 minHeight = Pixel.dp(this@LibraryActivity, 40f).toInt()
                 if (compact) {
-                    // Narrow column: four equal squares that fit, instead of thin slivers sharing what is left.
+                    // Narrow column: three equal squares that fit, instead of thin slivers sharing what is left.
                     val size = Pixel.dp(this@LibraryActivity, SPLIT_ACTION_SIZE_DP).toInt()
                     minHeight = size
                     setMinWidth(0)
@@ -307,14 +273,13 @@ class LibraryActivity : Activity() {
             (findViewById<View>(R.id.split_left).layoutParams as LinearLayout.LayoutParams).weight = 1.4f
         }
         findViewById<PixelButton>(R.id.play).style(Pixel.YELLOW)
-        findViewById<PixelButton>(R.id.pack_button).style(Pixel.CREAM)
         findViewById<PixelButton>(R.id.game_settings_button).style(Pixel.CREAM)
         findViewById<PixelButton>(R.id.favorite_button).style(Pixel.CREAM)
-        listOf(R.id.play to R.drawable.ic_play, R.id.pack_button to R.drawable.ic_pack, R.id.game_settings_button to R.drawable.ic_cog, R.id.favorite_button to R.drawable.ic_heart)
+        listOf(R.id.play to R.drawable.ic_play, R.id.game_settings_button to R.drawable.ic_cog, R.id.favorite_button to R.drawable.ic_heart)
             .forEach { (id, picture) ->
                 findViewById<PixelButton>(id).apply {
                     iconify(this, picture)
-                    // All four are the same size: the play button is not wider than the rest.
+                    // All three are the same size: the play button is not wider than the rest.
                     minHeight = Pixel.dp(this@LibraryActivity, ACTION_SIZE_DP).toInt()
                     (layoutParams as LinearLayout.LayoutParams).apply {
                         width = Pixel.dp(this@LibraryActivity, ACTION_SIZE_DP + 20f).toInt()
@@ -327,7 +292,7 @@ class LibraryActivity : Activity() {
             }
         if (!compact) {
             // Wide windows: one bar on the page's own edges (the logo's left, Settings' right): the title and tags
-            // on the left, the four buttons on the right, centred against them. No row of its own for the buttons.
+            // on the left, the three buttons on the right, centred against them. No row of its own for the buttons.
             val bar = findViewById<LinearLayout>(R.id.info)
             val tagRow = findViewById<LinearLayout>(R.id.tag_row)
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -358,13 +323,9 @@ class LibraryActivity : Activity() {
             background = PixelBoxDrawable(this@LibraryActivity, Pixel.YELLOW_SOFT, shadowDp = 0f, borderDp = 2f)
             typeface = Fonts.body(this@LibraryActivity, 600); textSize = 12f; setTextColor(Pixel.INK)
         }
-        tagPack.apply {
-            background = PixelBoxDrawable(this@LibraryActivity, Pixel.PINK, shadowDp = 0f, borderDp = 2f)
-            typeface = display; textSize = 11f; setTextColor(Pixel.INK); letterSpacing = 0.06f
-        }
-        // The three pills are one size: the same height and width (longer text, such as "pack update", grows it),
-        // the same side padding, the text centred in each.
-        listOf(tagPlatform, tagCode, tagPack).forEach {
+        // The pills are one size: the same height and width (longer text grows it), the same side padding, the text
+        // centred in each.
+        listOf(tagPlatform, tagCode).forEach {
             it.minHeight = Pixel.dp(this, TAG_HEIGHT_DP).toInt()
             it.minWidth = Pixel.dp(this, TAG_MIN_WIDTH_DP).toInt()
             it.gravity = android.view.Gravity.CENTER
@@ -400,8 +361,6 @@ class LibraryActivity : Activity() {
         carousel.reloadArtwork()
         splitArtwork.refresh()
         refresh()
-        checkPackUpdates()
-        updateShelf()
         if (motion) blink.postDelayed(blinkStep, BLINK_MS)
     }
 
@@ -411,27 +370,11 @@ class LibraryActivity : Activity() {
         super.onPause()
     }
 
-    override fun onStart() {
-        super.onStart()
-        CompanionShelfActivity.libraryShown = true
-        CompanionShelfActivity.gameStarting = false
-    }
-
-    override fun onStop() {
-        // The second screen follows the library: a game starting closes it, settings opening puts it back on the clock.
-        CompanionShelfActivity.libraryShown = false
-        blink.removeCallbacks(shelfPost)
-        val action = if (CompanionShelfActivity.gameStarting) CompanionShelfActivity.ACTION_CLOSE else CompanionShelfActivity.ACTION_RESET
-        sendBroadcast(Intent(action).setPackage(packageName))
-        super.onStop()
-    }
-
     override fun onDestroy() {
         carousel.release()
         splitArtwork.shutdown()
         io.shutdownNow()
         menuIo.shutdownNow()
-        netIo.shutdownNow()
         super.onDestroy()
     }
 
@@ -457,7 +400,6 @@ class LibraryActivity : Activity() {
                     else if (emptyAction.visibility == View.VISIBLE) emptyAction.performClick()
                 }
             }
-            KeyEvent.KEYCODE_BUTTON_Y -> if (event.repeatCount == 0) selectedEntry()?.let(::openCompanionPacks)
             KeyEvent.KEYCODE_BUTTON_X -> if (event.repeatCount == 0) selectedEntry()?.let(::openGameSettings)
             KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> if (event.repeatCount == 0) openSettings()
             else -> return super.onKeyDown(keyCode, event)
@@ -476,8 +418,6 @@ class LibraryActivity : Activity() {
         tagPlatform.text = entry.platform.label
         tagCode.text = entry.gameCode
         tagCode.visibility = if (entry.gameCode.isBlank()) View.GONE else View.VISIBLE
-        tagPack.text = getString(if (carousel.hasPackUpdate(entry)) R.string.tag_pack_update else R.string.tag_pack)
-        tagPack.visibility = if (carousel.hasPack(entry)) View.VISIBLE else View.GONE
         fileName.text = entry.fileName
         renderFavorite(entry)
         gameList.select(index)
@@ -485,20 +425,18 @@ class LibraryActivity : Activity() {
             title = gameTitle.text.toString()
             gameCode = entry.gameCode
             platform = entry.platform
-            hasPack = carousel.hasPack(entry)
             selectedCart = true
         }
         splitArtwork.bind(splitCart, entry)
         splitTitle.text = gameTitle.text
         position.text = getString(R.string.position_of, pad(index + 1), pad(carousel.items.size))
-        updateShelf()
     }
 
     // ---- filter and view --------------------------------------------------------------
 
     private fun cycleFilter(direction: Int) {
         if (allEntries.isEmpty()) return
-        val next = ShelfFilter.cycle(filter, allEntries, filterPackCodes, direction, marks)
+        val next = ShelfFilter.cycle(filter, allEntries, direction, marks)
         if (next == filter) return
         filter = next
         prefs.edit().putString(KEY_FILTER, next.id).apply()
@@ -508,10 +446,10 @@ class LibraryActivity : Activity() {
 
     /** Puts [filter]'s games on the shelf, keeping [keep] selected if it's among them, else the first game. */
     private fun showFiltered(keep: String?) {
-        val shown = ShelfFilter.apply(allEntries, filter, filterPackCodes, marks)
+        val shown = ShelfFilter.apply(allEntries, filter, marks)
         val target = shown.firstOrNull { it.fileName == keep } ?: shown.firstOrNull()
         gameList.submit(shown)
-        carousel.submit(shown, packCodes, packUpdateCodes, keepFileName = target?.fileName)
+        carousel.submit(shown, keepFileName = target?.fileName)
     }
 
     private fun toggleView() {
@@ -526,7 +464,6 @@ class LibraryActivity : Activity() {
             LibraryFilter.All -> getString(R.string.filter_all)
             LibraryFilter.Recent -> getString(R.string.filter_recent)
             LibraryFilter.Favorites -> getString(R.string.filter_favorites)
-            LibraryFilter.Packs -> getString(R.string.filter_packs)
             is LibraryFilter.OfPlatform -> f.platform.label
         }
     }
@@ -537,7 +474,7 @@ class LibraryActivity : Activity() {
         marks = GameMarksStore.setFavorite(this, entry.fileName, !marks.isFavorite(entry.fileName))
         renderFavorite(entry)
         if (filter == LibraryFilter.Favorites) {
-            val valid = ShelfFilter.valid(filter, allEntries, filterPackCodes, marks)
+            val valid = ShelfFilter.valid(filter, allEntries, marks)
             if (valid != filter) { filter = valid; prefs.edit().putString(KEY_FILTER, valid.id).apply(); renderFilter() }
             showFiltered(keep = entry.fileName)
         }
@@ -570,7 +507,6 @@ class LibraryActivity : Activity() {
     private fun play() {
         val entry = selectedEntry() ?: return
         val uri = entry.uri ?: return
-        CompanionShelfActivity.gameStarting = true
         val intent = Intent(this, PlayerActivity::class.java)
         intent.putExtra(PlayerActivity.EXTRA_ROM_URI, uri.toString())
         intent.putExtra(PlayerActivity.EXTRA_ROM_FILE_NAME, entry.fileName)
@@ -588,24 +524,12 @@ class LibraryActivity : Activity() {
             if (hasFolders) showEmpty(R.string.empty_scanning_title, getString(R.string.scanning), action = false)
             else showEmpty(R.string.empty_no_folder_title, getString(R.string.empty_no_folder_text), action = true)
         }
-        background(work = {
-            val entries = library.list()
-            // Packs match by game code; a pack that also pins CRCs is checked when you open its menu.
-            val packs = packStore.list()
-            val codes = packs.flatMap { it.allGameCodes }.toSet()
-            val updatable = packUpdates.updatableIds(packs.associate { it.id to it.version }, BuildConfig.VERSION_NAME)
-            val updateCodes = packs.filter { it.id in updatable }.flatMap { it.allGameCodes }.toSet()
-            Triple(entries, codes, updateCodes)
-        }) { result ->
+        background(work = { library.list() }) { result ->
             if (generation != refreshGeneration) return@background // a newer refresh superseded this one
-            val (entries, codes, updateCodes) = result.getOrDefault(Triple(emptyList<RomEntry>(), emptySet(), emptySet()))
+            val entries = result.getOrDefault(emptyList())
             allEntries = entries
-            GameMarksStore.setGameCount(this, entries.size)   // the second screen's clock
             marks = GameMarksStore.load(this)   // played games move up Recent between visits
-            packCodes = codes
-            filterPackCodes = codes.map { it.uppercase() }.toSet() + packUpdates.catalogGameCodes()
-            packUpdateCodes = updateCodes
-            val valid = ShelfFilter.valid(filter, entries, filterPackCodes, marks)
+            val valid = ShelfFilter.valid(filter, entries, marks)
             if (valid != filter) { filter = valid; renderFilter() }
             showFiltered(keep = selectedEntry()?.fileName ?: prefs.getString(KEY_LAST_SELECTED, null))
             updateHud(entries)
@@ -676,7 +600,6 @@ class LibraryActivity : Activity() {
         if (hasGames) {
             hint("◀ ▶", getString(R.string.hint_browse))
             hint("A", getString(R.string.play))
-            hint("Y", getString(R.string.hint_pack))
             if (!compact) hint("X", getString(R.string.hint_game_settings))
             hint("L2 R2", getString(R.string.hint_filter))
             if (!compact) hint("R3", getString(R.string.hint_favorite))
@@ -698,22 +621,7 @@ class LibraryActivity : Activity() {
 
     private fun pad(n: Int) = n.toString().padStart(3, '0')
 
-    // ---- companion packs ------------------------------------------------------------
-
-    /** Looks for newer versions of installed packs at most twice a day; a hit shows on the cartridge's pack tag. */
-    private fun checkPackUpdates() {
-        val now = System.currentTimeMillis()
-        if (!packUpdates.isStale(now)) return
-        background(netIo, work = {
-            PackDownloader(UrlHttp(), packsDir, cacheDir).catalog()
-        }) { result ->
-            when (val fetched = result.getOrNull()) {
-                null -> if (result.isFailure) packUpdates.markFailed(now)
-                is Fetch.Ok -> { packUpdates.save(fetched.value, now); refresh() }
-                is Fetch.Failed -> packUpdates.markFailed(now)
-            }
-        }
-    }
+    // ---- game settings ------------------------------------------------------------
 
     /** Runs [work] on [executor], then [onResult] on the main thread unless the activity has gone away. */
     private fun <T> background(executor: ExecutorService = io, work: () -> T, onResult: (Result<T>) -> Unit) {
@@ -722,81 +630,6 @@ class LibraryActivity : Activity() {
             val result = runCatching(work)
             runOnUiThread { if (!isDestroyed) onResult(result) }
         }
-    }
-
-    /** The second screen's display when the library is on the main one, else null (one screen, or the library is already on the second). */
-    private fun shelfDisplayId(): Int? {
-        // Robolectric has no display for an activity context; a real activity always does.
-        if ((runCatching { display?.displayId }.getOrNull() ?: 0) != 0) return null
-        return ScreenSetup.secondaryDisplayId(this)
-    }
-
-    /** Dual screen: makes sure the second screen is up. It shows the clock; the packs only open from the Companion pack button. */
-    private fun updateShelf() {
-        blink.removeCallbacks(shelfPost)
-        if (shelfDisplayId() == null || CompanionShelfActivity.alive) return
-        blink.postDelayed(shelfPost, SHELF_DEBOUNCE_MS)
-    }
-
-    private fun launchClock() {
-        val displayId = shelfDisplayId() ?: return
-        if (!CompanionShelfActivity.libraryShown || CompanionShelfActivity.alive) return
-        startActivity(
-            Intent(this, CompanionShelfActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle(),
-        )
-    }
-
-    /** The Companion pack button: on two screens the controller moves to the carousel on the second one, else the dialog. */
-    private fun openCompanionPacks(entry: RomEntry) {
-        blink.removeCallbacks(shelfPost)
-        // A second screen that is switched off would take the packs where nobody can see them: ask here instead.
-        val display = shelfDisplayId()
-        if (display != null && ScreenSetup.isOn(this, display)) sendShelf(entry) else showCompanionMenu(entry)
-    }
-
-    private fun sendShelf(entry: RomEntry) {
-        val displayId = shelfDisplayId() ?: return
-        background(
-            menuIo,
-            work = { library.crc32(entry) ?: error("Could not read ${entry.fileName}") },
-            onResult = { result ->
-                // The selection may have moved on while the checksum was read, or the library left (a game started):
-                // a shelf opened now would land on the game's second screen.
-                if (!CompanionShelfActivity.libraryShown || selectedEntry()?.fileName != entry.fileName) return@background
-                result.onSuccess { crc ->
-                    val extras = Intent()
-                        .putExtra(CompanionShelfActivity.EXTRA_PLATFORM_ID, entry.platform.id)
-                        .putExtra(CompanionShelfActivity.EXTRA_TITLE, entry.title)
-                        .putExtra(CompanionShelfActivity.EXTRA_GAME_CODE, entry.gameCode)
-                        .putExtra(CompanionShelfActivity.EXTRA_CRC, crc)
-                        .putExtra(CompanionShelfActivity.EXTRA_FOCUS, true)
-                    // Launching (or re-launching) the screen moves the controller to it.
-                    startActivity(
-                        extras.setClass(this, CompanionShelfActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle(),
-                    )
-                }.onFailure { Toast.makeText(this, getString(R.string.load_failed, entry.fileName), Toast.LENGTH_SHORT).show() }
-            },
-        )
-    }
-
-    private fun showCompanionMenu(entry: RomEntry) {
-        background(
-            menuIo,
-            work = {
-                // The game's folder is keyed by CRC; migrating here means an assignment made
-                // before the new save layout still shows (and is kept) in this menu.
-                val crc = library.crc32(entry) ?: error("Could not read ${entry.fileName}")
-                val storage = GameStorage.forGame(filesDir, entry.platform, entry.title, entry.gameCode, crc)
-                LegacyMigration.migrate(filesDir, entry.fileName, crc, storage)
-                Triple(crc, storage, packStore.matching(entry.gameCode, crc))
-            },
-            onResult = { result ->
-                result.onSuccess { (_, storage, matches) -> showCompanionDialog(entry, storage, matches) }
-                    .onFailure { Toast.makeText(this, getString(R.string.load_failed, entry.fileName), Toast.LENGTH_SHORT).show() }
-            },
-        )
     }
 
     /** Opens the game's settings page once its folder (keyed by ROM checksum) is known. */
@@ -827,110 +660,12 @@ class LibraryActivity : Activity() {
         )
     }
 
-    private fun showCompanionDialog(entry: RomEntry, storage: GameStorage, matches: List<PackManifest>) {
-        val assignedId = storage.packId
-        val hardcore = HardcoreMode.enabled(this)
-        val labels = mutableListOf(getString(R.string.no_pack))
-        labels += matches.map { pack ->
-            val name = if (pack.id == assignedId) "✓ ${pack.name}" else pack.name
-            when {
-                HardcoreMode.blocks(pack, hardcore) -> "$name · ${getString(R.string.pack_blocked_hardcore)}"
-                pack.canWriteMemory -> "$name · ${getString(R.string.pack_modifies_game)}"
-                else -> name
-            }
-        }
-        labels += getString(R.string.import_pack)
-        labels += getString(R.string.pack_web_get)
-
-        val rows = labels.mapIndexed { which, label ->
-            label to {
-                when (which) {
-                    0 -> storage.packId = null
-                    labels.size - 2 -> {
-                        pickPackFor = storage
-                        pickPackZip()
-                    }
-                    labels.size - 1 -> {
-                        pickPackFor = storage
-                        startActivityForResult(
-                            Intent(this, PackCatalogActivity::class.java)
-                                .putExtra(PackCatalogActivity.EXTRA_GAME_CODE, entry.gameCode)
-                                .putExtra(PackCatalogActivity.EXTRA_TITLE, GameTitle.display(entry.fileName, entry.title)),
-                            REQUEST_WEB_PACK,
-                        )
-                    }
-                    else -> {
-                        assignPack(storage, matches[which - 1])
-                        Unit
-                    }
-                }
-            }
-        }
-        // The same panel as the in-game menu; the pack in use (else "No pack") has the cursor first.
-        val inUse = matches.indexOfFirst { it.id == assignedId } + 1
-        PixelMenuDialog(this, getString(R.string.companion_pack), rows, focusIndex = inUse).show()
-    }
-
-    /** Gives the game [pack], unless hardcore blocks it (says so then, and returns false). */
-    private fun assignPack(storage: GameStorage, pack: PackManifest): Boolean {
-        if (HardcoreMode.blocks(pack, HardcoreMode.enabled(this))) {
-            Toast.makeText(this, R.string.pack_blocked_hardcore, Toast.LENGTH_LONG).show()
-            return false
-        }
-        storage.packId = pack.id
-        return true
-    }
-
-    private fun pickPackZip() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/zip"
-        }
-        startActivityForResult(intent, REQUEST_PICK_PACK)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_PICK_PACK) handlePackPicked(resultCode, data)
-        if (requestCode == REQUEST_WEB_PACK) {
-            val storage = pickPackFor
-            pickPackFor = null
-            val id = data?.getStringExtra(PackCatalogActivity.EXTRA_PACK_ID)
-            if (resultCode == RESULT_OK && id != null && storage != null) {
-                PackStore(packsDir).byId(id)?.let { assignPack(storage, it) }
-            }
-        }
-    }
-
-    private fun handlePackPicked(resultCode: Int, data: Intent?) {
-        val storage = pickPackFor
-        pickPackFor = null
-        if (resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-
-        val tempZip = File(cacheDir, "import.zip")
-        contentResolver.openInputStream(uri)?.use { input ->
-            tempZip.outputStream().use { output -> input.copyTo(output) }
-        }
-        val result = runCatching { PackInstaller.install(tempZip, packsDir) }
-        tempZip.delete()
-
-        result.onSuccess { manifest ->
-            if (storage == null || assignPack(storage, manifest)) Toast.makeText(this, manifest.name, Toast.LENGTH_SHORT).show()
-        }.onFailure { error ->
-            Toast.makeText(this, getString(R.string.pack_import_failed, error.message), Toast.LENGTH_LONG).show()
-        }
-    }
-
     companion object {
-        private const val REQUEST_PICK_PACK = 2
-        private const val REQUEST_WEB_PACK = 3
         private const val KEY_LAST_SELECTED = "last_selected"
         private const val KEY_FILTER = "filter"
         private const val KEY_SPLIT = "view_split"
         private const val JUMP = 5
         private const val BLINK_MS = 530L
-        private const val SHELF_DEBOUNCE_MS = 120L
         private const val ACTION_SIZE_DP = 44f
         private const val TAG_HEIGHT_DP = 26f
         private const val TAG_MIN_WIDTH_DP = 58f

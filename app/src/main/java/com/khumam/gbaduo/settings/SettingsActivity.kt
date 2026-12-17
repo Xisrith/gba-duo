@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.TextView
 import android.widget.Toast
-import com.khumam.gbaduo.companion.ui.CompanionShelfActivity
 import com.khumam.gbaduo.R
 import com.khumam.gbaduo.achievements.HardcoreMode
 import com.khumam.gbaduo.achievements.RetroAchievements
@@ -223,8 +222,6 @@ class SettingsActivity : PixelPage() {
         Language.set(this, it)
         Language.apply(this)
         PackText.configure(this)
-        // The second screen's clock is its own task and would keep the old texts; the library opens a new one.
-        sendBroadcast(Intent(CompanionShelfActivity.ACTION_CLOSE).setPackage(packageName))
         startActivity(Intent(this, LibraryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }

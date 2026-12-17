@@ -4,25 +4,12 @@
     <!-- Only for RetroAchievements, and only once you log in (RetroAchievements.kt). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Only for Settings > About > Check for updates, which hands the downloaded APK to the system installer. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
     <application
         android:name=".GbaDuoApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/AppTheme">
-
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
 
         <activity
             android:name=".library.LibraryActivity"
@@ -77,7 +64,6 @@
         <activity android:name=".settings.ArtworkFolderActivity" android:exported="false" />
         <activity android:name=".settings.SteamGridDbActivity" android:exported="false" />
         <activity android:name=".settings.ArtworkPickerActivity" android:exported="false" />
-        <activity android:name=".settings.PackCatalogActivity" android:exported="false" />
         <activity android:name=".settings.ShaderActivity" android:exported="false" />
         <activity android:name=".settings.ButtonMappingActivity" android:exported="false" />
         <activity android:name=".settings.HotkeysActivity" android:exported="false" />
@@ -98,25 +84,6 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:taskAffinity="${applicationId}.companion" />
-
-        <!-- The companion pack carousel on the second screen, following the library's selection. -->
-        <activity
-            android:name=".companion.ui.CompanionShelfActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape"
-            android:taskAffinity="${applicationId}.shelf" />
-
-        <!-- Gives the controller back to the main screen after the shelf opens on the second one. -->
-        <activity
-            android:name=".companion.ui.FocusBackActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 
 </manifest>

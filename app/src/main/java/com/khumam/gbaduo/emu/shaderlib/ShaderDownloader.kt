@@ -1,6 +1,6 @@
 package com.khumam.gbaduo.emu.shaderlib
 
-import com.khumam.gbaduo.companion.Fetch
+import com.khumam.gbaduo.net.Fetch
 import com.khumam.gbaduo.emu.ShaderLibrary
 import com.khumam.gbaduo.library.artwork.Http
 import com.khumam.gbaduo.library.artwork.SteamGridDb

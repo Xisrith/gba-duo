@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.khumam.gbaduo.R
-import com.khumam.gbaduo.companion.Fetch
+import com.khumam.gbaduo.net.Fetch
 import com.khumam.gbaduo.emu.InUse
 import com.khumam.gbaduo.emu.ShaderChoice
 import com.khumam.gbaduo.emu.ShaderLibrary

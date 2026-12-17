@@ -38,8 +38,6 @@ class CartridgeView @JvmOverloads constructor(
     /** Cover art for the label; null draws the title instead. */
     var art: Bitmap? = null
         set(value) { if (field !== value) { field = value; invalidate() } }
-    var hasPack = false
-        set(value) { field = value; invalidate() }
     var selectedCart = false
         set(value) { if (field != value) { field = value; invalidate() } }
 
@@ -51,7 +49,6 @@ class CartridgeView @JvmOverloads constructor(
     private val body = Path()
     private val bodyBounds = RectF()
     private val label = RectF()
-    private val tmp = RectF()
 
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Fonts.display(context, bold = true)
@@ -85,17 +82,14 @@ class CartridgeView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val shadow = if (Pixel.FLAT) 0f else if (selectedCart) dp(9f) else dp(6f)
         val pad = ring + dp(2f)
-        // Without the shadow's width as spare room on the right, the "pack" sticker (which pokes out past the shell)
-        // would be clipped by the view; a small margin on both sides keeps it whole and the shell centred.
-        val side = if (Pixel.FLAT) dp(7f) else 0f
-        val availW = width - pad * 2 - shadow - side * 2
+        val availW = width - pad * 2 - shadow
         val availH = height - pad * 2 - shadow
         // Every shell is portrait, so a cover (usually 3:4 or square) fills the label.
         val aspect = SHELL_ASPECT
         var w = availW
         var h = w / aspect
         if (h > availH) { h = availH; w = h * aspect }
-        val left = pad + side + (availW - w) / 2
+        val left = pad + (availW - w) / 2
         val top = pad + (availH - h) / 2
         bodyBounds.set(left, top, left + w, top + h)
         buildBody(bodyBounds)
@@ -133,8 +127,6 @@ class CartridgeView @JvmOverloads constructor(
         paint.strokeJoin = Paint.Join.MITER
         paint.color = Pixel.INK
         canvas.drawPath(body, paint)
-
-        if (hasPack) drawPackSticker(canvas)
     }
 
     private fun buildBody(b: RectF) {
@@ -290,36 +282,10 @@ class CartridgeView @JvmOverloads constructor(
         }
     }
 
-    /** A tilted pink sticker: this game has a companion pack installed. */
-    private fun drawPackSticker(canvas: Canvas) {
-        val s = (min(bodyBounds.width(), bodyBounds.height()) * 0.2f).coerceAtLeast(dp(24f))
-        val cx = label.right - s * 0.15f
-        val cy = label.top - s * 0.05f
-        canvas.save()
-        canvas.rotate(10f, cx, cy)
-        tmp.set(cx - s * 0.9f, cy - s * 0.38f, cx + s * 0.9f, cy + s * 0.38f)
-        paint.style = Paint.Style.FILL
-        paint.color = Pixel.INK
-        canvas.drawRect(tmp.left + dp(2f), tmp.top + dp(2f), tmp.right + dp(2f), tmp.bottom + dp(2f), paint)
-        paint.color = Pixel.PINK
-        canvas.drawRect(tmp, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = dp(2f)
-        paint.color = Pixel.INK
-        canvas.drawRect(tmp, paint)
-        smallPaint.textSize = s * 0.34f
-        smallPaint.color = Pixel.INK
-        val fm = smallPaint.fontMetrics
-        val tw = smallPaint.measureText(PACK)
-        canvas.drawText(PACK, cx - tw / 2, cy - (fm.ascent + fm.descent) / 2, smallPaint)
-        canvas.restore()
-    }
-
     private companion object {
         /** Width over height of the shell: portrait. */
         const val SHELL_ASPECT = 0.78f
 
-        const val PACK = "PACK"
         val ACCENTS = intArrayOf(Pixel.YELLOW, Pixel.CORAL, Pixel.PINK, Pixel.MINT, Pixel.PURPLE_LIGHT)
     }
 }

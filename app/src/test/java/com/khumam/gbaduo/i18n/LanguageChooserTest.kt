@@ -7,10 +7,10 @@ import android.widget.TextView
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import com.khumam.gbaduo.R
-import com.khumam.gbaduo.companion.ui.CompanionShelfActivity
+import com.khumam.gbaduo.library.LibraryActivity
 import com.khumam.gbaduo.settings.SettingsActivity
 import org.junit.After
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -29,9 +29,9 @@ class LanguageChooserTest {
         PackText.configure(app)
     }
 
-    /** The clock on the second screen is its own task: it only shows the new language if it is opened again. */
+    /** Screens already open keep their old texts, so choosing a language opens the library again. */
     @Test
-    fun choosingALanguageClosesTheSecondScreenClock() {
+    fun choosingALanguageReopensTheLibrary() {
         val activity = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
         click(activity.window.decorView, activity.getString(R.string.language_title))
         shadowOf(activity.mainLooper).idle()
@@ -39,7 +39,8 @@ class LanguageChooserTest {
         click(ShadowDialog.getLatestDialog().window!!.decorView, activity.getString(R.string.language_spanish))
         shadowOf(activity.mainLooper).idle()
 
-        assertTrue(shadowOf(app).broadcastIntents.any { it.action == CompanionShelfActivity.ACTION_CLOSE })
+        assertEquals(AppLanguage.SPANISH, Language.get(app))
+        assertEquals(LibraryActivity::class.java.name, shadowOf(activity).nextStartedActivity.component!!.className)
     }
 
     private fun click(root: View, text: String) {
