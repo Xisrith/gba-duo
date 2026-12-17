@@ -4,74 +4,79 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The bottom screen's battle layout on the Retroid Pocket Duo Lite's 1280x960 lower screen. */
+/** The bottom screen's battle layout, in GBA pixels at the top screen's size (6 bottom pixels each). */
 class Gen3BattleLayoutTest {
 
     @Test
-    fun commandsAreTheMessageOverTheMenu() {
-        val draws = Gen3BattleLayout.layout(BattleMode.ACTION, BattleWindows.FRLG, 1280, 960)
-        assertEquals(listOf(BattleWindows.FRLG.messageBeside, BattleWindows.FRLG.actions), draws.map { it.source })
-        val (message, menu) = draws
-        assertEquals(5, message.frameScale)
-        assertTrue("the menu is below the message", menu.top > message.bottom)
-        assertEquals(960 - 20, menu.bottom)
-        assertEquals(WindowContent.TOP_TEXT, message.content)
-        assertEquals(5, message.contentScale) // the frame's scale
-        // two lines tall: the message frame (7 + 7) and two 16-pixel lines with air, at scale 5, under the margin
-        assertEquals(20 + (7 + 7 + Gen3BattleLayout.TOP_INSIDE_ROWS) * 5, message.bottom)
-        assertEquals(8, menu.contentScale)
+    fun oneGbaPixelIsSixBottomPixels() {
+        // the Retroid Pocket Duo Lite: 1080 top rows and 960 bottom rows are the same height, 160 GBA rows on top
+        assertEquals(960, Gen3BattleLayout.HEIGHT * Gen3BattleLayout.SCALE)
+        assertTrue(Gen3BattleLayout.WIDTH * Gen3BattleLayout.SCALE <= 1280)
+        assertTrue((Gen3BattleLayout.WIDTH + 1) * Gen3BattleLayout.SCALE > 1280)
     }
 
     @Test
-    fun movesPutTheirInfoOnTop() {
-        val draws = Gen3BattleLayout.layout(BattleMode.MOVES, BattleWindows.RS, 1280, 960)
-        assertEquals(listOf(BattleWindows.RS.moveInfo, BattleWindows.RS.moves), draws.map { it.source })
+    fun commandsAreTheMessageOverTheMenu() {
+        val draws = Gen3BattleLayout.layout(BattleMode.ACTION, BattleWindows.FRLG)
+        assertEquals(listOf(BattleWindows.FRLG.messageBeside, BattleWindows.FRLG.actions), draws.map { it.source })
+        val (message, menu) = draws
+        assertEquals(listOf(WindowContent.TOP_TEXT, WindowContent.COMMANDS), draws.map { it.content })
+        // the game's own text box height: two lines of its font inside
+        assertEquals(BandWindow.BAND_ROWS, message.bottom - message.top)
+        assertTrue(message.insideBottom - message.insideTop >= 32)
+        assertTrue("the menu is below the message", menu.top > message.bottom)
+        assertEquals(Gen3BattleLayout.HEIGHT - Gen3BattleLayout.MARGIN, menu.bottom)
+    }
+
+    @Test
+    fun movesPutTheirDescriptionOnTop() {
+        val draws = Gen3BattleLayout.layout(BattleMode.MOVES, BattleWindows.EMERALD)
+        assertEquals(listOf(BattleWindows.EMERALD.moveInfo, BattleWindows.EMERALD.moves), draws.map { it.source })
         assertEquals(listOf(WindowContent.TOP_TEXT, WindowContent.MOVES), draws.map { it.content })
-        // the description box is exactly as tall as the message box
-        val message = Gen3BattleLayout.layout(BattleMode.ACTION, BattleWindows.RS, 1280, 960)[0]
-        assertEquals(message.bottom, draws[0].bottom)
+        // the description box is a line (16 pixels) taller than the message box, the moves' box that much shorter
+        val commands = Gen3BattleLayout.layout(BattleMode.ACTION, BattleWindows.EMERALD)
+        assertEquals(listOf(commands[0].left, commands[0].top, commands[0].right, commands[0].bottom + 16),
+            listOf(draws[0].left, draws[0].top, draws[0].right, draws[0].bottom))
+        assertEquals(listOf(commands[1].left, commands[1].top + 16, commands[1].right, commands[1].bottom),
+            listOf(draws[1].left, draws[1].top, draws[1].right, draws[1].bottom))
+        // three lines of the game's font inside, two rows of two-line moves below
+        assertTrue(draws[0].insideBottom - draws[0].insideTop >= 3 * 16)
+        assertTrue(draws[1].insideBottom - draws[1].insideTop >= 2 * 2 * 16)
     }
 
     @Test
     fun theLevelUpStatsTakeTheCommandsPlace() {
-        val draws = Gen3BattleLayout.layout(BattleMode.LEVEL_UP, BattleWindows.FRLG, 1280, 960)
-        assertEquals(listOf(BattleWindows.FRLG.messageAlone, BattleWindows.FRLG.actions), draws.map { it.source })
+        val draws = Gen3BattleLayout.layout(BattleMode.LEVEL_UP, BattleWindows.FRLG)
         assertEquals(listOf(WindowContent.TOP_TEXT, WindowContent.LEVEL_UP), draws.map { it.content })
-        // the message stays where it was, the stats in the command box's frame and place
-        val message = Gen3BattleLayout.layout(BattleMode.MESSAGE, BattleWindows.FRLG, 1280, 960)
+        val message = Gen3BattleLayout.layout(BattleMode.MESSAGE, BattleWindows.FRLG)
         assertEquals(message[0], draws[0])
-        assertEquals(message[1].copy(dimmedCopy = false, content = WindowContent.LEVEL_UP), draws[1])
+        assertEquals(message[1].copy(dimmed = false, content = WindowContent.LEVEL_UP), draws[1])
+        assertTrue(draws[1].fromCommands)
     }
 
     @Test
     fun messagesKeepTheCommandsBelowDimmed() {
-        val draws = Gen3BattleLayout.layout(BattleMode.MESSAGE, BattleWindows.EMERALD, 1280, 960)
-        assertEquals(listOf(BattleWindows.EMERALD.messageAlone, BattleWindows.EMERALD.actions), draws.map { it.source })
-        assertEquals(listOf(false, true), draws.map { it.dimmedCopy })
-        // in the same place as on the command screen, so nothing jumps between turns
-        val commands = Gen3BattleLayout.layout(BattleMode.ACTION, BattleWindows.EMERALD, 1280, 960)[1]
-        assertEquals(commands.copy(dimmedCopy = true), draws[1])
+        val draws = Gen3BattleLayout.layout(BattleMode.MESSAGE, BattleWindows.EMERALD)
+        assertEquals(listOf(false, true), draws.map { it.dimmed })
+        val commands = Gen3BattleLayout.layout(BattleMode.ACTION, BattleWindows.EMERALD)[1]
+        assertEquals(commands.copy(fromCommands = true, dimmed = true), draws[1])
     }
 
     @Test
-    fun theContentAlwaysFitsInsideItsFrame() {
+    fun everythingIsOnTheCanvas() {
         for (windows in listOf(BattleWindows.FRLG, BattleWindows.EMERALD, BattleWindows.RS)) {
             for (mode in BattleMode.values()) {
-                for (d in Gen3BattleLayout.layout(mode, windows, 1280, 960)) {
-                    val w = d.source
-                    val insideW = (d.right - d.left) - 2 * w.borderX * d.frameScale
-                    val insideH = (d.bottom - d.top) - (w.borderTop + w.borderBottom) * d.frameScale
-                    assertTrue("$mode ${w.interiorWidth}x${d.contentScale} in $insideW", w.interiorWidth * d.contentScale <= insideW)
-                    assertTrue("$mode ${w.interiorHeight}x${d.contentScale} in $insideH", w.interiorHeight * d.contentScale <= insideH)
+                for (d in Gen3BattleLayout.layout(mode, windows)) {
+                    assertTrue(d.left >= 0 && d.top >= 0 && d.right <= Gen3BattleLayout.WIDTH && d.bottom <= Gen3BattleLayout.HEIGHT)
+                    assertTrue(d.insideRight - d.insideLeft >= 16 && d.insideBottom - d.insideTop >= 16)
                 }
             }
         }
     }
 
     @Test
-    fun theMessageBesideTheMenuEndsWhereTheMenuStarts() {
-        assertEquals(120, BattleWindows.FRLG.messageBeside.interiorRight)
-        assertEquals(136, BattleWindows.RS.messageBeside.interiorRight)
-        assertEquals(232, BattleWindows.FRLG.messageAlone.interiorRight)
+    fun theCommandCellsAreWhereTheGamePutsItsCursor() {
+        assertEquals(listOf(128, 8, 184, 24), BattleBandBuilder.commandCell(0).toList())
+        assertEquals(listOf(184, 24, 234, 40), BattleBandBuilder.commandCell(3).toList())
     }
 }
