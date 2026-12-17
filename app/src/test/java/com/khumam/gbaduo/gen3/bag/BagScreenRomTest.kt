@@ -27,6 +27,7 @@ class BagScreenRomTest {
 
     private val releases = listOf(
         Release("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1, "firered"),
+        Release("Pokemon - LeafGreen Version (USA, Europe) (Rev 1).gba", "BPGE", 1, "leafgreen"),
         Release("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0, "emerald"),
     )
 
@@ -110,7 +111,7 @@ class BagScreenRomTest {
                 val v = l.reader.view(snap)
                 assertNotNull(name, v)
                 val (ours, w) = screen.layer(v!!)
-                val (dx, rects) = exact.getValue(r.tag)
+                val (dx, rects) = exact.getValue(if (r.tag == "leafgreen") "firered" else r.tag)
                 var bad = 0
                 var first = ""
                 for (rect in rects) for (y in rect[1] until rect[3]) for (x in rect[0] until rect[2]) {

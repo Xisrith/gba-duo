@@ -48,6 +48,8 @@ class BagPanel {
         if (snapshot == null) return showing
         when (reader.phase(snapshot)) {
             BagReader.Phase.LIST -> reader.view(snapshot)?.let { v ->
+                // Back from the mirror (the item menu closed): drawn again even if the list is as it was.
+                if (!showing) dirty = true
                 showing = true
                 if (v != shownView) {
                     screen?.let { s -> bitmap.setPixels(s.build(v), 0, BagScreen.WIDTH, 0, 0, BagScreen.WIDTH, BagScreen.HEIGHT) }

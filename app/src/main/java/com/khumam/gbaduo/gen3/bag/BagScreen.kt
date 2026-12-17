@@ -59,9 +59,11 @@ class BagScreen(private val art: BagArt) {
         // The bag picture's floor shadow goes (the icon box stands there), the bar's icon box moves up to it.
         fillRowsFrom(FR_SHADOW_L, FR_SHADOW_T, FR_SHADOW_R, FR_SHADOW_B, FR_TEAL_X)
         fillRowsFrom(0, FR_BAR_T, FR_BOX_R + 4, GAME_H, FR_BAR_X)
+        // Its rounded corners are blended with the bar's blue: left out with the bar around it.
+        val cornerBlend = clean[FR_BOX_T * GAME_W + FR_BOX_L + 1]
         for (y in FR_BOX_T until FR_BOX_B) for (x in FR_BOX_L until FR_BOX_R) {
             val c = clean[y * GAME_W + x]
-            if (c != clean[y * GAME_W + FR_BAR_X]) game[(y - FR_BOX_T + FR_BOX_Y) * GAME_W + x - FR_BOX_L + FR_BOX_X] = c
+            if (c != clean[y * GAME_W + FR_BAR_X] && c != cornerBlend) game[(y - FR_BOX_T + FR_BOX_Y) * GAME_W + x - FR_BOX_L + FR_BOX_X] = c
         }
 
         val pal = art.windowPalette
