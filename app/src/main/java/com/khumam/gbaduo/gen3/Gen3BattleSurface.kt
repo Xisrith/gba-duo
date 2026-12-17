@@ -25,7 +25,8 @@ import java.nio.ByteOrder
  * one GBA pixel as [Gen3BattleLayout.SCALE] bottom pixels, the top screen's own pixel size. The player's normal buttons
  * drive the real game.
  *
- * Transparent outside a battle: the companion screen beneath shows through.
+ * Opaque, the whole bottom screen: black where it has nothing of the game to show (outside a battle before the player
+ * has a Pokémon, a release whose art is not mapped).
  */
 class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
 
@@ -61,24 +62,48 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     }
 
     init {
-        setZOrderOnTop(true)
-        holder.setFormat(PixelFormat.TRANSLUCENT)
+        holder.setFormat(PixelFormat.RGBX_8888)
         holder.addCallback(this)
         handler.post { choreographer = Choreographer.getInstance() }
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) = Unit
+    /** A new surface has nothing on it yet: it is painted black before the first snapshot is drawn. */
+    private var fresh = false
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        fresh = true
+    }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         synchronized(lock) {
             surface = holder.surface
             surfaceWidth = width
             surfaceHeight = height
+            if (fresh) {
+                fresh = false
+                paintBlack(holder.surface)
+            }
         }
         redraw = true
         if (!running) {
             running = true
             handler.post { choreographer?.postFrameCallback(frame) }
+        }
+    }
+
+    /** Main thread, under [lock]: the whole surface black, once, as it appears. */
+    private fun paintBlack(s: Surface) {
+        val canvas = try {
+            s.lockHardwareCanvas()
+        } catch (e: IllegalStateException) {
+            return
+        } catch (e: IllegalArgumentException) {
+            return
+        }
+        try {
+            canvas.drawColor(Color.BLACK, PorterDuff.Mode.SRC)
+        } finally {
+            s.unlockCanvasAndPost(canvas)
         }
     }
 
@@ -262,7 +287,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
         }
         val next = if (candidateCount >= SCREEN_CHANGE_SNAPSHOTS) candidate else shown
         // ---- OVERWORLD PARTY (gen3/party/PartyScreen.kt): outside the battle scene the idle party, faded with the game,
-        // instead of the companion (false: no Pokémon yet, the companion as before).
+        // (false: no Pokémon yet, black).
         if (next == null && party.renderIdle(battle, buffer, redraw) { draw -> synchronized(lock) { surface?.let { party.paint(it, draw) } } }) {
             shown = null
             redraw = false
@@ -273,8 +298,8 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             party.idleHidden() // OVERWORLD PARTY: the bottom screen shows something else from here
         }
         if (next == null && holding) {
-            // A menu's way in or out. Outside a battle (the companion below), MENU FADE: the companion darkens with
-            // the game's fade. In a battle what shows stays until the hold ends.
+            // A menu's way in or out. Outside a battle the black screen, under the game's fade (MENU FADE). In a
+            // battle what shows stays until the hold ends.
             if (shown == null && buffer != null) {
                 val fade = battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
                 if (fade != fadeShown || redraw) {
@@ -339,7 +364,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     private var darkGap = 0
 
     /**
-     * The battle picture at [Gen3BattleLayout.SCALE] (as big as fits elsewhere), centred on [backdrop]; null: cleared;
+     * The battle picture at [Gen3BattleLayout.SCALE] (as big as fits elsewhere), centred on [backdrop]; null: black;
      * [fade] laid over it all.
      */
     private fun present(backdrop: Int?, fade: MenuFade = MenuFade.CLEAR) {
@@ -354,7 +379,7 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
                 return
             }
             try {
-                canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                canvas.drawColor(Color.BLACK, PorterDuff.Mode.SRC)
                 if (backdrop != null) {
                     canvas.drawColor(backdrop)
                     val scale = minOf(surfaceWidth / Gen3BattleLayout.WIDTH, surfaceHeight / Gen3BattleLayout.HEIGHT).coerceAtLeast(1)

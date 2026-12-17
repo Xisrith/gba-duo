@@ -3,7 +3,7 @@ package com.khumam.gbaduo.gen3
 /**
  * Where the battle lives in one Gen III ROM release. RAM addresses from the pret decompilations and the GBADuo packs;
  * every value here was checked against the release's own ROM and battle save states in a headless mGBA
- * (gba-duo-research/README.md). A release not listed gets no Gen III frontend (the stock companion then).
+ * (gba-duo-research/README.md). A release not listed gets no Gen III frontend (a black bottom screen then).
  */
 data class Gen3Game(
     val name: String,

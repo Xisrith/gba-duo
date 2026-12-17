@@ -179,7 +179,7 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
     }
 
     /**
-     * The player has 1..6 Pokémon (none: the intro, before the first one; the companion shows then). The caller asks
+     * The player has 1..6 Pokémon (none: the intro, before the first one; the bottom screen is black then). The caller asks
      * only outside the battle scene (the battle UI has the bottom screen there).
      */
     fun idle(snapshot: ByteBuffer): Boolean = Ram(snapshot).u8(release.partyCount) in 1..6
@@ -392,7 +392,7 @@ object PartyPolicy {
      * game's fades frame by frame: the rebuilt menu is drawn faded as the game's screen is (from its black setup, through
      * its fade in, to its fade out when it closes); the action list, the summary and the rest are the game's own frames
      * (their fades included); the black between screens and the way home while the mirror is still on (home fading in
-     * below the battle UI or the companion, which take over with the same fade) are the fade's colour.
+     * below the battle UI or the black screen, which take over with the same fade) are the fade's colour.
      */
     fun decide(mode: PartyMode, scene: PartyScene, showing: Boolean, involved: Boolean, fade: Int): PartyAction = when {
         mode == PartyMode.SHOW -> PartyAction.DRAW
