@@ -125,14 +125,12 @@ class BagScreenRomTest {
     }
 
     /**
-     * Rectangles of the game's screen the rebuild draws exactly as the game (no moved pieces, no bobbing arrows), and
-     * how far left the rebuild has them (Emerald's list panel and name sit 24 pixels left).
+     * Rectangles of the game's screen the rebuild draws exactly as the game ({x0, y0, x1, y1, how far left the rebuild
+     * has them}): the pocket name and the list's first rows (when the rows shown start where the game's do).
      */
     private val exact = mapOf(
-        // The pocket tab and its name, the list (names, quantities, cursor), the description.
-        "firered" to (0 to listOf(intArrayOf(0, 0, 80, 26), intArrayOf(84, 16, 232, 100), intArrayOf(40, 112, 240, 160))),
-        // The pocket name, the list.
-        "emerald" to (24 to listOf(intArrayOf(38, 8, 90, 24), intArrayOf(108, 20, 232, 140))),
+        "firered" to listOf(intArrayOf(0, 0, 80, 26, 0), intArrayOf(84, 16, 170, 80, 0), intArrayOf(196, 16, 232, 80, 24)),
+        "emerald" to listOf(intArrayOf(38, 8, 90, 24, 24), intArrayOf(108, 20, 232, 112, 24)),
     )
 
     @Test
@@ -147,30 +145,68 @@ class BagScreenRomTest {
                 val frame = Png.read(File(captures, "$name.png"))
                 val v = l.reader.view(snap)
                 assertNotNull(name, v)
-                val (ours, w) = screen.layer(v!!)
-                val (dx, rects) = exact.getValue(if (r.tag == "leafgreen") "firered" else r.tag)
+                if (screen.window(v!!).first != v.scroll) continue
+                val ours = screen.build(v)
                 var bad = 0
                 var first = ""
-                for (rect in rects) for (y in rect[1] until rect[3]) for (x in rect[0] until rect[2]) {
-                    val o = ours[y * w + x - dx] and 0xFFFFFF
-                    val g = frame.pixels[y * frame.width + x] and 0xFFFFFF
-                    if (o != g && bad++ == 0) first = "($x, $y) ours %06x game %06x".format(o, g)
-                }
-                System.getenv("GEN3_MOCKUPS")?.let { dir ->
-                    // ours (before narrowing) above, the game's below, 3x
-                    val pair = Png(240 * 3, 160 * 6)
-                    for (y in 0 until 160 * 3) for (x in 0 until 240 * 3) {
-                        pair.pixels[y * pair.width + x] = if (x / 3 < w) ours[(y / 3) * w + x / 3] else 0
-                        pair.pixels[(y + 480) * pair.width + x] = frame.pixels[(y / 3) * frame.width + x / 3]
+                for (rect in exact.getValue(if (r.tag == "leafgreen") "firered" else r.tag)) {
+                    for (y in rect[1] until rect[3]) for (x in rect[0] until rect[2]) {
+                        val o = ours[y * BagScreen.WIDTH + x - rect[4]] and 0xFFFFFF
+                        val g = frame.pixels[y * frame.width + x] and 0xFFFFFF
+                        if (o != g && bad++ == 0) first = "($x, $y) ours %06x game %06x".format(o, g)
                     }
-                    File(dir, "research").mkdirs()
-                    pair.write(File(dir, "research/game_$name.png"))
                 }
                 assertEquals("$name: pixels off the game's own, first at $first", 0, bad)
                 checked++
             }
         }
         assumeTrue("ROMs or captures not here", checked > 0)
+    }
+
+    @Test
+    fun everyDescriptionFits() {
+        var checked = 0
+        for (r in releases) {
+            val l = load(r) ?: continue
+            val screen = BagScreen(l.art)
+            var most = 0
+            for (item in l.art.items.indices) {
+                val (lines, room) = screen.descriptionLines(item)
+                assertTrue("${r.tag} item $item: $lines lines, room for $room", lines <= room)
+                most = maxOf(most, lines)
+            }
+            println("${r.tag}: ${l.art.items.size} descriptions, at most $most lines")
+            checked++
+        }
+        assumeTrue("ROMs not here", checked > 0)
+    }
+
+    /** The rows shown follow the game's: its top ones, or those ending at the cursor's row. */
+    @Test
+    fun theRowsShownKeepTheCursor() {
+        val r = releases.first()
+        val l = load(r)
+        assumeTrue("ROM not here", l != null)
+        val screen = BagScreen(l!!.art)
+        val rows = List(13) { BagRow(13, 1) }
+        for (scroll in 0..8) for (cursor in 0..5) {
+            val v = BagView(0, rows, scroll, cursor, 0, false, 0)
+            val w = screen.window(v)
+            assertEquals(BagScreen.FRLG_ROWS, w.rows)
+            assertEquals(v.selected, w.first + w.cursor)
+            assertTrue(w.first >= scroll && w.first + w.rows <= scroll + 6)
+        }
+    }
+
+    /** The bottom screen: 6 screen pixels a GBA pixel, centred, the spare column each side its edge colour. */
+    private fun mock(pic: IntArray): Png {
+        val png = Png(1280, 960)
+        val left = (1280 - BagScreen.WIDTH * 6) / 2
+        for (y in 0 until 960) for (x in 0 until 1280) {
+            val gx = ((x - left) / 6).coerceIn(0, BagScreen.WIDTH - 1).let { if (x < left) 0 else it }
+            png.pixels[y * 1280 + x] = pic[(y / 6) * BagScreen.WIDTH + gx]
+        }
+        return png
     }
 
     @Test
@@ -184,16 +220,13 @@ class BagScreenRomTest {
             for (n in listShots) {
                 val snap = snapshot("bag_${r.tag}_$n") ?: continue
                 val v = l.reader.view(snap) ?: continue
-                val pic = screen.build(v)
-                // The bottom screen: 6 screen pixels a GBA pixel, centred, the spare column each side its edge colour.
-                val png = Png(1280, 960)
-                val left = (1280 - BagScreen.WIDTH * 6) / 2
-                for (y in 0 until 960) for (x in 0 until 1280) {
-                    val gx = ((x - left) / 6).coerceIn(0, BagScreen.WIDTH - 1).let { if (x < left) 0 else it }
-                    png.pixels[y * 1280 + x] = pic[(y / 6) * BagScreen.WIDTH + gx]
-                }
+                val png = mock(screen.build(v))
                 png.write(File(out, "bag_${r.tag}_$n.png"))
             }
+            // The Items pocket on the item with the most lines of description.
+            val longest = l.art.items.indices.filter { l.art.items[it].description.isNotEmpty() }.maxBy { screen.descriptionLines(it).first }
+            val v = BagView(0, listOf(BagRow(longest, 3), BagRow(13, 5), BagRow(22, 3)), 0, 0, 0, false, 0)
+            mock(screen.build(v)).write(File(out, "bag_${r.tag}_longest_description.png"))
         }
     }
 }

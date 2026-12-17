@@ -4,19 +4,22 @@ import com.khumam.gbaduo.gen3.Gen3Font
 
 /**
  * The Bag screen for the bottom screen, rebuilt from the game's own art ([BagArt]) and its state ([BagView]): the
- * pocket name, the item list with quantities, the cursor and scroll arrows where the game has them, CANCEL /
- * CLOSE BAG, the selected item's icon and description. One GBA pixel is one pixel here; the picture is [WIDTH] x
- * [HEIGHT] (the bottom screen at 6 screen pixels a GBA pixel). Same art, fonts, colours and text positions as the
- * game's 240-pixel screen; only where the pieces sit differs, to fit 213:
+ * pocket name, the bag picture for the pocket, the item list with quantities, the cursor and scroll arrows, CANCEL /
+ * CLOSE BAG, and the selected item's icon and description in the bottom box. One GBA pixel is one pixel here; the
+ * picture is [WIDTH] x [HEIGHT] (the bottom screen at 6 screen pixels a GBA pixel). Same art, fonts, colours and text
+ * positions as the game's 240-pixel screen; what differs, to fit 213 at one pixel size:
  *
- * - FireRed / LeafGreen: the game's screen, narrowed by leaving out columns that are the same all along (inside the
- *   list's panel between the names and the quantities, plain stripes). Its descriptions are up to 198 pixels wide,
- *   so the item's icon box moves up beside the list, where the bag picture stood, and the description gets the bar.
- * - Emerald: the list's panel is used whole (TMs, HMs and berries fill its width). The left column is rebuilt from the
- *   game's own tiles 80 pixels wide: the pocket name bar (without its Poké Ball), the dots, the icon box, and the
- *   description box grown upwards to 5 lines, where the bag picture stood; descriptions are re-wrapped to its width.
+ * - FireRed / LeafGreen: columns that are the same all along are left out (inside the list's panel between the names
+ *   and the quantities, plain stripes). The description bar keeps the icon box at its left, so its text is narrower
+ *   (172 pixels): descriptions are re-wrapped and take up to 4 lines, so the bar is 16 rows taller and the list
+ *   shows [FRLG_ROWS] rows (one fewer than the game's).
+ * - Emerald: the list's panel is used whole (TMs, HMs and berries fill its width), the left column rebuilt 80 pixels
+ *   wide from the game's own tiles (the name bar without its Poké Ball, the dots, the bag, the icon box), and the
+ *   description box runs along the bottom under both, icon box joined on top as the game has it (2 lines hold every
+ *   description); the list shows [EMERALD_ROWS] rows.
  *
- * Pure Kotlin: one builder per render thread (it reuses its buffers).
+ * The rows shown are the game's own window less the rows that don't fit, always with the cursor's row in it
+ * ([window]). Pure Kotlin: one builder per render thread (it reuses its buffers).
  */
 class BagScreen(private val art: BagArt) {
 
@@ -25,26 +28,35 @@ class BagScreen(private val art: BagArt) {
     private val clean = IntArray(GAME_W * GAME_H)
     private val out = IntArray(WIDTH * HEIGHT)
 
-    /** Where drawing goes: [game] (FR / LG, narrowed after) or Emerald's layout ([EM_W] wide, cropped after). */
+    /** Where drawing goes (the background first, then the picture). */
     private var target = game
     private var targetW = GAME_W
 
-    /** The picture for [v] before it is narrowed or cropped, and its width: for checking it against the game. */
-    internal fun layer(v: BagView): Pair<IntArray, Int> {
-        if (emerald) drawEmerald(v) else drawFrlg(v)
-        return target to targetW
+    /** The rows shown: the first one, how many, and the cursor's place among them. */
+    data class Window(val first: Int, val rows: Int, val cursor: Int)
+
+    /**
+     * The game shows [BagView.scroll] .. + its maximum rows with the cursor on [BagView.cursor]; this shows [maxRows]
+     * of them: the top ones, or (cursor further down) the ones ending at the cursor's row.
+     */
+    fun window(v: BagView): Window {
+        val maxRows = if (emerald) EMERALD_ROWS else FRLG_ROWS
+        val rows = minOf(v.total, maxRows)
+        val skip = maxOf(0, v.cursor - (rows - 1))
+        return Window(v.scroll + skip, rows, v.cursor - skip)
     }
 
     /** The picture for [v], [WIDTH] x [HEIGHT] ARGB (the same array each call). */
     fun build(v: BagView): IntArray {
-        if (emerald) {
-            drawEmerald(v)
-            for (y in 0 until HEIGHT) System.arraycopy(game, y * EM_W, out, y * WIDTH, WIDTH)
-        } else {
-            drawFrlg(v)
-            narrow(FRLG_CUTS)
-        }
+        if (emerald) drawEmerald(v) else drawFrlg(v)
         return out
+    }
+
+    /** How many lines [item]'s description takes in this layout (and the most it has room for). */
+    internal fun descriptionLines(item: Int): Pair<Int, Int> {
+        val text = art.items.getOrNull(item)?.description ?: emptyList()
+        val wrapped = if (emerald) wrap(text, font(EM_NORMAL), EM_TEXT_WIDTH) else wrap(text, font(FR_NORMAL), FR_TEXT_WIDTH)
+        return (wrapped.count { it == NEWLINE } + 1) to (if (emerald) EM_TEXT_LINES else FR_TEXT_LINES)
     }
 
     // ---- FireRed / LeafGreen --------------------------------------------------------------------------------------
@@ -56,28 +68,51 @@ class BagScreen(private val art: BagArt) {
         // The description box's rows take palette 1 while the list is up (Bag_FillMessageBoxWithPalette(0)).
         drawTiles(bgPal, 30) { tx, ty -> art.bgMap[ty * 32 + tx].let { if (ty >= 14) (it and 0x0FFF) or (1 shl 12) else it } }
         game.copyInto(clean)
-        // The bag picture's floor shadow goes (the icon box stands there), the bar's icon box moves up to it.
-        fillRowsFrom(FR_SHADOW_L, FR_SHADOW_T, FR_SHADOW_R, FR_SHADOW_B, FR_TEAL_X)
-        fillRowsFrom(0, FR_BAR_T, FR_BOX_R + 4, GAME_H, FR_BAR_X)
-        // Its rounded corners are blended with the bar's blue: left out with the bar around it.
-        val cornerBlend = clean[FR_BOX_T * GAME_W + FR_BOX_L + 1]
+
+        // The top: the game's rows, less 16 (the list's sixth row; in the left column, 8 rows of plain stripes above
+        // and below the bag's floor shadow), and its columns less 24 in the panel and 3 of stripes at the right.
+        for (y in 0 until FR_TOP) for (x in 0 until WIDTH) {
+            val gx = if (x < FR_CUT_X) x else x + FR_CUT_W
+            val gy = if (x < FR_LEFT_W) {
+                if (y < 44) y else if (y < 92) y + 8 else y + 16
+            } else {
+                if (y < 88) y else y + 16
+            }
+            out[y * WIDTH + x] = clean[gy * GAME_W + gx]
+        }
+        // The bar: its top edge, then its plain blue (each row the same all across), its bottom edge; its icon box.
+        for (y in FR_TOP until HEIGHT) {
+            val gy = when {
+                y < FR_TOP + 8 -> y - FR_TOP + FR_BAR_T
+                y < HEIGHT - 8 -> FR_BAR_T + 18
+                else -> y
+            }
+            val c = clean[gy * GAME_W + FR_BAR_X]
+            for (x in 0 until WIDTH) out[y * WIDTH + x] = c
+        }
         for (y in FR_BOX_T until FR_BOX_B) for (x in FR_BOX_L until FR_BOX_R) {
-            val c = clean[y * GAME_W + x]
-            if (c != clean[y * GAME_W + FR_BAR_X] && c != cornerBlend) game[(y - FR_BOX_T + FR_BOX_Y) * GAME_W + x - FR_BOX_L + FR_BOX_X] = c
+            out[(y - FR_BOX_T + FR_BOX_Y) * WIDTH + x] = clean[y * GAME_W + x]
         }
 
+        target = out
+        targetW = WIDTH
         val pal = art.windowPalette
         val normal = font(FR_NORMAL)
         // The pocket name, centred in its tab (window 2: tiles 1,1 9x2), FONT_NORMAL_COPY_1, colours {0, 1, 2}.
         val name = art.pocketNames.getOrElse(v.pocket) { emptyList() }
         print(name, FR_NORMAL_COPY, Win(8, 8, 72, 16), (0x48 - width(name, font(FR_NORMAL_COPY))) / 2, 1, pal, 1, 2)
 
-        // The list (window 0: tiles 11,1 18x12): rows from upText_Y 2, a row every font height + 2.
-        val list = Win(88, 8, 144, 96)
+        // The bag for the pocket (its sprite at 40,68 in the game: the shadow under it moved up 8 here).
+        val frame = when (v.pocket) { 0 -> 2; 1 -> 3; else -> 1 }
+        blit(if (v.female) art.bagFemale else art.bagMale, 8, 8, 8, 36 - 8, art.bagPalette, firstTile = frame * 64)
+
+        // The list (window 0: tiles 11,1 18x12): rows from upText_Y 2, a row every font height + 2; the quantities 24
+        // further left than the game's.
+        val list = Win(88, 8, WIDTH - 88, FR_TOP - 8)
         val pitch = normal.height + 2
-        val shown = minOf(v.total, BagReader.FRLG_SHOWN)
-        for (i in 0 until shown) {
-            val index = v.scroll + i
+        val w = window(v)
+        for (i in 0 until w.rows) {
+            val index = w.first + i
             val y = 2 + i * pitch
             if (index >= v.rows.size) {
                 print(art.cancelLabel, FR_NORMAL, list, 9, y, pal, 2, 3)
@@ -88,40 +123,54 @@ class BagScreen(private val art: BagArt) {
             val blue = row.item == ITEM_TM_CASE || row.item == ITEM_BERRY_POUCH
             print(item?.name ?: emptyList(), FR_NORMAL, list, 9, y, pal, if (blue) 8 else 2, if (blue) 9 else 3)
             if (v.pocket != FR_KEY_ITEMS && item?.important != true) {
-                print(art.times, FR_SMALL, list, 0x6E, y, pal, 2, 3, mapOf(STR_VAR_1 to number(row.quantity, 3, SPACER)))
+                print(art.times, FR_SMALL, list, 0x6E - FR_CUT_W, y, pal, 2, 3, mapOf(STR_VAR_1 to number(row.quantity, 3, SPACER)))
             } else if (v.registered != 0 && v.registered == row.item) {
-                blit(art.selectIcon, 3, 2, list.x + 0x70, list.y + y, pal)
+                blit(art.selectIcon, 3, 2, list.x + 0x70 - FR_CUT_W, list.y + y, pal)
             }
         }
-        print(art.selector, FR_NORMAL, list, 1, 2 + v.cursor * pitch, pal, 2, 3)
+        print(art.selector, FR_NORMAL, list, 1, 2 + w.cursor * pitch, pal, 2, 3)
 
-        // The description (window 1: tiles 5,14 25x6) at (0, 3), colours {0, 1, 2}, the game's own line breaks.
-        print(description(v), FR_NORMAL, Win(40, 112, 200, 48), 0, 3, pal, 1, 2)
+        // The description beside the icon box, at the game's (40, 3) in the bar, colours {0, 1, 2}, re-wrapped.
+        print(wrap(description(v), normal, FR_TEXT_WIDTH), FR_NORMAL, Win(40, FR_TOP, WIDTH - 40, HEIGHT - FR_TOP), 0, 3, pal, 1, 2)
 
-        // The item's icon in its box; the pocket arrows either side of it, the list's scroll arrows.
-        icon(v, FR_BOX_X + 2, FR_BOX_Y + 2)
-        if (v.pocket > 0) arrow(LEFT, 8, FR_POCKET_ARROW_Y)
-        if (v.pocket < art.release.pocketCount - 1) arrow(RIGHT, 72, FR_POCKET_ARROW_Y)
-        scrollArrows(v, shown, FR_SCROLL_X, 8, 104)
+        // The item's icon in its box; the pocket arrows either side of the bag, the list's scroll arrows.
+        icon(v, FR_BOX_L + 2, FR_BOX_Y + 2)
+        if (v.pocket > 0) arrow(LEFT, 8, 72 - 8)
+        if (v.pocket < art.release.pocketCount - 1) arrow(RIGHT, 72, 72 - 8)
+        scrollArrows(v, w, FR_SCROLL_X, 8, 104 - 16)
     }
 
     // ---- Emerald -------------------------------------------------------------------------------------------------
 
     /**
      * The tile Emerald's layout puts at ([tx], [ty]) (27 x 20 tiles): the left column (10 tiles) rebuilt from the
-     * game's own tiles, then the game's list panel (its tile columns 13..29) as it is.
+     * game's own tiles, the game's list panel (its tile columns 13..29) with rows 2..13 of its list, and the
+     * description box along the bottom (rows 15..19), the icon box joined on its top left.
      */
     private fun emeraldTile(tx: Int, ty: Int, pocket: Int): Int {
         fun g(x: Int, y: Int) = art.bgMap[y * 32 + x]
+        val last = EM_W / 8 - 1
+        when {
+            // The box ends a tile short of the right edge (the last tile's 3 right pixels are cropped), its right side
+            // the left one turned over.
+            ty >= EM_BOX_TOP && tx == last -> return STRIPES
+            ty == EM_BOX_TOP -> return when {
+                tx < 5 -> g(tx, 12) // under the icon box, joined to it
+                tx == last - 1 -> 0x400 or g(0, 12)
+                else -> g(5, 12)
+            }
+            ty > EM_BOX_TOP -> return when {
+                ty == 19 -> if (tx == 0) g(0, 19) else if (tx == last - 1) 0x400 or g(0, 19) else g(1, 19)
+                tx == 0 -> g(0, 14)
+                tx == last - 1 -> 0x400 or g(0, 14)
+                else -> g(1, 14)
+            }
+        }
         if (tx >= EM_LEFT_TILES) {
             val gx = tx - EM_LEFT_TILES + EM_PANEL_TILE
-            if (gx != EM_PANEL_TILE || ty < EM_BOX_TOP) return g(gx, ty)
-            // The panel's left edge where the description box meets it: its top corner, its side, its bottom corner.
-            return when (ty) {
-                EM_BOX_TOP -> g(EM_PANEL_TILE, 12)
-                19 -> g(EM_PANEL_TILE, 19)
-                else -> g(EM_PANEL_TILE, 13)
-            }
+            // The panel: its top and the list's first rows as the game has them, then its bottom edge.
+            if (ty == EM_BOX_TOP - 1) return if (gx == EM_PANEL_TILE) 0x800 or g(EM_PANEL_TILE, 0) else g(gx, 19)
+            return if (gx == EM_PANEL_TILE && ty >= 12) g(EM_PANEL_TILE, 11) else g(gx, ty)
         }
         return when {
             ty == 0 -> if (tx == 0) g(0, 0) else STRIPES
@@ -129,12 +178,9 @@ class BagScreen(private val art: BagArt) {
             ty == 1 || ty == 2 -> g(if (tx == 0) 3 else if (tx == 9) 12 else 4 + (tx - 1), ty)
             // DrawPocketIndicatorSquare: a dot per pocket under the name, the current pocket's lit.
             ty == 3 -> if (tx - EM_DOTS in 0 until art.release.pocketCount) (if (tx - EM_DOTS == pocket) 0x102B else 0x1017) else STRIPES
-            // The icon box, as the game has it on the left (its bottom joins the description box's top).
-            ty < EM_BOX_TOP -> if (tx < 5) g(tx, ty - EM_ICON_TOP + 8) else STRIPES
-            // The description box: its top edge (joined to the icon box), sides, inside and bottom edge.
-            ty == EM_BOX_TOP -> g(minOf(tx, 5), 12)
-            ty == 19 -> g(minOf(tx, 1), 19)
-            else -> if (tx == 0) g(0, if (ty == EM_BOX_TOP + 1) 13 else if (ty == 18) 18 else 14) else g(1, 14)
+            // The icon box (the game's, its bottom joined to the description box's top).
+            ty >= EM_ICON_TOP && tx < 5 -> g(tx, ty - EM_ICON_TOP + 8)
+            else -> STRIPES
         }
     }
 
@@ -143,11 +189,21 @@ class BagScreen(private val art: BagArt) {
         targetW = EM_W
         val bgPal = if (v.female) art.bgPalettesFemale else art.bgPalettes
         drawTiles(bgPal, EM_W / 8) { tx, ty -> emeraldTile(tx, ty, v.pocket) }
+        for (y in 0 until HEIGHT) System.arraycopy(game, y * EM_W, out, y * WIDTH, WIDTH)
+        // The box's top right corner is its top left turned over, which brings the icon box's join along: above the
+        // box's top edge it takes the stripes, as the plain top edge beside it has.
+        val cornerX = EM_W - 16
+        for (y in EM_BOX_TOP * 8 until EM_BOX_TOP * 8 + 8) {
+            val stripe = out[y * WIDTH + EM_W - 6]
+            if (out[y * WIDTH + cornerX - 4] == stripe) for (x in cornerX until cornerX + 8) out[y * WIDTH + x] = stripe
+        }
+        target = out
+        targetW = WIDTH
         val pal = if (v.female) art.windowPaletteFemale else art.windowPalette
-        val dx = -EM_SHIFT
 
-        // The item's icon in its box, the pocket arrows at the ends of the name bar (2 further in than the game's, so
-        // the left one stays on the screen; the longest name still clears them).
+        // The bag (its frame for the pocket), above the icon box; the item's icon in its box; the pocket arrows at the
+        // ends of the name bar (2 further in than the game's, so the left one stays on the screen).
+        blit(if (v.female) art.bagFemale else art.bagMale, 8, 8, EM_BAG_X, EM_BAG_Y, art.bagPalette, firstTile = (v.pocket + 1) * 64)
         icon(v, 8, EM_ICON_TOP * 8 + 8)
         arrow(LEFT, 6, 16)
         arrow(RIGHT, 74, 16)
@@ -156,12 +212,13 @@ class BagScreen(private val art: BagArt) {
         val name = art.pocketNames.getOrElse(v.pocket) { emptyList() }
         print(name, EM_NORMAL, Win(8, 8, 64, 16), (0x40 - width(name, font(EM_NORMAL))) / 2, 1, pal, 1, 4)
 
-        // The list (window 0: tiles 14,2 15x16): FONT_NARROW, rows from upText_Y 1, a row every font height.
-        val list = Win(112 + dx, 16, 120, 128)
+        // The list (window 0: tiles 14,2 15x16, here 24 further left): FONT_NARROW, rows from upText_Y 1, a row every
+        // font height.
+        val list = Win(112 - EM_SHIFT, 16, 120, EMERALD_ROWS * 16)
         val pitch = font(EM_NARROW).height
-        val shown = minOf(v.total, BagReader.EMERALD_SHOWN)
-        for (i in 0 until shown) {
-            val index = v.scroll + i
+        val w = window(v)
+        for (i in 0 until w.rows) {
+            val index = w.first + i
             val y = 1 + i * pitch
             if (index >= v.rows.size) {
                 print(art.cancelLabel, EM_NARROW, list, 8, y, pal, 1, 3)
@@ -178,19 +235,18 @@ class BagScreen(private val art: BagArt) {
             }
             if (digits > 0) {
                 val vars = mapOf(STR_VAR_1 to number(row.quantity, digits, SPACER))
-                val w = width(expand(art.times, vars), font(EM_NARROW))
-                print(art.times, EM_NARROW, list, 119 - w, y, pal, 1, 3, vars)
+                val qw = width(expand(art.times, vars), font(EM_NARROW))
+                print(art.times, EM_NARROW, list, 119 - qw, y, pal, 1, 3, vars)
             } else if (v.registered != 0 && v.registered == row.item) {
                 blit(art.selectIcon, 3, 2, list.x + 96, list.y + y - 1, pal)
             }
         }
-        print(art.selector, EM_NORMAL, list, 0, 1 + v.cursor * pitch, pal, 1, 3)
-        scrollArrows(v, shown, 172 + dx, 12, 148)
+        print(art.selector, EM_NORMAL, list, 0, 1 + w.cursor * pitch, pal, 1, 3)
+        scrollArrows(v, w, 172 - EM_SHIFT, 12, 16 + EMERALD_ROWS * 16 + 4)
 
-        // The description at (3, 1) in the box's window (8 below its top), COLORID_NORMAL {0, 1, 3}, re-wrapped to
-        // the box's width (5 lines hold every item's).
-        val box = Win(0, EM_BOX_TOP * 8 + 8, EM_LEFT_TILES * 8 + 2, 160 - EM_BOX_TOP * 8 - 8)
-        print(wrap(description(v), font(EM_NORMAL), EM_TEXT_WIDTH), EM_NORMAL, box, 3, 1, pal, 1, 3)
+        // The description along the bottom box, COLORID_NORMAL {0, 1, 3}, re-wrapped to its width (2 lines).
+        val box = Win(0, EM_BOX_TOP * 8, WIDTH, HEIGHT - EM_BOX_TOP * 8)
+        print(wrap(description(v), font(EM_NORMAL), EM_TEXT_WIDTH), EM_NORMAL, box, 3, EM_TEXT_Y, pal, 1, 3)
     }
 
     /** An item's name as Emerald's list shows it: TMs / HMs and berries numbered ("No.01 FOCUS PUNCH"). */
@@ -217,9 +273,9 @@ class BagScreen(private val art: BagArt) {
         else -> art.cancelDescription
     }
 
-    private fun scrollArrows(v: BagView, shown: Int, x: Int, top: Int, bottom: Int) {
-        if (v.scroll > 0) arrow(UP, x, top)
-        if (v.scroll < v.total - shown) arrow(DOWN, x, bottom)
+    private fun scrollArrows(v: BagView, w: Window, x: Int, top: Int, bottom: Int) {
+        if (w.first > 0) arrow(UP, x, top)
+        if (w.first + w.rows < v.total) arrow(DOWN, x, bottom)
     }
 
     private fun icon(v: BagView, x: Int, y: Int) {
@@ -268,33 +324,8 @@ class BagScreen(private val art: BagArt) {
         }
     }
 
-    /** Each row of the rectangle takes the colour of column [fromX] on that row (for backgrounds striped across). */
-    private fun fillRowsFrom(l: Int, t: Int, r: Int, b: Int, fromX: Int) {
-        for (y in t until b) {
-            val c = clean[y * GAME_W + fromX]
-            for (x in l until r) game[y * GAME_W + x] = c
-        }
-    }
-
     private fun put(x: Int, y: Int, c: Int) {
         if (x in 0 until targetW && y in 0 until GAME_H) target[y * targetW + x] = c
-    }
-
-    /** The 240-wide picture to [WIDTH]: each band of rows leaves out its column ranges. */
-    private fun narrow(cuts: List<Cut>) {
-        for (y in 0 until HEIGHT) {
-            val ranges = cuts.first { y < it.bottom }.columns
-            var o = 0
-            var x = 0
-            while (x < GAME_W && o < WIDTH) {
-                val skip = ranges.firstOrNull { x in it }
-                if (skip != null) {
-                    x = skip.last + 1
-                    continue
-                }
-                out[y * WIDTH + o++] = game[y * GAME_W + x++]
-            }
-        }
     }
 
     // ---- Text ------------------------------------------------------------------------------------------------------
@@ -451,8 +482,6 @@ class BagScreen(private val art: BagArt) {
         return List(digits - s.length) { pad } + s.map { DIGIT_0 + (it - '0') }
     }
 
-    private class Cut(val bottom: Int, val columns: List<IntRange>)
-
     companion object {
         const val WIDTH = 213
         const val HEIGHT = 160
@@ -466,28 +495,30 @@ class BagScreen(private val art: BagArt) {
             return (0xFF shl 24) or (e(c and 31) shl 16) or (e((c shr 5) and 31) shl 8) or e((c shr 10) and 31)
         }
 
-        // FR / LG: 27 columns out of the list's panel (between the names, at most 72 wide, and the quantities) and the
-        // stripes at the right edge; the bar loses its icon box's columns (the box moved up).
-        private val FRLG_CUTS = listOf(Cut(112, listOf(172..195, 237..239)), Cut(160, listOf(6..32)))
+        /** The list rows shown (the game: FR / LG 6, Emerald 8). */
+        const val FRLG_ROWS = 5
+        const val EMERALD_ROWS = 6
 
-        // FR / LG layout pieces (game coordinates).
-        private const val FR_TEAL_X = 2
-        private const val FR_SHADOW_L = 4
-        private const val FR_SHADOW_T = 26
-        private const val FR_SHADOW_R = 78
-        private const val FR_SHADOW_B = 110
+        // FR / LG layout (game coordinates where they're the game's).
+        /** The top part's height (the game's 112 less the list's sixth row); the bar below is 64 rows (the game's 48). */
+        private const val FR_TOP = 96
+        /** The left column (the tab, the bag) and where the panel's 24 left-out columns start. */
+        private const val FR_LEFT_W = 80
+        private const val FR_CUT_X = 172
+        private const val FR_CUT_W = 24
         private const val FR_BAR_T = 112
         private const val FR_BAR_X = 120
-        /** The icon box in the bar (its art), and where it goes: centred where the bag stood, level with the arrows. */
+        /** The icon box in the game's bar (its art), and its top here (10 below the bar's top, as in the game). */
         private const val FR_BOX_L = 6
         private const val FR_BOX_T = 122
         private const val FR_BOX_R = 34
         private const val FR_BOX_B = 150
-        private const val FR_BOX_X = 26
-        private const val FR_BOX_Y = 58
-        private const val FR_POCKET_ARROW_Y = 72
+        private const val FR_BOX_Y = FR_TOP + 10
         /** The game's scroll arrows sit 2 right of its panel's middle; the narrowed panel's middle is 12 further left. */
         private const val FR_SCROLL_X = 148
+        /** The description's width beside the icon box, and the lines the taller bar holds (every item's fits). */
+        private const val FR_TEXT_WIDTH = 172
+        private const val FR_TEXT_LINES = 4
 
         // Emerald layout (27 tiles wide, the last 3 pixels, plain stripes, cropped): 10 tiles of left column, then
         // the game's panel from its tile column 13, so everything in the panel sits 24 pixels left of the game's.
@@ -496,10 +527,16 @@ class BagScreen(private val art: BagArt) {
         private const val EM_PANEL_TILE = 13
         private const val EM_SHIFT = (EM_PANEL_TILE - EM_LEFT_TILES) * 8
         private const val EM_DOTS = 2
-        private const val EM_ICON_TOP = 4
-        private const val EM_BOX_TOP = 8
-        /** The description's width in the narrowed box: every item's fits 5 lines, hyphenated words broken. */
-        private const val EM_TEXT_WIDTH = 78
+        /** The icon box's tile rows (4) right above the description box's (from [EM_BOX_TOP] to the bottom). */
+        private const val EM_ICON_TOP = 11
+        private const val EM_BOX_TOP = 15
+        /** The bag sprite's corner: its art (56 wide) between the dots and the icon box, clear of the panel. */
+        private const val EM_BAG_X = 20
+        private const val EM_BAG_Y = 26
+        /** The description's place in the bottom box, its width, and the lines it holds (every item's fits). */
+        private const val EM_TEXT_Y = 3
+        private const val EM_TEXT_WIDTH = 200
+        private const val EM_TEXT_LINES = 2
         private const val STRIPES = 0x0002
 
         private const val FR_SMALL = 0
