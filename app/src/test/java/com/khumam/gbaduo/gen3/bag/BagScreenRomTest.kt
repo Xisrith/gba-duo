@@ -130,7 +130,7 @@ class BagScreenRomTest {
      * has them}): the pocket name and the list's first rows (when the rows shown start where the game's do).
      */
     private val exact = mapOf(
-        "firered" to listOf(intArrayOf(0, 0, 80, 26, 0), intArrayOf(84, 16, 170, 80, 0), intArrayOf(196, 16, 232, 80, 24)),
+        "firered" to listOf(intArrayOf(0, 0, 80, 26, 0), intArrayOf(84, 16, 170, 96, 0), intArrayOf(196, 16, 232, 96, 24)),
         "emerald" to listOf(intArrayOf(38, 8, 90, 24, 24), intArrayOf(108, 20, 232, 112, 24)),
     )
 
@@ -171,12 +171,14 @@ class BagScreenRomTest {
             val l = load(r) ?: continue
             val screen = BagScreen(l.art)
             var most = 0
+            var noIcon = 0
             for (item in l.art.items.indices) {
-                val (lines, room) = screen.descriptionLines(item)
+                val (lines, room, withIcon) = screen.descriptionLines(item)
                 assertTrue("${r.tag} item $item: $lines lines, room for $room", lines <= room)
                 most = maxOf(most, lines)
+                if (!withIcon && l.art.items[item].description.isNotEmpty()) noIcon++
             }
-            println("${r.tag}: ${l.art.items.size} descriptions, at most $most lines")
+            println("${r.tag}: ${l.art.items.size} descriptions, at most $most lines, $noIcon without the icon")
             checked++
         }
         assumeTrue("ROMs not here", checked > 0)
@@ -196,6 +198,7 @@ class BagScreenRomTest {
             assertEquals(BagScreen.FRLG_ROWS, w.rows)
             assertEquals(v.selected, w.first + w.cursor)
             assertTrue(w.first >= scroll && w.first + w.rows <= scroll + 6)
+            assertEquals(scroll, w.first) // FR / LG: the game's own rows
         }
     }
 
