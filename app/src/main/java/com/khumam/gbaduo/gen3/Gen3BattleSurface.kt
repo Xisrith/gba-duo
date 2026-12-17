@@ -273,13 +273,20 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             }
             return
         }
-        if (next == shown && fadeShown.level > 0) redraw = true // a fade laid over the picture goes
+        // Once in a fade (MENU FADE), the picture follows the game's fade until it is clear, whatever the battle's
+        // controller says meanwhile.
+        val fade = if (fadeShown.level > 0 && buffer != null) {
+            battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+        } else {
+            fadeShown
+        }
+        if (fade != fadeShown) redraw = true
         if (next == shown && !redraw) return
         if (next == null && shown == null && clear && !redraw) return
-        drawState(next)
+        drawState(next, fade)
         shown = next
         redraw = false
-        clear = next == null
+        clear = next == null && fade.level == 0
     }
 
     private fun screenFor(windows: BattleWindows): BattleScreen =
