@@ -43,7 +43,7 @@ class BagPanel {
         if (snapshot == null) return decision.showing
         val phase = reader.phase(snapshot)
         val view = if (phase == BagReader.Phase.LIST) reader.view(snapshot) ?: return decision.showing else null
-        if (decision.step(phase, reader.onBagScreen(snapshot), battle.mirrorPadding(snapshot) >= 0, reader.elsewhere(snapshot))) {
+        if (decision.step(phase, reader.onBagScreen(snapshot), battle.mirrorPadding(snapshot) >= 0)) {
             dirty = true // back from the mirror (the item menu closed): drawn again even if the list is as it was
         }
         if (view != null && view != shownView) {
@@ -100,8 +100,7 @@ class BagPanel {
         val release = BagRelease.of(game.name) ?: return
         val ui = game.ui ?: return
         val art = BagArt.load(release, ui) { address, length -> Gen3Native.romBytes(address, length) } ?: return
-        val menus = game.menus
-        reader = BagReader(release, game.gMain, setOfNotNull(game.battleMainCb2, menus?.overworldCb2), menus?.paletteFade ?: 0)
+        reader = BagReader(release, game.gMain)
         screen = BagScreen(art)
     }
 }

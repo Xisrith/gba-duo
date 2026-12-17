@@ -44,8 +44,7 @@ class BagScreenRomTest {
         val game = Gen3Game.detect(r.code, r.revision)!!
         val release = BagRelease.of(game.name)!!
         val art = BagArt.load(release, game.ui!!, read)!!
-        val menus = game.menus!!
-        return Loaded(game, art, BagReader(release, game.gMain, setOf(game.battleMainCb2, menus.overworldCb2), menus.paletteFade))
+        return Loaded(game, art, BagReader(release, game.gMain))
     }
 
     private fun snapshot(name: String): ByteBuffer? {
@@ -100,7 +99,7 @@ class BagScreenRomTest {
             fun step(n: String): Boolean? {
                 val s = snapshot("bag_${r.tag}_$n") ?: return null
                 val cb2 = s.getInt(Snapshot.ramOffset(l.game.gMain + 4)).toLong() and 0xFFFFFFFFL
-                return showing.step(l.reader.phase(s), l.reader.onBagScreen(s), cb2 in callbacks, l.reader.elsewhere(s))
+                return showing.step(l.reader.phase(s), l.reader.onBagScreen(s), cb2 in callbacks)
             }
             if (step("open") != true) continue // drawn as it comes
             assertTrue(showing.showing)
@@ -116,7 +115,9 @@ class BagScreenRomTest {
             assertTrue(showing.showing)
             if (r.tag == "firered") {
                 step("open")
-                step("tmcase_open") // the TM Case opened from the Bag: the mirror
+                step("tmcase_menu") // its OPEN menu: the mirror
+                assertFalse(showing.showing)
+                step("tmcase_open") // the TM Case itself: still the mirror
                 assertFalse(showing.showing)
             }
             checked++
