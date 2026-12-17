@@ -33,6 +33,13 @@ android {
             // Installs beside the official release (different signing key), so its saves and packs stay untouched.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            // The core optimised as in a release (a Debug native build has none: full speed, but no room to
+            // fast-forward); the app stays debuggable.
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DCMAKE_BUILD_TYPE=Release")
+                }
+            }
         }
         release {
             isMinifyEnabled = true

@@ -96,6 +96,51 @@ class Gen3BattleTest {
         assertEquals(BattleMove("WATER GUN", 11, 3, 30, 40, 8), v.moves[1])
     }
 
+    /** Pidgey's level-up: stats before (HP ATK DEF SPEED SPATK SPDEF) 30 17 16 18 15 14, after 33 19 17 20 16 15. */
+    private fun levelUp(state: Int) {
+        inBattle()
+        val lu = game.levelUp!!
+        putText(game.battleText, "PIDGEY grew to")
+        put32(lu.scriptInstr, lu.drawBox)
+        put8(lu.battleScripting + 0x1E, state)
+        put32(lu.battleStruct, 0x02010000)
+        put8(0x02010000L + 0x10, 2) // the third party Pokémon
+        put32(lu.battleResources, 0x02011000)
+        put32(0x02011000L + 0x10, 0x02012000)
+        listOf(30, 17, 16, 18, 15, 14).forEachIndexed { i, v -> put16(0x02012000L + i * 2, v) }
+        listOf(33, 19, 17, 20, 16, 15).forEachIndexed { i, v -> put16(lu.party + 200 + 0x58 + i * 2, v) }
+    }
+
+    @Test
+    fun theLevelUpWindowsTwoPages() {
+        for (state in 4..6) { // drawing page 1, waiting for it, waiting for A
+            levelUp(state)
+            val s = battle.bandState(snap)!!
+            assertEquals(BattleMode.LEVEL_UP, s.mode)
+            assertEquals(1, s.levelUpPage)
+            // the window's order: MAX. HP, ATTACK, DEFENSE, SP. ATK, SP. DEF, SPEED
+            assertEquals(listOf(3, 2, 1, 1, 1, 2), s.levelUpStats)
+            assertEquals(s.text.size, s.printed) // the message stays up whole
+        }
+        for (state in 7..8) {
+            levelUp(state)
+            val s = battle.bandState(snap)!!
+            assertEquals(2, s.levelUpPage)
+            assertEquals(listOf(33, 19, 17, 16, 15, 20), s.levelUpStats)
+        }
+    }
+
+    @Test
+    fun theLevelUpWindowOutsideItsPagesIsAMessage() {
+        for (state in listOf(1, 2, 3, 9, 10)) {
+            levelUp(state)
+            assertEquals(BattleMode.MESSAGE, battle.mode(snap))
+        }
+        levelUp(8)
+        put32(game.levelUp!!.scriptInstr, game.levelUp!!.drawBox + 1)
+        assertEquals(BattleMode.MESSAGE, battle.mode(snap))
+    }
+
     @Test
     fun aMessageWhileTheControllerIsBusyElsewhere() {
         inBattle()

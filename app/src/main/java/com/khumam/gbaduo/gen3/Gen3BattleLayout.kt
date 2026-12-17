@@ -80,6 +80,8 @@ enum class WindowContent {
     TOP_TEXT,
     /** The moves, DS style: each name with its PP and type under it. */
     MOVES,
+    /** The level-up window's stats (the gains, then the new stats), in the command box's frame. */
+    LEVEL_UP,
 }
 
 /**
@@ -109,6 +111,8 @@ object Gen3BattleLayout {
             BattleMode.MOVES -> listOf(top(windows.moveInfo), bottom(windows.moves).copy(content = WindowContent.MOVES))
             // The commands stay in place, dimmed, while the battle talks: the screen doesn't jump between turns.
             BattleMode.MESSAGE -> listOf(top(windows.messageAlone), bottom(windows.actions).copy(dimmedCopy = true))
+            // The level-up stats take the commands' place, in the same frame, while the message stays above.
+            BattleMode.LEVEL_UP -> listOf(top(windows.messageAlone), bottom(windows.actions).copy(content = WindowContent.LEVEL_UP))
         }
     }
 

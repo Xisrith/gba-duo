@@ -78,9 +78,20 @@ object NativeCore {
     /**
      * Split (GBA only), between frames: the picture becomes the frame's rows [0, [y]) and rows [[y], [y] + [h]) go to
      * [splitBuffer] each frame. [y] = 0 ends it. Refused while Wide view draws. Returns the picture's height now in
-     * effect; call `GameView.setVideoSize` afterwards.
+     * effect ([splitOn] tells whether it was refused); call `GameView.setVideoSize` afterwards. A Gen III battle's
+     * picture is widened when [setBattleTop] asked for it: 284x160, the scene with its background around it.
      */
     external fun setSplit(y: Int, h: Int): Int
+
+    /** Whether a split is in effect. */
+    external fun splitOn(): Boolean
+
+    /**
+     * Between frames: how the next split widens a Gen III battle's picture (battle_top.h): the background's stripes
+     * repeat every [period] rows, the player's platform is the foe's moved by ([dx], [dy]). [period] 0: not widened.
+     * Takes effect when a split starts, and only on a frame with the battle background (mode 0, BG3CNT 0x5A0B).
+     */
+    external fun setBattleTop(period: Int, dx: Int, dy: Int)
 
     /** Direct RGBA8888 buffer, 240 px wide: the split's band in its first h rows. Valid until the next [unload]. */
     external fun splitBuffer(): ByteBuffer?

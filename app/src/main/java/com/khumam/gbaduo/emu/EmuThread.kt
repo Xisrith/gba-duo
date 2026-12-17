@@ -648,15 +648,18 @@ class EmuThread(
         if (holdApplied) return // the picture keeps its size (and the split its state) while a menu holds it
         val wanted = splitGate.band
         if (wanted == splitApplied) return
-        val height = NativeCore.setSplit(SplitGate.y(wanted), SplitGate.rows(wanted))
+        // A Gen III battle's scene is widened with its own background to fill the screen (native battle_top.c).
+        val top = if (gen3Snapshots && wanted == GEN3_BAND) gen3?.game?.battleTop else null
+        NativeCore.setBattleTop(top?.period ?: 0, top?.dx ?: 0, top?.dy ?: 0)
+        NativeCore.setSplit(SplitGate.y(wanted), SplitGate.rows(wanted))
         // Refused (Wide view still drawing this loop): asked again next loop.
-        splitApplied = if (wanted != SplitGate.NONE && height != SplitGate.y(wanted)) SplitGate.NONE else wanted
+        splitApplied = if (wanted != SplitGate.NONE && !NativeCore.splitOn()) SplitGate.NONE else wanted
         val on = splitApplied != SplitGate.NONE
         gameView.setVideoSize(NativeCore.videoWidth(), NativeCore.videoHeight())
         gameView.setAspectOverride(if (on) AspectRatio.ORIGINAL else null)
         gen3Covering = (on || mirrorApplied) && gen3Snapshots
         if (!gen3Snapshots) splitView?.show(if (on) SplitGate.rows(splitApplied) else 0)
-        Log.i(TAG, if (on) "split: rows ${SplitGate.y(splitApplied)}+${SplitGate.rows(splitApplied)} to the companion screen" else "split: off")
+        Log.i(TAG, if (on) "split: rows ${SplitGate.y(splitApplied)}+${SplitGate.rows(splitApplied)} to the companion screen, picture ${NativeCore.videoWidth()}x${NativeCore.videoHeight()}" else "split: off")
     }
 
     /**

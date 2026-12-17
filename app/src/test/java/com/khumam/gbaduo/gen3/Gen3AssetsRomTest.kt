@@ -113,6 +113,27 @@ class Gen3AssetsRomTest {
     }
 
     @Test
+    fun aMessageWaitingForAStaysUp() {
+        val battle = battle("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1)
+        assumeTrue("FireRed ROM not here", battle != null)
+        val builder = battle!!.newBandBuilder()!!
+        fun inked(state: BandState): Int {
+            val block = builder.topText(state, 240, 38)
+            return block.pixels.count { it != block.pixels[0] }
+        }
+        // "Wild RATTATA appeared!" and its paragraph mark printed: the game waits for A, the message stays up.
+        val text = enc("Wild RATTATA appeared") + 0xFB + enc("Go")
+        val waiting = text.size - 2
+        val whole = inked(BandState(BattleMode.MESSAGE, frameType = 0, text = text, printed = waiting - 1))
+        assertTrue(whole > 0)
+        assertEquals(whole, inked(BandState(BattleMode.MESSAGE, frameType = 0, text = text, printed = waiting)))
+        // A pressed: the next paragraph has started, the old one is gone.
+        assertTrue(inked(BandState(BattleMode.MESSAGE, frameType = 0, text = text, printed = waiting + 1)) in 1 until whole)
+        assertEquals(enc("Wild RATTATA appeared"), BattleBandBuilder.visibleLines(text.take(waiting)))
+        assertEquals(enc("G"), BattleBandBuilder.visibleLines(text.take(waiting + 1)))
+    }
+
+    @Test
     fun emeraldCommandsMatchTheGame() {
         val battle = battle("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0)
         assumeTrue("Emerald ROM not here", battle != null)

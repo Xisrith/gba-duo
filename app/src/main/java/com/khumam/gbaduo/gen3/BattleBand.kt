@@ -23,6 +23,12 @@ data class BandState(
     /** MOVES: every move's PP left and maximum, as the game's move menu has them. */
     val pps: List<Int> = emptyList(),
     val maxPps: List<Int> = emptyList(),
+    /**
+     * LEVEL_UP: the level-up window's page (1: what each stat gained, 2: the new stats) and its six numbers in the
+     * window's order (MAX. HP, ATTACK, DEFENSE, SP. ATK, SP. DEF, SPEED).
+     */
+    val levelUpPage: Int = 0,
+    val levelUpStats: List<Int> = emptyList(),
 )
 
 /**
@@ -49,13 +55,13 @@ class BattleBandBuilder(
         val frame = useFrame(state)
         val palette = palette(frame, state)
         val screen = when (state.mode) {
-            BattleMode.MESSAGE -> 0
+            BattleMode.MESSAGE, BattleMode.LEVEL_UP -> 0
             BattleMode.ACTION -> 1
             BattleMode.MOVES -> 2
         }
         drawScreen(screen, palette)
         when (state.mode) {
-            BattleMode.MESSAGE -> printWindow(screen, WIN_MSG, visibleLines(state.text.take(state.printed)), palette)
+            BattleMode.MESSAGE, BattleMode.LEVEL_UP -> printWindow(screen, WIN_MSG, visibleLines(state.text.take(state.printed)), palette)
             BattleMode.ACTION -> {
                 printWindow(screen, WIN_ACTION_PROMPT, state.text, palette)
                 printWindow(screen, WIN_ACTION_MENU, assets.battleMenu, palette)
@@ -230,7 +236,9 @@ class BattleBandBuilder(
         val (text, printed) = topSource(state)
         if (printed > 0) {
             val last = printed - 1
-            val start = (0 until printed).lastOrNull { text[it] == PARAGRAPH }?.plus(1) ?: 0
+            // A paragraph mark just printed is the game waiting for A with the paragraph still up: it starts over
+            // only once the next one prints.
+            val start = (0 until last).lastOrNull { text[it] == PARAGRAPH }?.plus(1) ?: 0
             val end = (start until text.size).firstOrNull { text[it] == PARAGRAPH } ?: text.size
             val lines = wrap(text, start, end, ink, width - 2 * TEXT_PAD)
             val reached = lines.indexOfLast { line -> line.any { it.index <= last } }.coerceAtLeast(0)
@@ -298,6 +306,133 @@ class BattleBandBuilder(
             val infoX = x0 + CURSOR_WIDTH + indent(ink)
             placeRun(block, width, height, ink, infoLine(state, i), infoX, y + ink.lineHeight, ppFg, ppShadow)
             placeRun(block, width, height, ink, typeLine(id), infoX, y + 2 * ink.lineHeight, ink.bank[ink.fg], ink.bank[ink.shadow])
+        }
+        return TextBlock(width, height, block)
+    }
+
+    // ---- The level-up window ---------------------------------------------------------------------------------
+
+    /** The level-up window's colours: palette 5's TEXT_DYNAMIC_COLOR_5 / _4 / _6 (fill, letters, shadow). */
+    private fun levelUpColor(index: Int): Int = rgb(assets.windowTextPalette[index])
+
+    /**
+     * A string as the game's text printer runs it in [font], with no letter spacing (as the level-up window prints):
+     * font changes (FC 06) and extra symbols (F9 n, glyph 0x100 + n) applied; its width in pixels. Drawn at ([x0],
+     * [y0]) into [block] when given.
+     */
+    private fun run(text: List<Int>, font: Int, block: IntArray? = null, bw: Int = 0, bh: Int = 0, x0: Int = 0, y0: Int = 0,
+                    fg: Int = 0, shadow: Int = 0): Int {
+        var f = assets.fonts[font] ?: assets.fonts.values.first()
+        var x = 0
+        var i = 0
+        while (i < text.size) {
+            var b = text[i++]
+            when (b) {
+                CONTROL -> {
+                    val code = text.getOrElse(i) { 0 }
+                    if (code == 0x06) assets.fonts[text.getOrElse(i + 1) { 0 }]?.let { f = it }
+                    i += 1 + (CONTROL_ARGS[code] ?: 1)
+                    continue
+                }
+                PLACEHOLDER -> { i++; continue }
+                NEWLINE, PARAGRAPH, SCROLL -> continue
+                EXTRA_SYMBOL -> b = 0x100 or text.getOrElse(i++) { 0 }
+            }
+            if (block != null) {
+                for (gy in 0 until 16) for (gx in 0 until 16) {
+                    val v = f.pixel(b, gx, gy)
+                    if (v != 1 && v != 2) continue
+                    val px = x0 + x + gx
+                    val py = y0 + gy
+                    if (px in 0 until bw && py in 0 until bh) block[py * bw + px] = if (v == 1) fg else shadow
+                }
+            }
+            x += f.width(b)
+        }
+        return x
+    }
+
+    /** A number in the game's digits (ConvertIntToDecimalStringN, left-aligned). */
+    private fun digits(n: Int): List<Int> = n.toString().map { 0xA1 + (it - '0') }
+
+    /** What the window writes after a stat's name: page 1 the sign and the gain, page 2 the new stat. */
+    private fun levelUpValue(state: BandState, i: Int): Pair<List<Int>, List<Int>> {
+        val n = state.levelUpStats.getOrElse(i) { 0 }
+        return if (state.levelUpPage == 2) emptyList<Int>() to digits(n)
+        else (if (n >= 0) assets.levelUpPlus else assets.levelUpMinus) to digits(kotlin.math.abs(n))
+    }
+
+    /**
+     * The level-up window as the game draws it (DrawLevelUpWindowPg1 / Pg2 into B_WIN_LEVEL_UP_BOX, 80 x 88): each
+     * stat's name at the left, 15 pixels a row; page 1 the sign at 56 and the gain after it, page 2 the stat ending at
+     * the same place.
+     */
+    fun levelUpWindow(state: BandState): TextBlock {
+        val w = LEVEL_UP_WIDTH
+        val h = LEVEL_UP_HEIGHT
+        val block = IntArray(w * h) { levelUpColor(LVLUP_FILL) }
+        val fg = levelUpColor(LVLUP_FG)
+        val shadow = levelUpColor(LVLUP_SHADOW)
+        val font = assets.normalFont
+        for (i in 0 until 6) {
+            val y = i * LEVEL_UP_ROW
+            run(assets.levelUpStatNames[i], font, block, w, h, 0, y, fg, shadow)
+            val (sign, number) = levelUpValue(state, i)
+            val n = state.levelUpStats.getOrElse(i) { 0 }
+            if (state.levelUpPage == 2) {
+                run(number, font, block, w, h, LEVEL_UP_VALUE_X + 6 * (4 - number.size), y, fg, shadow)
+            } else {
+                run(sign, font, block, w, h, LEVEL_UP_VALUE_X, y, fg, shadow)
+                val oneDigit = kotlin.math.abs(n) <= 9
+                if (assets.levelUpGainSpaced) {
+                    run(listOf(0x00) + number, font, block, w, h, LEVEL_UP_VALUE_X + if (oneDigit) 12 else 6, y, fg, shadow)
+                } else {
+                    run(number, font, block, w, h, LEVEL_UP_VALUE_X + if (oneDigit) 18 else 12, y, fg, shadow)
+                }
+            }
+        }
+        return TextBlock(w, h, block)
+    }
+
+    /**
+     * The level-up panel's natural size in game pixels: the names, a gap, and a value column as wide as the widest
+     * value either page can show, so turning the page never changes the scale.
+     */
+    fun levelUpSize(): Pair<Int, Int> {
+        val font = assets.normalFont
+        val names = assets.levelUpStatNames.maxOf { run(it, font) }
+        return (names + COLUMN_GAP + levelUpValueWidth()) to (6 * LEVEL_UP_ROW)
+    }
+
+    private fun levelUpValueWidth(): Int {
+        val font = assets.normalFont
+        val gain = maxOf(run(assets.levelUpPlus, font), run(assets.levelUpMinus, font)) + run(digits(99), font)
+        return maxOf(gain + run(listOf(0x00), font), run(digits(999), font))
+    }
+
+    /**
+     * The level-up window laid out for the bottom screen, [width] x [height] game pixels, in the game's font and its
+     * colours on the command box's own fill: the six names down the left, and in a column beside them page 1's signs
+     * and gains or page 2's stats, numbers ending at the column's right edge as the game aligns them.
+     */
+    fun levelUpPanel(state: BandState, width: Int, height: Int): TextBlock {
+        val palette = palette(useFrame(state), state)
+        val menu = ink(WIN_ACTION_MENU, WIN_ACTION_MENU, palette)
+        val block = IntArray(width * height) { menu.fill }
+        val fg = levelUpColor(LVLUP_FG)
+        val shadow = levelUpColor(LVLUP_SHADOW)
+        val font = assets.normalFont
+        val (natural, naturalH) = levelUpSize()
+        val x0 = (width - natural) / 2
+        val y0 = (height - naturalH) / 2
+        val valueRight = x0 + natural
+        val valueLeft = valueRight - levelUpValueWidth()
+        for (i in 0 until 6) {
+            val y = y0 + i * LEVEL_UP_ROW
+            run(assets.levelUpStatNames[i], font, block, width, height, x0, y, fg, shadow)
+            val (sign, number) = levelUpValue(state, i)
+            if (sign.isNotEmpty()) run(sign, font, block, width, height, valueLeft, y, fg, shadow)
+            run(number, font, block, width, height, valueRight - run(number, font), y, fg, shadow)
         }
         return TextBlock(width, height, block)
     }
@@ -430,7 +565,16 @@ class BattleBandBuilder(
         private const val CONTROL = 0xFC
         private const val PARAGRAPH = 0xFB
         private const val SCROLL = 0xFA
+        private const val EXTRA_SYMBOL = 0xF9
         private const val SLASH = 0xBA
+        /** B_WIN_LEVEL_UP_BOX: 10 x 11 tiles; a row every 15 pixels, the values from 56. */
+        const val LEVEL_UP_WIDTH = 80
+        const val LEVEL_UP_HEIGHT = 88
+        private const val LEVEL_UP_ROW = 15
+        private const val LEVEL_UP_VALUE_X = 56
+        private const val LVLUP_FILL = 14
+        private const val LVLUP_FG = 13
+        private const val LVLUP_SHADOW = 15
         private const val SPACER = 0x77
         private val CONTROL_ARGS = mapOf(0x04 to 3, 0x07 to 0, 0x09 to 0, 0x0A to 0, 0x0B to 2, 0x0F to 0, 0x10 to 2,
             0x15 to 0, 0x16 to 0, 0x17 to 0, 0x18 to 0)
@@ -469,7 +613,8 @@ class BattleBandBuilder(
             while (i < printed.size) {
                 val b = printed[i++]
                 when (b) {
-                    PARAGRAPH -> { lines.clear(); lines.add(ArrayList()) }
+                    // the last one printed: the game waits for A with the paragraph still up
+                    PARAGRAPH -> if (i < printed.size) { lines.clear(); lines.add(ArrayList()) }
                     NEWLINE, SCROLL -> lines.add(ArrayList())
                     CONTROL -> {
                         val code = printed.getOrElse(i) { 0 }

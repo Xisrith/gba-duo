@@ -170,9 +170,11 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             }
             try {
                 canvas.drawColor(mirrorPadding, PorterDuff.Mode.SRC)
-                val scale = minOf(surfaceWidth / Snapshot.BAND_WIDTH, surfaceHeight / Snapshot.BAND_MAX_ROWS).coerceAtLeast(1)
-                val w = Snapshot.BAND_WIDTH * scale
-                val h = Snapshot.BAND_MAX_ROWS * scale
+                // As big as fits (not a whole-number scale): on the 4:3 screen it fills the width, the padding
+                // only above and below.
+                val scale = minOf(surfaceWidth.toFloat() / Snapshot.BAND_WIDTH, surfaceHeight.toFloat() / Snapshot.BAND_MAX_ROWS)
+                val w = Math.round(Snapshot.BAND_WIDTH * scale)
+                val h = Math.round(Snapshot.BAND_MAX_ROWS * scale)
                 val x = (surfaceWidth - w) / 2
                 val y = (surfaceHeight - h) / 2
                 blit(canvas, mirrorFrame, 0, 0, Snapshot.BAND_WIDTH, Snapshot.BAND_MAX_ROWS, x, y, x + w, y + h)
@@ -196,6 +198,8 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
     private val assetBand = Bitmap.createBitmap(BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS, Bitmap.Config.ARGB_8888)
     private val assetMenu = Bitmap.createBitmap(BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS, Bitmap.Config.ARGB_8888)
     private var hasMenu = false
+    /** The command screen's band, for the command box's frame around the level-up stats. */
+    private val assetCommands = Bitmap.createBitmap(BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS, Bitmap.Config.ARGB_8888)
 
     /**
      * The battle's state from the newest snapshot, through a steadiness filter: a change of screen (message, commands,
@@ -212,7 +216,11 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
             hasMenu = false
             redraw = true
         }
-        if (buffer != null) {
+        // On the way into or out of the Bag or the party screen: what shows stays (the commands going in, the menu's
+        // last frame coming back), never the empty message box the battle has meanwhile.
+        if (buffer != null && battle.inMenuTransition(buffer)) {
+            if (!redraw) return
+        } else if (buffer != null) {
             val state = battle.bandState(buffer)
             if (!afterMirror && state?.mode == shown?.mode && (state == null) == (shown == null)) {
                 candidate = state
@@ -250,6 +258,10 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
                 assetMenu.setPixels(builder.build(commands), 0, BattleBandBuilder.WIDTH, 0, 0, BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS)
                 hasMenu = true
             }
+            if (state.mode == BattleMode.LEVEL_UP) {
+                val frame = BandState(BattleMode.ACTION, state.frameType)
+                assetCommands.setPixels(builder.build(frame), 0, BattleBandBuilder.WIDTH, 0, 0, BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS)
+            }
         } else {
             lastCommands = null
             hasMenu = false
@@ -270,7 +282,9 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
                     val backdrop = builder.backdrop
                     canvas.drawColor(backdrop)
                     for (d in Gen3BattleLayout.layout(state.mode, game.windows, surfaceWidth, surfaceHeight)) {
-                        if (!d.dimmedCopy) {
+                        if (d.content == WindowContent.LEVEL_UP) {
+                            drawWindow(canvas, assetCommands, d)
+                        } else if (!d.dimmedCopy) {
                             drawWindow(canvas, assetBand, d)
                         } else if (hasMenu) {
                             drawWindow(canvas, assetMenu, d)
@@ -404,8 +418,8 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
 
     /**
      * The bottom screen's own layout inside a window, in the game's font, scaled up whole: the top box's two lines
-     * (at the frame's scale, a step smaller for a move description that needs it to fit), or the move grid (as big as
-     * fits, up to the command menu's scale).
+     * (at the frame's scale, a step smaller for a move description that needs it to fit), the move grid or the
+     * level-up stats (as big as fits, up to the command menu's scale).
      */
     private fun drawOwnContent(c: android.graphics.Canvas, d: WindowDraw, l: Int, t: Int, r: Int, b: Int) {
         val state = shownState ?: return
@@ -424,6 +438,11 @@ class Gen3BattleSurface(context: Context) : SurfaceView(context), SurfaceHolder.
                 val (nw, nh) = builder.movesSize(state)
                 val s = minOf(MAX_GRID_SCALE, w / nw.coerceAtLeast(1), h / nh.coerceAtLeast(1)).coerceAtLeast(1)
                 s to builder.moves(state, w / s, h / s)
+            }
+            WindowContent.LEVEL_UP -> {
+                val (nw, nh) = builder.levelUpSize()
+                val s = minOf(MAX_GRID_SCALE, w / nw.coerceAtLeast(1), h / nh.coerceAtLeast(1)).coerceAtLeast(1)
+                s to builder.levelUpPanel(state, w / s, h / s)
             }
             WindowContent.BAND -> return
         }

@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <android/log.h>
 
 #include <mgba/core/config.h>
@@ -13,6 +14,7 @@
 #include <mgba/gba/core.h>
 #include <mgba-util/vfs.h>
 
+#include "battle_top.h"
 #include "bus.h"
 #include "layers.h"
 #include "script.h"
@@ -21,6 +23,7 @@
 
 #define LOG_TAG "GBADuoCore"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
 #define AUDIO_SAMPLE_RATE 32768
 
@@ -56,6 +59,12 @@ struct GbaDuoState {
     unsigned splitY;
     unsigned splitH;
     uint32_t splitSeq; /* counts bands written, so the other screen knows a new one is there */
+    /* Battle top (GBA only, see setBattleTop): how the next Gen III battle split widens its picture (period 0 = not);
+     * battleTop: the split in effect is widened (BATTLE_TOP_W x BATTLE_TOP_H, see battle_top.h). */
+    struct BattleTopLook battleLook;
+    bool battleTop;
+    uint64_t battleTopNanos;  /* time spent widening, for the log */
+    unsigned battleTopFrames;
     /* Mirror (GBA only, see setMirror): the whole frame goes to g_splitBand for the other screen, the picture is left as
      * it is. Hold (see holdTop): the picture is left as it is (the band, if split, still goes out). */
     bool mirror;
@@ -218,6 +227,7 @@ Java_com_khumam_gbaduo_emu_NativeCore_load(JNIEnv* env, jobject thiz, jbyteArray
     core->setAudioBufferSize(core, 2048);
 
     g_state.core = core;
+    battle_top_attach(core);
     g_state.videoBuffer = videoBuffer;
     g_state.videoBufferBytes = bufferBytes;
     g_state.topKept = topKept;
@@ -342,7 +352,21 @@ static void probe_wide(void) {
 /* After each emulated frame while split: the top of the frame (in the staging buffer) into the picture, the band into
  * g_splitBand, made opaque (the alpha byte can carry the layer probe's depth). */
 static void split_frame(bool top) {
-    if (top) memcpy(g_state.videoBuffer, g_wideStage, (size_t) WIDE_FRAME_W * g_state.splitY * sizeof(color_t));
+    if (top && g_state.battleTop) {
+        struct timespec from, to;
+        clock_gettime(CLOCK_MONOTONIC, &from);
+        color_t depth = gbaduo_layers_on() ? (color_t) layers_depth_of(false, 3, 3) << 24 : 0;
+        battle_top_compose(&g_state.battleLook, g_wideStage, WIDE_FRAME_W, g_state.videoBuffer, depth);
+        clock_gettime(CLOCK_MONOTONIC, &to);
+        g_state.battleTopNanos += (uint64_t) ((to.tv_sec - from.tv_sec) * 1000000000L + (to.tv_nsec - from.tv_nsec));
+        if (++g_state.battleTopFrames == 600) {
+            LOGI("battle top: %.1f us a frame", (double) g_state.battleTopNanos / 600.0 / 1000.0);
+            g_state.battleTopNanos = 0;
+            g_state.battleTopFrames = 0;
+        }
+    } else if (top) {
+        memcpy(g_state.videoBuffer, g_wideStage, (size_t) WIDE_FRAME_W * g_state.splitY * sizeof(color_t));
+    }
     const uint32_t* from = (const uint32_t*) (g_wideStage + (size_t) WIDE_FRAME_W * g_state.splitY);
     uint32_t* to = (uint32_t*) g_splitBand;
     size_t n = (size_t) WIDE_FRAME_W * g_state.splitH;
@@ -523,21 +547,44 @@ Java_com_khumam_gbaduo_emu_NativeCore_setSplit(JNIEnv* env, jobject thiz, jint y
         return (jint) g_state.videoHeight; /* the picture keeps its size while held (the app asks again after) */
     }
     if (want) {
-        bool plain = g_state.videoWidth == WIDE_FRAME_W && (g_state.videoHeight == WIDE_FRAME_H || g_state.splitY > 0);
+        bool plain = g_state.splitY > 0 || (g_state.videoWidth == WIDE_FRAME_W && g_state.videoHeight == WIDE_FRAME_H);
         if (!plain) return (jint) g_state.videoHeight; /* Wide view is drawing: no split */
+        if (g_state.splitY == 0) {
+            /* A battle's scene widened with its background, if asked for and the frame is a Gen III battle's. */
+            g_state.battleTop = g_state.battleLook.period > 0 && y == BATTLE_TOP_SCENE_H && battle_top_ready();
+            if (g_state.battleTop) battle_top_restart();
+        }
         g_state.splitY = (unsigned) y;
         g_state.splitH = (unsigned) h;
-        g_state.videoHeight = (unsigned) y;
+        g_state.videoWidth = g_state.battleTop ? BATTLE_TOP_W : WIDE_FRAME_W;
+        g_state.videoHeight = g_state.battleTop ? BATTLE_TOP_H : (unsigned) y;
         route_video();
     } else if (g_state.splitY > 0) {
         g_state.splitY = 0;
         g_state.splitH = 0;
+        g_state.battleTop = false;
+        g_state.videoWidth = WIDE_FRAME_W;
         g_state.videoHeight = WIDE_FRAME_H;
         route_video();
         /* The last frame, whole, so the picture is right until the next one is drawn. */
         memcpy(g_state.videoBuffer, g_wideStage, sizeof(g_wideStage));
     }
     return (jint) g_state.videoHeight;
+}
+
+/* Between frames: how the next split widens a Gen III battle's picture (see battle_top.h): the stripes' [period] and
+ * the player's platform's offset ([dx], [dy]); period 0 = not widened. Takes effect when a split starts. */
+JNIEXPORT void JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_setBattleTop(JNIEnv* env, jobject thiz, jint period, jint dx, jint dy) {
+    g_state.battleLook.period = period > 0 ? period : 0;
+    g_state.battleLook.dx = dx;
+    g_state.battleLook.dy = dy;
+}
+
+/* Whether a split is in effect (setSplit's answer is the picture's height, which a refused split can share). */
+JNIEXPORT jboolean JNICALL
+Java_com_khumam_gbaduo_emu_NativeCore_splitOn(JNIEnv* env, jobject thiz) {
+    return g_state.splitY > 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 /* The band (WIDE_FRAME_W wide, the split's h rows, RGBA bytes) for the other screen; see splitSeq. */
@@ -702,6 +749,7 @@ Java_com_khumam_gbaduo_emu_NativeCore_loadState(JNIEnv* env, jobject thiz, jstri
     gbaduo_script_cancel_confirm();
     bool ok = mCoreLoadStateNamed(g_state.core, vf, SAVESTATE_SAVEDATA | SAVESTATE_RTC);
     vf->close(vf);
+    if (ok) battle_top_restart(); /* maybe another battle, on another terrain */
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -798,6 +846,7 @@ Java_com_khumam_gbaduo_emu_NativeCore_unload(JNIEnv* env, jobject thiz) {
     }
     gbaduo_script_cancel_confirm();
     gbaduo_layers_set(g_state.core, false);
+    battle_top_detach();
     if (g_state.rewindOn) {
         mCoreRewindContextDeinit(&g_state.rewind);
     }

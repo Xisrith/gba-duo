@@ -40,9 +40,21 @@ data class Gen3UiAddresses(
     val typeWindow: Int,
     /** gMoveDescriptionPointers: one pointer per move from move 1 (354 of them). */
     val moveDescriptions: Long,
+    /**
+     * The level-up window's stat names (FR / LG sLevelUpWindowStatNames, Emerald sLvlUpStatStrings: six pointers in the
+     * window's order, MAX. HP .. SPEED) and its plus and minus signs.
+     */
+    val levelUpStatNames: Long,
+    val levelUpPlus: Long,
+    val levelUpMinus: Long,
+    /** FONT_NORMAL's id: what the level-up window prints in (FR / LG 2, Emerald 1). */
+    val normalFont: Int,
+    /** FR / LG print a gain as " n" from 12 after the sign (6 for two digits), Emerald as "n" from 18 (12). */
+    val levelUpGainSpaced: Boolean,
 ) {
     companion object {
-        private fun frlg(fontsAt: Long, menu: Long, typeNames: Long, frames: Long, templates: Long, texts: Long, fontInfos: Long, descriptions: Long) =
+        private fun frlg(fontsAt: Long, menu: Long, typeNames: Long, frames: Long, templates: Long, texts: Long, fontInfos: Long, descriptions: Long,
+                         statNames: Long, plus: Long) =
             Gen3UiAddresses(
                 textboxTiles = 0x08D00000, textboxPalette = 0x08D004D8, textboxTilemap = 0x08D0051C,
                 windowTemplates = templates, windowTexts = texts, fontInfos = fontInfos, fontInfoCount = 8,
@@ -55,12 +67,15 @@ data class Gen3UiAddresses(
                 typeNames = typeNames, ppPalette = 0x08D2FBB4, userFrames = frames, userFrameCount = 10,
                 windowTextPalette = null, textPrinters = 0x02020034, saveBlock2Ptr = 0x0300500C, typeWindow = 8,
                 moveDescriptions = descriptions,
+                levelUpStatNames = statNames, levelUpPlus = plus, levelUpMinus = plus + 9, normalFont = 2, levelUpGainSpaced = true,
             )
 
         val FIRERED_11 = frlg(0x081EAF70, menu = 0x083FE795, typeNames = 0x0824F210, frames = 0x08471EEC,
-            templates = 0x082483A0, texts = 0x083FEBD4, fontInfos = 0x0841F4B4, descriptions = 0x08488748)
+            templates = 0x082483A0, texts = 0x083FEBD4, fontInfos = 0x0841F4B4, descriptions = 0x08488748,
+            statNames = 0x08459BA8, plus = 0x0841B34C)
         val LEAFGREEN_11 = frlg(0x081EAF4C, menu = 0x083FE5D1, typeNames = 0x0824F1EC, frames = 0x084717D8,
-            templates = 0x0824837C, texts = 0x083FEA10, fontInfos = 0x0841F2F0, descriptions = 0x08488034)
+            templates = 0x0824837C, texts = 0x083FEA10, fontInfos = 0x0841F2F0, descriptions = 0x08488034,
+            statNames = 0x084595D8, plus = 0x0841B188)
 
         val EMERALD = Gen3UiAddresses(
             textboxTiles = 0x08C00000, textboxPalette = 0x08C004E0, textboxTilemap = 0x08C00524,
@@ -74,6 +89,8 @@ data class Gen3UiAddresses(
             typeNames = 0x0831AE38, ppPalette = 0x08D85620, userFrames = 0x0851021C, userFrameCount = 20,
             windowTextPalette = 0x08D85600, textPrinters = 0x020201B0, saveBlock2Ptr = 0x03005D90, typeWindow = 10,
             moveDescriptions = 0x0861C524,
+            levelUpStatNames = 0x08625B54, levelUpPlus = 0x085EEA73, levelUpMinus = 0x085EEA76, normalFont = 1,
+            levelUpGainSpaced = false,
         )
     }
 }
@@ -125,6 +142,12 @@ class Gen3Assets private constructor(
     val typeWindow: Int,
     /** Every move's description (index = move id; 0 is empty), the game's encoded bytes. */
     val moveDescriptions: List<List<Int>>,
+    /** The level-up window's six stat names in its order (MAX. HP, ATTACK, DEFENSE, SP. ATK, SP. DEF, SPEED), its signs. */
+    val levelUpStatNames: List<List<Int>>,
+    val levelUpPlus: List<Int>,
+    val levelUpMinus: List<Int>,
+    val normalFont: Int,
+    val levelUpGainSpaced: Boolean,
 ) {
     companion object {
         private const val TEXTBOX_TILE_BYTES = 0x2000
@@ -192,6 +215,13 @@ class Gen3Assets private constructor(
                 moveDescriptions = rom(a.moveDescriptions, MOVE_DESCRIPTIONS * 4)?.let { pointers ->
                     listOf(emptyList<Int>()) + List(MOVE_DESCRIPTIONS) { m -> string(u32(pointers, m * 4), 200) ?: return null }
                 } ?: return null,
+                levelUpStatNames = rom(a.levelUpStatNames, 6 * 4)?.let { pointers ->
+                    List(6) { i -> string(u32(pointers, i * 4), 32) ?: return null }
+                } ?: return null,
+                levelUpPlus = string(a.levelUpPlus) ?: return null,
+                levelUpMinus = string(a.levelUpMinus) ?: return null,
+                normalFont = a.normalFont,
+                levelUpGainSpaced = a.levelUpGainSpaced,
             )
         }
     }

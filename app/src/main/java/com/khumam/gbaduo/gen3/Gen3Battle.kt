@@ -3,8 +3,11 @@ package com.khumam.gbaduo.gen3
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** What the battle needs from the player right now, as the bottom screen draws it. */
-enum class BattleMode { MESSAGE, ACTION, MOVES }
+/**
+ * What the battle needs from the player right now, as the bottom screen draws it. LEVEL_UP: the level-up stat window
+ * is up (the message stays above it).
+ */
+enum class BattleMode { MESSAGE, ACTION, MOVES, LEVEL_UP }
 
 data class BattleMove(
     val name: String,
@@ -84,13 +87,48 @@ class Gen3Battle private constructor(
                     moveType = moveType(move),
                     pps = List(4) { s.u8(info + 8 + it) }, maxPps = List(4) { s.u8(info + 12 + it) })
             }
+            BattleMode.LEVEL_UP -> {
+                val (page, stats) = levelUpStats(s)
+                val text = string(game.battleText, MESSAGE_MAX)
+                BandState(mode, frameType, text = text, levelUpPage = page, levelUpStats = stats)
+            }
             BattleMode.MESSAGE -> {
                 // The whole message, and how far the game has printed it: its text printer's current character.
                 val text = string(game.battleText, MESSAGE_MAX)
+                // Done printing, the printer has stepped past the end mark: the whole message.
                 val printed = (s.u32(ui.textPrinters) - game.battleText).toInt()
-                BandState(mode, frameType, text = text, printed = if (printed in 0..text.size) printed else 0)
+                BandState(mode, frameType, text = text, printed = if (printed in 0..text.size + 1) minOf(printed, text.size) else 0)
             }
         }
+    }
+
+    /**
+     * The level-up window's page (1: the gains, 2: the new stats) and its six numbers in the window's order (MAX. HP,
+     * ATTACK, DEFENSE, SP. ATK, SP. DEF, SPEED), as Cmd_drawlvlupbox draws them: the stats before the level from
+     * gBattleResources->beforeLvlUp, the new ones from the party Pokémon gBattleStruct->expGetterMonId.
+     */
+    private fun levelUpStats(s: RamView): Pair<Int, List<Int>> {
+        val lu = game.levelUp ?: return 1 to emptyList()
+        val page = if (s.u8(lu.battleScripting + LVLBOX_STATE) >= LVLBOX_PAGE_2) 2 else 1
+        val getter = s.u8(s.u32(lu.battleStruct) + EXP_GETTER).coerceIn(0, PARTY_SIZE - 1)
+        val before = s.u32(s.u32(lu.battleResources) + BEFORE_LVL_UP)
+        val mon = lu.party + getter * PARTY_MON_SIZE + PARTY_STATS
+        val stats = LEVEL_UP_ORDER.map { stat ->
+            val now = s.u16(mon + stat * 2)
+            if (page == 2) now else now - s.u16(before + stat * 2)
+        }
+        return page to stats
+    }
+
+    /**
+     * Emu thread, live memory: the level-up stat window is coming or up (the battle script from "X grew to LV. n!" to
+     * the end of drawlvlupbox), so the top screen holds its picture: the window and its banner never show there.
+     * The message prints and waits for A first, so the hold is on well before the window's first frame.
+     */
+    fun levelUpPopup(read32: (Long) -> Long): Boolean {
+        val lu = game.levelUp ?: return false
+        if (read32(game.gMain + 4) != game.battleMainCb2) return false
+        return read32(lu.scriptInstr) in lu.script..lu.drawBox
     }
 
     /** Emu thread, live memory: the battle scene is running (not its Bag or party screens). */
@@ -110,12 +148,23 @@ class Gen3Battle private constructor(
         // Only while a fade is under way: either can still be set for a moment once the game is back home.
         val opening = (fromBattle || fromStartMenu) && !settled
         val home = callback2 == game.battleMainCb2 || callback2 == menus.overworldCb2
-        mirror.step(callback2 in screens.callbacks, opening, home, settled)
+        val popup = inBattle && levelUpPopup(read32)
+        mirror.step(callback2 in screens.callbacks, opening, home, settled, popup)
     }
 
     /** Render thread: the padding colour's palette RAM index for the mirrored screen in [snapshot], or -1 on another. */
     fun mirrorPadding(snapshot: ByteBuffer): Int =
         game.menus?.screens?.callbacks?.get(RamView(snapshot).u32(game.gMain + 4)) ?: -1
+
+    /**
+     * Render thread: the battle in [snapshot] is on its way into or out of the Bag or the party screen (the battle
+     * controller on CONTROLLER_OPENBAG or CONTROLLER_CHOOSEPOKEMON while the screen fades): no message prints meanwhile.
+     */
+    fun inMenuTransition(snapshot: ByteBuffer): Boolean {
+        val s = RamView(snapshot)
+        if (s.u8(game.gMain + game.inBattleOffset) and IN_BATTLE == 0) return false
+        return s.u32(game.execFlags) and 1L != 0L && s.u8(game.bufferA) in MENU_COMMANDS
+    }
 
     /** Render thread: which of its screens the battle in [snapshot] is on, or null outside the battle scene. Cheap. */
     fun mode(snapshot: ByteBuffer): BattleMode? = modeOf(RamView(snapshot))
@@ -123,6 +172,10 @@ class Gen3Battle private constructor(
     private fun modeOf(s: RamView): BattleMode? {
         if (s.u8(game.gMain + game.inBattleOffset) and IN_BATTLE == 0) return null
         if (s.u32(game.gMain + 4) != game.battleMainCb2) return null
+        game.levelUp?.let { lu ->
+            // drawlvlupbox from drawing page 1 until the window is closed (then the banner slides out).
+            if (s.u32(lu.scriptInstr) == lu.drawBox && s.u8(lu.battleScripting + LVLBOX_STATE) in LVLBOX_SHOWN) return BattleMode.LEVEL_UP
+        }
         val busy = s.u32(game.execFlags) and 1L != 0L
         return when {
             busy && s.u8(game.bufferA) == CHOOSE_ACTION -> BattleMode.ACTION
@@ -182,6 +235,7 @@ class Gen3Battle private constructor(
         private const val IN_BATTLE = 0x02
         private const val CHOOSE_ACTION = 18
         private const val CHOOSE_MOVE = 20
+        private val MENU_COMMANDS = setOf(21, 22) // CONTROLLER_OPENBAG, CONTROLLER_CHOOSEPOKEMON
         private const val BATTLE_MON_SIZE = 0x58
         private const val MOVES = 0x0C
         private const val TYPE1 = 0x21
@@ -196,6 +250,19 @@ class Gen3Battle private constructor(
         private const val BATTLE_MOVE_SIZE = 12
 
         private const val OPTIONS = 0x14 // SaveBlock2: optionsTextSpeed:3, optionsWindowFrameType:5, ...
+
+        // The level-up window (see Gen3LevelUp).
+        private const val LVLBOX_STATE = 0x1E // gBattleScripting.drawlvlupboxState
+        /** 4 draws page 1, 5 waits for it, 6 waits for A; 7 page 2 drawn, 8 waits for A; 9 and 10 close it. */
+        private val LVLBOX_SHOWN = 4..8
+        private const val LVLBOX_PAGE_2 = 7
+        private const val EXP_GETTER = 0x10 // gBattleStruct->expGetterMonId
+        private const val BEFORE_LVL_UP = 0x10 // gBattleResources->beforeLvlUp
+        private const val PARTY_SIZE = 6
+        private const val PARTY_MON_SIZE = 100
+        private const val PARTY_STATS = 0x58
+        /** The window's order (HP, ATK, DEF, SP. ATK, SP. DEF, SPEED) in the game's stat order (HP ATK DEF SPEED SPATK SPDEF). */
+        private val LEVEL_UP_ORDER = listOf(0, 1, 2, 4, 5, 3)
 
         /**
          * Emu thread, once the ROM is loaded: the move names and data for [game] from [read8] (bus reads), and the

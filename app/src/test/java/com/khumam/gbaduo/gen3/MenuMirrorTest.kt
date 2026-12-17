@@ -172,5 +172,39 @@ class MenuMirrorTest {
         assertTrue(mirror.hold)
     }
 
+    @Test fun theLevelUpWindowHoldsTheTopFromItsMessageUntilGone() {
+        val mirror = MenuMirror()
+        val lu = game.levelUp!!
+        ram[game.gMain + 4] = game.battleMainCb2
+        ram[game.gMain + game.inBattleOffset] = 2
+        loops(3, mirror)
+        assertTrue(mirror.keep)
+        ram[lu.scriptInstr] = lu.script + 6 // "X grew to LV. n!" printing, then waiting for A
+        loops(1, mirror)
+        assertTrue(mirror.hold)
+        assertFalse(mirror.keep)
+        assertFalse(mirror.mirror)
+        ram[lu.scriptInstr] = lu.drawBox // the window and its banner
+        loops(40, mirror)
+        assertTrue(mirror.hold)
+        ram[lu.scriptInstr] = lu.drawBox + 1 // gone: the next command
+        loops(2, mirror)
+        assertTrue(mirror.hold)
+        loops(1, mirror)
+        assertFalse(mirror.hold)
+        assertTrue(mirror.keep)
+    }
+
+    @Test fun aPopupOnlyHoldsWhileItIsThere() {
+        home(3)
+        m.step(menu = false, opening = false, home = true, settled = true, popup = true)
+        assertTrue(m.hold)
+        home(2)
+        assertTrue(m.hold)
+        home()
+        assertFalse(m.hold)
+        assertFalse(m.mirror)
+    }
+
     private fun Gen3Game.startMenuCallbackForTest() = menus!!.startMenuCallback
 }

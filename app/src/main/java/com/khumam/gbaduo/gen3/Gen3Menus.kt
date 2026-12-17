@@ -113,7 +113,9 @@ class MenuScreens(
  * scene or the overworld) for [OFF_LOOPS] loops; the hold ends once home has also finished its fade back in for as
  * long. In between (a menu's setup, its fade out, a second menu opened from the first) the bottom keeps showing the
  * game's whole frame and the top keeps holding, so the top never shows the black between the menu and home.
- * A battle command that leads to a menu holds the top at once, before its fade to black shows. Pure logic.
+ * A battle command that leads to a menu holds the top at once, before its fade to black shows. A popup the top screen
+ * shouldn't show (the level-up stat window) holds it the same way, from the first loop it is coming until it has been
+ * gone for [OFF_LOOPS] loops. Pure logic.
  */
 class MenuMirror {
 
@@ -131,13 +133,15 @@ class MenuMirror {
     private var homeStreak = 0
     private var settledStreak = 0
     private var mirrored = false
+    private var popupGone = OFF_LOOPS
 
     /**
      * One loop: [menu] the game is on a mirrored screen, [opening] a way in (a battle command, a start menu choice) is
      * fading out to one, [home] the game is on the battle scene or the overworld, [settled] its palette fade is done and
-     * clear.
+     * clear, [popup] a popup the top shouldn't show is coming or up.
      */
-    fun step(menu: Boolean, opening: Boolean, home: Boolean, settled: Boolean) {
+    fun step(menu: Boolean, opening: Boolean, home: Boolean, settled: Boolean, popup: Boolean = false) {
+        popupGone = if (popup) 0 else minOf(popupGone + 1, OFF_LOOPS)
         menuStreak = if (menu) menuStreak + 1 else 0
         // On the way back the way in can still read as set (the battle command ends after the fade back in): once a
         // menu has been mirrored it no longer keeps the game from being home.
@@ -147,11 +151,11 @@ class MenuMirror {
             mirror = true
             mirrored = true
             hold = true
-        } else if (opening) {
+        } else if (opening || popup) {
             hold = true
         }
         if (homeStreak >= OFF_LOOPS) mirror = false
-        if (settledStreak >= OFF_LOOPS) {
+        if (settledStreak >= OFF_LOOPS && popupGone >= OFF_LOOPS) {
             hold = false
             mirrored = false
         }
@@ -166,6 +170,7 @@ class MenuMirror {
         homeStreak = 0
         settledStreak = 0
         mirrored = false
+        popupGone = OFF_LOOPS
     }
 
     companion object {

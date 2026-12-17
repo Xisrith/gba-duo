@@ -33,6 +33,17 @@ class Gen3BattleLayoutTest {
     }
 
     @Test
+    fun theLevelUpStatsTakeTheCommandsPlace() {
+        val draws = Gen3BattleLayout.layout(BattleMode.LEVEL_UP, BattleWindows.FRLG, 1280, 960)
+        assertEquals(listOf(BattleWindows.FRLG.messageAlone, BattleWindows.FRLG.actions), draws.map { it.source })
+        assertEquals(listOf(WindowContent.TOP_TEXT, WindowContent.LEVEL_UP), draws.map { it.content })
+        // the message stays where it was, the stats in the command box's frame and place
+        val message = Gen3BattleLayout.layout(BattleMode.MESSAGE, BattleWindows.FRLG, 1280, 960)
+        assertEquals(message[0], draws[0])
+        assertEquals(message[1].copy(dimmedCopy = false, content = WindowContent.LEVEL_UP), draws[1])
+    }
+
+    @Test
     fun messagesKeepTheCommandsBelowDimmed() {
         val draws = Gen3BattleLayout.layout(BattleMode.MESSAGE, BattleWindows.EMERALD, 1280, 960)
         assertEquals(listOf(BattleWindows.EMERALD.messageAlone, BattleWindows.EMERALD.actions), draws.map { it.source })
