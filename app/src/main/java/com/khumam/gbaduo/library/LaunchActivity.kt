@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.widget.Toast
 import com.khumam.gbaduo.R
 import com.khumam.gbaduo.player.PlayerActivity
+import com.khumam.gbaduo.screens.Screens
 import java.io.File
 
 /**
@@ -64,7 +65,7 @@ class LaunchActivity : Activity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        startActivity(playerIntent)
+        startActivity(playerIntent, Screens.onTop())
     }
 
     /** [path] as a document under one of the library's SAF folders, if one holds it. */

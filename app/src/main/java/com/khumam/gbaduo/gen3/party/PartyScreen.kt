@@ -119,7 +119,7 @@ class PartyScreen {
      * OVERWORLD PARTY: one snapshot outside a battle (and outside the mirror): true if the bottom screen shows the idle
      * party (the six slots as the party menu draws them, no cursor, no message box, no CANCEL), faded as the game's
      * screen is, drawn through [paint] only when what it shows changed (or [redraw]); false: not now (in a battle, no
-     * Pokémon yet, a release without the art), the bottom screen as before (the companion).
+     * Pokémon yet, a release without the art), the bottom screen black.
      */
     fun renderIdle(battle: Gen3Battle, buffer: ByteBuffer?, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
         val reader = readerFor(battle) ?: return false

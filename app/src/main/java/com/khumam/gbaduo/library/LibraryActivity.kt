@@ -35,6 +35,7 @@ import com.khumam.gbaduo.library.ui.CartridgeCarousel
 import com.khumam.gbaduo.library.ui.CartridgeView
 import com.khumam.gbaduo.library.ui.GameList
 import com.khumam.gbaduo.library.ui.DialogBoxDrawable
+import com.khumam.gbaduo.screens.Screens
 import com.khumam.gbaduo.library.ui.Fonts
 import com.khumam.gbaduo.library.ui.GraphPaperDrawable
 import com.khumam.gbaduo.library.ui.OutlineText
@@ -574,7 +575,7 @@ class LibraryActivity : Activity() {
         val intent = Intent(this, PlayerActivity::class.java)
         intent.putExtra(PlayerActivity.EXTRA_ROM_URI, uri.toString())
         intent.putExtra(PlayerActivity.EXTRA_ROM_FILE_NAME, entry.fileName)
-        startActivity(intent)
+        startActivity(intent, Screens.onTop())
     }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
