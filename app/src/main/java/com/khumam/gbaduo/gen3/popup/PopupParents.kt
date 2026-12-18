@@ -13,6 +13,7 @@ object PopupParents {
      */
     val FRLG_BAG = PopupParent(
         own = listOf(WindowKey(0, 11, 1, 18, 12), WindowKey(0, 5, 14, 25, 6), WindowKey(0, 1, 1, 9, 2)),
+        messages = mapOf(WindowKey(0, 2, 15, 26, 4) to MessageBox(side = 2)),
         carrySprites = true,
     )
 
@@ -25,8 +26,9 @@ object PopupParents {
      */
     val EMERALD_BAG = PopupParent(
         own = listOf(WindowKey(0, 14, 2, 15, 16), WindowKey(0, 4, 1, 8, 2)),
-        slots = mapOf(WindowKey(0, 0, 13, 14, 6) to Slot(x = 0, y = 122, room = 213, lines = 2)),
+        slots = mapOf(WindowKey(0, 0, 13, 14, 6) to Slot(x = 0, y = 122, room = 205, lines = 2, reflow = true)),
         panels = listOf(Panel(listOf(WindowKey(0, 1, 13, 5, 6), WindowKey(0, 7, 13, 4, 6)), x = 8, y = 104)),
+        messages = mapOf(WindowKey(1, 2, 15, 27, 4) to MessageBox(side = 2)),
     )
 
     /**
@@ -36,5 +38,6 @@ object PopupParents {
     val PARTY = PopupParent(
         own = listOf(WindowKey(0, 1, 3, 10, 7), WindowKey(0, 12, -1, 18, 3), WindowKey(0, 24, 17, 6, 2)),
         slots = mapOf(WindowKey(2, 1, 17, -1, 2) to Slot(x = 8, y = 136, room = 136, lines = 1)),
+        messages = mapOf(WindowKey(2, 1, 15, 28, 4) to MessageBox(side = 1)),
     )
 }

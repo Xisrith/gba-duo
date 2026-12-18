@@ -132,6 +132,62 @@ class PopupRomTest {
         assumeTrue("captures not here", checked > 0)
     }
 
+    /** Printed (not background) pixels of a window. */
+    private fun printed(g: GameWindows, w: GameWindow): Int {
+        val fill = g.fill(w)
+        var n = 0
+        for (y in 0 until w.height * 8) for (x in 0 until w.width * 8) { val i = g.index(w, x, y); if (i != fill && i != 0) n++ }
+        return n
+    }
+
+    /**
+     * Messages wider than the canvas (the Bag's dialog box, the party's message box) go across it in the game's frame,
+     * every printed pixel of the message re-wrapped into it; Emerald's 3-line Bag message goes into the 2-line
+     * description box, beside the YES / NO, whole.
+     */
+    @Test
+    fun messagesAreReWrappedWhole() {
+        var checked = 0
+        val cases = listOf(
+            Triple("firered", "bag_msg", PopupParents.FRLG_BAG), Triple("firered", "party_msg", PopupParents.PARTY),
+            Triple("emerald", "bag_tm_msg", PopupParents.EMERALD_BAG), Triple("emerald", "bag_tm_teach", PopupParents.EMERALD_BAG),
+        )
+        for ((game, name, parent) in cases) {
+            val snap = snapshot(game, name) ?: continue
+            val g = GameWindows(release.getValue(game), snap)
+            val w = g.shown.firstOrNull { w -> parent.messages.keys.any { it.matches(w) } } ?: error("$game $name: no message window among ${g.shown}")
+            val shown = Popups(release.getValue(game)).read(snap, parent, 213)
+            val box = shown.layers.firstOrNull { it.width == 213 } ?: error("$game $name: no box among ${shown.layers.map { listOf(it.x, it.y, it.width, it.height) }}")
+            assertEquals("$game $name: on the window's rows", w.top * 8 - 8, box.y)
+            // The text: every printed pixel of the window's once (the box's fill and frame aside: count the window's
+            // own text colours inside the frame).
+            val fill = g.color(w.palette * 16 + g.fill(w))
+            val side = parent.messages.values.first().side * 8
+            var n = 0
+            for (y in 8 until box.height - 8) for (x in side until 213 - side) {
+                val c = box.pixels[y * 213 + x]
+                if (c != 0 && c != fill) n++
+            }
+            assertEquals("$game $name: the whole message", printed(g, w), n)
+            mocks?.let { dir ->
+                val pic = IntArray(213 * 160)
+                Popups(release.getValue(game)).draw(shown, pic, 213, 160)
+                mock(pic).write(File(dir.apply { mkdirs() }, "${game}_$name.png"))
+            }
+            checked++
+        }
+        val toss = snapshot("emerald", "bag_tossyn")
+        if (toss != null) {
+            val g = GameWindows(WindowRelease.EMERALD, toss)
+            val w = g.shown.single { PopupParents.EMERALD_BAG.slots.keys.first().matches(it) }
+            val slot = Popups(WindowRelease.EMERALD).read(toss, PopupParents.EMERALD_BAG, 213).layers.single { it.y == 122 }
+            assertEquals("2 lines", 32, slot.height)
+            assertEquals("the whole message", printed(g, w), slot.pixels.count { it != 0 })
+            checked++
+        }
+        assumeTrue("captures not here", checked > 0)
+    }
+
     @Test
     fun otherPocketsMenusAreFoundAndPlaced() {
         val keys = snapshot("firered", "keyitems_ctx")

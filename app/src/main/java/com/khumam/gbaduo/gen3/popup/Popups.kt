@@ -16,7 +16,14 @@ data class WindowKey(val bg: Int, val left: Int, val top: Int, val width: Int, v
  * (less where a popup covers the box's rows), at most [lines] lines of [pitch] rows; the window's fill left out, so
  * the box shows through.
  */
-data class Slot(val x: Int, val y: Int, val room: Int, val lines: Int, val pitch: Int = 16)
+data class Slot(val x: Int, val y: Int, val room: Int, val lines: Int, val pitch: Int = 16, val reflow: Boolean = false)
+
+/**
+ * A message window wider than the canvas (the party's message box, the Bag's): drawn across the whole canvas in the
+ * frame the game drew around it ([side] tiles at each end: 1 the player's frame, 2 the dialog frame), on its rows, the
+ * message re-wrapped to it from the game's printed words ([Reflow]).
+ */
+data class MessageBox(val side: Int)
 
 /**
  * Windows the game shows in a box of its screen's own art, which the rebuilt screen has no room for: drawn side by side
@@ -34,6 +41,7 @@ class PopupParent(
     val own: List<WindowKey>,
     val slots: Map<WindowKey, Slot> = emptyMap(),
     val panels: List<Panel> = emptyList(),
+    val messages: Map<WindowKey, MessageBox> = emptyMap(),
     val carrySprites: Boolean = false,
 )
 
@@ -69,7 +77,8 @@ class Popups(private val release: WindowRelease) {
         val windows = g.shown.filter { w -> parent.own.none { it.matches(w) } }
         val slotted = windows.mapNotNull { w -> parent.slots.entries.firstOrNull { it.key.matches(w) }?.let { w to it.value } }
         val panelled = windows.filter { w -> parent.panels.any { p -> p.windows.any { it.matches(w) } } }
-        val popups = windows.filter { w -> slotted.none { it.first === w } && w !in panelled }
+        val boxed = windows.mapNotNull { w -> parent.messages.entries.firstOrNull { it.key.matches(w) }?.let { w to it.value } }
+        val popups = windows.filter { w -> slotted.none { it.first === w } && w !in panelled && boxed.none { it.first === w } }
             // back to front: the BG behind first, then by id (the later window over the earlier one)
             .sortedWith(compareBy({ -g.priority(it.bg) }, { it.id }))
         val frames = popups.map { g.frame(it) }
@@ -108,6 +117,13 @@ class Popups(private val release: WindowRelease) {
                 val end = boxes[i].y + boxes[i].height + border
                 if (top < bottom && end > slot.y) room = minOf(room, placed[i].x - border - slot.x)
             }
+            if (slot.reflow) {
+                // Re-wrapped to the room it has (Emerald's Bag messages in the rebuilt description box).
+                if (room <= 0) continue
+                val text = Reflow.render(px, fill, room, slot.lines, slot.pitch)
+                layers.add(Layer(slot.x, slot.y, text.argb, text.width, text.height))
+                continue
+            }
             val cols = room.coerceIn(0, px.width)
             if (cols == 0 || rows == 0) continue
             val out = IntArray(cols * rows)
@@ -142,6 +158,25 @@ class Popups(private val release: WindowRelease) {
             }
             layers.add(Layer(panel.x - PopupLayout.FRAME, panel.y - PopupLayout.FRAME, out, lw, lh))
         }
+        // Message boxes (over the panels, under the popups): across the canvas, the message re-wrapped.
+        for ((w, box) in boxed) {
+            val strip = g.strip(w, box.side) ?: continue
+            val border = box.side * 8
+            val inner = width - 2 * border
+            val lw = width
+            val lh = w.height * 8 + 16
+            val out = IntArray(lw * lh)
+            drawStrip(strip, out, lw, lh)
+            val fillIndex = g.fill(w)
+            val fill = g.color(w.palette * 16 + fillIndex)
+            for (y in 8 until lh - 8) for (x in border until lw - border) out[y * lw + x] = if (fillIndex == 0) 0 else fill
+            val text = Reflow.render(g.pixels(w), if (fillIndex == 0) 0 else fill, inner, w.height * 8 / 16)
+            for (y in 0 until text.height) for (x in 0 until text.width) {
+                val c = text[x, y]
+                if (c != 0) out[(y + 8) * lw + border + x] = c
+            }
+            layers.add(Layer(0, w.top * 8 - 8, out, lw, lh))
+        }
         popups.forEachIndexed { i, w ->
             val p = placed[i]
             val px = g.pixels(w)
@@ -167,7 +202,7 @@ class Popups(private val release: WindowRelease) {
                 ) layers.add(Layer(s.x + dx, s.y, s.pixels.argb, s.pixels.width, s.pixels.height))
             }
         }
-        val key = (slotted.map { it.first } + panelled + popups).map { WindowKey(it.bg, it.left, it.top, it.width, it.height) }
+        val key = (slotted.map { it.first } + panelled + boxed.map { it.first } + popups).map { WindowKey(it.bg, it.left, it.top, it.width, it.height) }
         return Shown(key, layers, layers.fold(key.hashCode()) { h, l -> h * 31 + l.hashCode() })
     }
 
@@ -211,6 +246,25 @@ class Popups(private val release: WindowRelease) {
         tile(t[Frame.TR], w - 8, 0, w, h)
         tile(t[Frame.BL], 0, h - 8, w, h)
         tile(t[Frame.BR], w - 8, h - 8, w, h)
+    }
+
+    /** A frame drawn row by row ([Strip]) around a [w] x [h] picture: its ends as the game has them, its edges tiled. */
+    private fun drawStrip(f: Strip, out: IntArray, w: Int, h: Int) {
+        fun tile(t: Pixels, x0: Int, y0: Int, maxX: Int) {
+            for (y in 0 until 8) for (x in 0 until 8) {
+                val px = x0 + x
+                val py = y0 + y
+                val c = t[x, y]
+                if (c != 0 && px in 0 until maxX && py in 0 until h) out[py * w + px] = c
+            }
+        }
+        val side = f.side * 8
+        f.rows.forEachIndexed { r, row ->
+            val y = r * 8
+            row.edge?.let { e -> var x = side; while (x < w - side) { tile(e, x, y, w - side); x += 8 } }
+            row.left.forEachIndexed { k, t -> tile(t, k * 8, y, w) }
+            row.right.forEachIndexed { k, t -> tile(t, w - side + k * 8, y, w) }
+        }
     }
 
     private companion object {

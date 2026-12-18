@@ -155,6 +155,28 @@ class GameWindows(private val release: WindowRelease, snapshot: ByteBuffer) {
         return Frame(tiles)
     }
 
+    /**
+     * The frame the game drew around [w] row by row, [side] tiles wide at the left and the right (1: the standard and
+     * the player's frames; 2: the message box's dialog frame), one tile above and below: for each of its rows (the
+     * window's height + 2), the side tiles and, on the top and bottom rows, the edge tile (the one above / below the
+     * window's first column). Null where there is none (its top row empty).
+     */
+    fun strip(w: GameWindow, side: Int): Strip? {
+        val map = tilemap(w.bg)
+        if (map == 0L) return null
+        fun tileAt(tx: Int, ty: Int): Pixels = tile(w.bg, if (tx !in 0 until 32 || ty !in 0 until 32) 0 else u16(map + (ty * 32 + tx) * 2))
+        val rows = (w.top - 1..w.top + w.height).map { ty ->
+            Strip.Row(
+                left = (0 until side).map { k -> tileAt(w.left - side + k, ty) },
+                edge = if (ty == w.top - 1 || ty == w.top + w.height) tileAt(w.left, ty) else null,
+                right = (0 until side).map { k -> tileAt(w.left + w.width + k, ty) },
+            )
+        }
+        val top = rows.first()
+        if ((top.left + top.right + listOfNotNull(top.edge)).all { t -> t.argb.all { it == 0 } }) return null
+        return Strip(side, rows)
+    }
+
     /** One 8x8 tile of a tilemap entry (tile, flips, palette) on [bg], from VRAM, colour 0 transparent. */
     fun tile(bg: Int, entry: Int): Pixels {
         val out = Pixels(8, 8)
@@ -234,6 +256,11 @@ class GameWindows(private val release: WindowRelease, snapshot: ByteBuffer) {
 
 /** A sprite as the game shows it: its corner on the screen, its pixels, its priority. */
 class Sprite(val x: Int, val y: Int, val pixels: Pixels, val priority: Int)
+
+/** A frame as the game drew it, row by row: [side] tiles at each end of every row, an edge tile on the top and bottom rows. */
+class Strip(val side: Int, val rows: List<Row>) {
+    class Row(val left: List<Pixels>, val edge: Pixels?, val right: List<Pixels>)
+}
 
 /** A window's frame: 8 tiles, top-left, top, top-right, left, right, bottom-left, bottom, bottom-right. */
 class Frame(val tiles: List<Pixels>) {
