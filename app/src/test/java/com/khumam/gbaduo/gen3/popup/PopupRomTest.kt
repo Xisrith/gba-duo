@@ -38,7 +38,8 @@ class PopupRomTest {
     private fun bagParent(game: String) = if (game == "emerald") PopupParents.EMERALD_BAG else PopupParents.FRLG_BAG
 
     /** The snapshots with popups up, and the screen they are over. */
-    private val popupShots = listOf("bag_ctx", "bag_qty2", "bag_tossyn", "keyitems_ctx", "tmhm_ctx", "berries_ctx").map { it to ::bagParent }
+    private val popupShots = listOf("bag_ctx", "bag_qty2", "bag_tossyn", "keyitems_ctx", "tmhm_ctx", "berries_ctx").map { it to ::bagParent } +
+        listOf("party_act", "party_item").map { it to { _: String -> PopupParents.PARTY } }
 
     /**
      * Every popup window, drawn where the game has it with the frame read around it, is the game's own picture there:
@@ -106,6 +107,29 @@ class PopupRomTest {
         assertEquals(0, slot.x)
         assertEquals(BagScreen.WIDTH, grid.x + grid.width)
         assertTrue("the message stops where the menu starts", slot.x + slot.width <= grid.x)
+    }
+
+    @Test
+    fun thePartysPopupsAreFoundAndPlaced() {
+        var checked = 0
+        for (game in listOf("firered", "emerald")) {
+            for (name in listOf("party_act", "party_item")) {
+                val snap = snapshot(game, name) ?: continue
+                val p = Popups(release.getValue(game)).read(snap, PopupParents.PARTY, 213)
+                // The prompt ("Do what with this PKMN?" / "an item?") in the rebuilt prompt box, the list at the right,
+                // cut to its words, clear of the prompt's text.
+                val prompt = p.layers.single { it.y == 136 }
+                assertEquals(8, prompt.x)
+                val list = p.layers.single { it.y != 136 }
+                assertEquals(213, list.x + list.width)
+                val g = GameWindows(release.getValue(game), snap)
+                val window = g.shown.single { PopupParents.PARTY.slots.keys.first().matches(it) }
+                assertTrue("$game $name: the prompt's text clear of the list", prompt.x + g.usedWidth(window) <= list.x)
+                assertEquals("the prompt whole", g.usedWidth(window), minOf(prompt.width, g.usedWidth(window)))
+                checked++
+            }
+        }
+        assumeTrue("captures not here", checked > 0)
     }
 
     @Test

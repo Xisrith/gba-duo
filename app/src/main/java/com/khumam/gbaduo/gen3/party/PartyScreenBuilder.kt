@@ -185,7 +185,7 @@ class PartyScreenBuilder(private val art: PartyArt) {
      * button's Poké Ball, then to the left up to the screen's edge (the frame tiles' outer columns are empty).
      */
     private fun drawMessage(view: PartyView) {
-        if (view.prompt.isEmpty()) return
+        if (view.prompt.isEmpty() && !view.promptBox) return
         val need = textWidth(view.prompt, art.normalFont, art.normalSpacing)
         val w = maxOf(MESSAGE_TILES * 8, need)
         val left = minOf(MESSAGE_X, MESSAGE_RIGHT - w).coerceAtLeast(MESSAGE_MIN_X)

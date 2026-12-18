@@ -76,7 +76,22 @@ class Popups(private val release: WindowRelease) {
         val boxes = popups.mapIndexed { i, w ->
             PopupLayout.Box(w.left * 8, w.top * 8, w.width * 8, w.height * 8, g.usedWidth(w), frames[i] != null)
         }
-        val placed = PopupLayout.place(boxes, width)
+        val placed = PopupLayout.place(boxes, width).toMutableList()
+        // A popup over a slot's text (the party's prompt beside its action list) is cut to what it prints, its right
+        // edge staying, so the text shows whole where it can.
+        for ((w, slot) in slotted) {
+            val textEnd = slot.x + g.usedWidth(w)
+            val top = slot.y
+            val bottom = slot.y + minOf(w.height * 8, slot.lines * slot.pitch)
+            popups.indices.forEach { i ->
+                val border = if (boxes[i].framed) PopupLayout.FRAME else 0
+                val p = placed[i]
+                val rows = boxes[i].y - border < bottom && boxes[i].y + boxes[i].height + border > top
+                if (rows && p.x - border < textEnd && boxes[i].used < p.width) {
+                    placed[i] = PopupLayout.Placed(p.x + p.width - boxes[i].used, boxes[i].used)
+                }
+            }
+        }
         val layers = ArrayList<Layer>()
         val sprites = if (parent.carrySprites && popups.isNotEmpty()) g.sprites() else emptyList()
         // Slot windows first (they are the parent's boxes' text), each cut where a popup covers its rows.

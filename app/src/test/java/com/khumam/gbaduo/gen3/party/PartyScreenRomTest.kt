@@ -130,13 +130,13 @@ class PartyScreenRomTest {
         "b_slot4" to Expect(PartyMode.SHOW, 4, compare = true),
         "b_slot5" to Expect(PartyMode.SHOW, 5, compare = true),
         "b_cancel" to Expect(PartyMode.SHOW, 7, compare = true),
-        "b_select" to Expect(PartyMode.NONE),
+        "b_select" to Expect(PartyMode.POPUP), // the action list: the game's popup over the menu
         "b_close1" to Expect(PartyMode.KEEP),
         "b_close6" to Expect(PartyMode.KEEP),
         // From the start menu: choosing, the action list, SWITCH's "Move to where?", back.
         "o_slot0" to Expect(PartyMode.SHOW, 0, compare = true),
         "o_slot1" to Expect(PartyMode.SHOW, 1, compare = true),
-        "o_select" to Expect(PartyMode.NONE),
+        "o_select" to Expect(PartyMode.POPUP),
         "o_switch1" to Expect(PartyMode.SHOW, 1, compare = true),
         "o_switch2" to Expect(PartyMode.SHOW, 2, compare = true),
         "o_back" to Expect(PartyMode.SHOW),

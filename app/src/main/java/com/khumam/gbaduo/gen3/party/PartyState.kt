@@ -43,14 +43,21 @@ data class PartyView(
     val frameType: Int,
     /** The idle party (the overworld's bottom screen): no cursor, no message box, no CANCEL. */
     val idle: Boolean = false,
+    /**
+     * Under a popup: the message box without text (the game's own prompt window prints into it: gen3/popup), when
+     * the game has its prompt up.
+     */
+    val promptBox: Boolean = false,
 )
 
 /**
  * Reads the party menu from a snapshot (render thread). [PartyMode.SHOW]: the menu is choosing a Pokémon (or setting
- * up to), drawn rebuilt; [PartyMode.KEEP]: it is closing, what shows stays; [PartyMode.NONE]: anything else (the action
- * list, the summary, switching slots, other layouts): the mirror.
+ * up to), drawn rebuilt; [PartyMode.POPUP]: the menu's screen with something over it or under way (the action list,
+ * its item list, YES / NO, a message, an HP bar counting, a switch's slide), drawn rebuilt with the game's popups over
+ * it (gen3/popup); [PartyMode.KEEP]: it is closing, what shows stays; [PartyMode.NONE]: anything else (the summary,
+ * the other layouts, choosing several): the mirror.
  */
-enum class PartyMode { NONE, SHOW, KEEP }
+enum class PartyMode { NONE, SHOW, POPUP, KEEP }
 
 class PartyReader(private val release: PartyRelease, private val art: PartyArt?, private val game: Gen3Game, private val saveBlock2Ptr: Long) {
 
@@ -103,6 +110,7 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
             // The setup: drawn as it will come up, when it comes up choosing (back from the summary it comes up with the
             // action list: the mirror).
             cb2 == release.initCb2 && ((s.u32(internal + 8) shr 18) and 0x3FFF).toInt() in CHOOSE_MESSAGES -> PartyMode.SHOW
+            cb2 == release.updateCb2 -> PartyMode.POPUP
             else -> PartyMode.NONE
         }
     }
@@ -112,7 +120,7 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
      * snapshot caught the game copying the party (it reorders it for the battle as the menu opens), unless [acceptTorn]
      * (it keeps failing: a bad egg of the game's own).
      */
-    fun read(snapshot: ByteBuffer, acceptTorn: Boolean = false): PartyView? {
+    fun read(snapshot: ByteBuffer, acceptTorn: Boolean = false, popup: Boolean = false): PartyView? {
         val art = art ?: return null
         val s = Ram(snapshot)
         val pm = release.partyMenu
@@ -143,6 +151,12 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
             )
         }
         val window = s.u8(internal + 12 + 1)
+        // Under a popup the prompt is the game's own window (gen3/popup prints it into the box).
+        if (popup) {
+            val frameType = (s.u16(s.u32(saveBlock2Ptr) + OPTIONS) shr 3) and 0x1F
+            val cancelBall = SpriteView(CANCEL_BALL_X - 16, CANCEL_BALL_Y - 16, if (cursor == SLOT_CANCEL) 1 else 0, true)
+            return PartyView(slots, cursor, emptyList(), cancelBall, frameType, promptBox = window != WINDOW_NONE)
+        }
         // The message window's text, once it is up, from gStringVar4 when that holds one of the messages the menu chooses
         // with (other code borrows the buffer for a frame now and then); else the message the menu was opened with.
         val printed = if (window != WINDOW_NONE) string(s, release.stringVar4, PROMPT_MAX) else null
@@ -390,12 +404,12 @@ object PartyPolicy {
      * [mode] the menu's state, [scene] where the game is, [showing] the rebuilt menu is on screen, [involved] this mirror
      * session has been on the party menu, [fade] the game's fade (MenuFade level, 16 all black). The bottom follows the
      * game's fades frame by frame: the rebuilt menu is drawn faded as the game's screen is (from its black setup, through
-     * its fade in, to its fade out when it closes); the action list, the summary and the rest are the game's own frames
-     * (their fades included); the black between screens and the way home while the mirror is still on (home fading in
+     * its fade in, to its fade out when it closes), its popups over it; the summary and the rest are the game's own
+     * frames (their fades included); the black between screens and the way home while the mirror is still on (home fading in
      * below the battle UI or the black screen, which take over with the same fade) are the fade's colour.
      */
     fun decide(mode: PartyMode, scene: PartyScene, showing: Boolean, involved: Boolean, fade: Int): PartyAction = when {
-        mode == PartyMode.SHOW -> PartyAction.DRAW
+        mode == PartyMode.SHOW || mode == PartyMode.POPUP -> PartyAction.DRAW
         mode == PartyMode.KEEP && showing -> PartyAction.DRAW
         involved && (fade >= MenuFade.FULL || (!scene.inMenu && scene.home)) -> PartyAction.FILL
         else -> PartyAction.MIRROR

@@ -9,6 +9,10 @@ import android.graphics.Rect
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Native
 import com.khumam.gbaduo.gen3.MenuFade
+import com.khumam.gbaduo.gen3.popup.PopupParents
+import com.khumam.gbaduo.gen3.popup.Popups
+import com.khumam.gbaduo.gen3.popup.Steady
+import com.khumam.gbaduo.gen3.popup.WindowRelease
 import com.khumam.gbaduo.screens.BottomFit
 import java.nio.ByteBuffer
 
@@ -16,8 +20,8 @@ import java.nio.ByteBuffer
  * The party menu rebuilt on the bottom screen (render thread), in place of the mirrored frame while the game's party
  * menu is choosing a Pokémon: the game's art at one GBA pixel = [scale] bottom pixels (213x160, centred), the cursor
  * where the game's cursor is, so the player's buttons drive it as in the game. From the menu's first (black) setup
- * frame it shows as it will come up. Anything else the menu opens (the action list, the summary, the slide of a
- * switch, the other layouts) is left to the mirror.
+ * frame it shows as it will come up. Its popups (the action list, its item list, YES / NO, messages) are the game's
+ * own windows drawn over it (gen3/popup); the summary and the other layouts are left to the mirror.
  * On the way out of the menu or one of its screens the bottom never shows the game's fade: see [PartyPolicy].
  */
 class PartyScreen {
@@ -31,6 +35,13 @@ class PartyScreen {
     private val src = Rect(0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
     private val dst = Rect()
     private var shown: PartyView? = null
+    private var popups: Popups? = null
+    private var shownPopups: Popups.Shown? = null
+    /** A popup opening or closing (the menu, or the menu with these popups) shows once it has held 2 snapshots. */
+    private val steady = Steady<Any>()
+    /** The menu as built, before its popups. */
+    private val base = IntArray(PartyScreenBuilder.WIDTH * PartyScreenBuilder.HEIGHT)
+    private val composed = IntArray(PartyScreenBuilder.WIDTH * PartyScreenBuilder.HEIGHT)
     /** The rebuilt menu is what the bottom screen shows now. */
     private var showing = false
     /** This mirror session has been on the party menu. */
@@ -60,6 +71,8 @@ class PartyScreen {
         if (lastFrame >= 0 && (frame - lastFrame > NEW_SESSION_FRAMES || frame < lastFrame)) {
             showing = false
             shown = null
+            shownPopups = null
+            steady.reset()
             involved = false
             torn = 0
         }
@@ -72,23 +85,36 @@ class PartyScreen {
             PartyAction.DRAW -> {
                 filled = false
                 // The party as the game has it now; while it closes, as it was last (the game no longer redraws it).
-                var view = if (mode == PartyMode.SHOW) reader.read(buffer, acceptTorn = torn >= TORN_SNAPSHOTS) else shown
-                if (mode == PartyMode.SHOW) torn = if (view == null) torn + 1 else 0
+                val live = mode == PartyMode.SHOW || mode == PartyMode.POPUP
+                // Over it the game's popups; a popup opening or closing shows once steady (what shows stays meanwhile).
+                val pops = if (mode == PartyMode.POPUP) popups?.read(buffer, PopupParents.PARTY, PartyScreenBuilder.WIDTH) else null
+                if (live && !steady.step(pops?.key ?: MENU)) return showing
+                var view = if (live) reader.read(buffer, acceptTorn = torn >= TORN_SNAPSHOTS, popup = mode == PartyMode.POPUP) else shown
+                if (live) torn = if (view == null) torn + 1 else 0
                 if (view == null) view = shown ?: return showing // a torn read: what shows stays
-                if (view != shown || fade != shownFade || redraw || !showing) {
+                val over = if (live) pops else shownPopups
+                if (view != shown || over != shownPopups || fade != shownFade || redraw || !showing) {
                     val b = builder ?: return false
                     if (view != shown || !showing) {
-                        bitmap.setPixels(b.build(view), 0, PartyScreenBuilder.WIDTH, 0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
+                        b.build(view).copyInto(base)
                         edge = b.pixels[0]
+                    }
+                    if (view != shown || over != shownPopups || !showing) {
+                        base.copyInto(composed)
+                        if (over != null) popups?.draw(over, composed, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
+                        bitmap.setPixels(composed, 0, PartyScreenBuilder.WIDTH, 0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
                     }
                     shownFade = fade
                     paint(::draw)
                     shown = view
+                    shownPopups = over
                 }
                 showing = true
                 return true
             }
             PartyAction.FILL -> {
+                steady.reset()
+                shownPopups = null
                 if (!filled || fillShown != fade || redraw) {
                     fillShown = fade
                     paint { c -> c.drawColor(if (fade.white) Color.WHITE else Color.BLACK, PorterDuff.Mode.SRC) }
@@ -102,6 +128,8 @@ class PartyScreen {
                 filled = false
                 showing = false
                 shown = null
+                shownPopups = null
+                steady.reset()
                 return false
             }
         }
@@ -187,11 +215,15 @@ class PartyScreen {
             val a = art ?: return null
             reader = PartyReader(release, a, battle.game, ui.saveBlock2Ptr)
             builder = PartyScreenBuilder(a)
+            popups = WindowRelease.of(battle.game.name)?.let { Popups(it) }
         }
         return reader
     }
 
     private companion object {
+        /** The steadiness key of the menu with nothing over it. */
+        const val MENU = "menu"
+
         /** Snapshots this far apart are two visits to the menu. */
         const val NEW_SESSION_FRAMES = 30
 
