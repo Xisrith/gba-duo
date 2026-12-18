@@ -88,6 +88,13 @@ data class PartyRelease(
     val letterSpacing: Boolean,
     /** Emerald colours an empty slot's box (PARTY_PAL_NO_MON); FR / LG leave it as drawn. */
     val noMonPalette: Boolean,
+    /**
+     * gMain.callback2 of the screens before the game proper (the copyright screen at boot or after a soft reset, the
+     * title screen, the CONTINUE / NEW GAME menu): the save in RAM is not yet the game being played (FR / LG load it
+     * at boot, so its party is there through the intro). Checked in a headless mGBA: boot, intro, title, CONTINUE,
+     * the field, a soft reset.
+     */
+    val preGameCb2s: Set<Long>,
 ) {
     companion object {
         val FIRERED_11 = PartyRelease(
@@ -105,6 +112,7 @@ data class PartyRelease(
             femaleText = 0x08416291, cancelText = 0x08416231, actionStrings = 0x0845A348,
             stdFrameGfx = 0x08471AAC, messagePalette = 0x08471E4C + 3 * 32, userFrame = false, messageY = 2,
             numberPad = 0x00, letterSpacing = false, noMonPalette = false,
+            preGameCb2s = setOf(0x080EC835L, 0x080EC879L, 0x08078929L, 0x08078BB1L, 0x0800C315L, 0x0800C2E9L),
         )
         val LEAFGREEN_11 = PartyRelease(
             party = 0x02024284, partyCount = 0x02024029, partyMenu = 0x0203B0A0, partyMenuInternal = 0x0203B09C, partyMenuBoxes = 0x0203B0B4,
@@ -121,6 +129,7 @@ data class PartyRelease(
             femaleText = 0x084160CD, cancelText = 0x0841606D, actionStrings = 0x08459D78,
             stdFrameGfx = 0x08471398, messagePalette = 0x08471738 + 3 * 32, userFrame = false, messageY = 2,
             numberPad = 0x00, letterSpacing = false, noMonPalette = false,
+            preGameCb2s = setOf(0x080EC80DL, 0x080EC851L, 0x08078929L, 0x08078BB1L, 0x0800C315L, 0x0800C2E9L),
         )
         val EMERALD = PartyRelease(
             party = 0x020244EC, partyCount = 0x020244E9, partyMenu = 0x0203CEC8, partyMenuInternal = 0x0203CEC4, partyMenuBoxes = 0x0203CEDC,
@@ -137,6 +146,7 @@ data class PartyRelease(
             femaleText = 0x085E8D4B, cancelText = 0x085E8CF0, actionStrings = 0x08615AF4,
             stdFrameGfx = null, messagePalette = 0x0860F074, userFrame = true, messageY = 1,
             numberPad = 0x77, letterSpacing = true, noMonPalette = true,
+            preGameCb2s = setOf(0x0816CEADL, 0x0816CF0DL, 0x080AA7A5L, 0x080AAB2DL, 0x0802F6DDL, 0x0802F6B1L),
         )
 
         /** By the game's name in [com.khumam.gbaduo.gen3.Gen3Game.name]; null: no rebuilt party menu (the mirror). */

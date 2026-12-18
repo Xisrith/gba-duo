@@ -61,7 +61,8 @@ class PartyScreen {
      */
     fun render(battle: Gen3Battle, buffer: ByteBuffer?, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
         val reader = readerFor(battle) ?: return false
-        idleView = null // whatever the mirror session draws, the idle party is drawn afresh after it
+        idleView = null // whatever the mirror session draws, the idle party (or the placeholder) is drawn afresh after it
+        placeholderShown = false
         if (buffer == null) {
             if (showing && redraw) paint(::draw)
             return showing
@@ -141,30 +142,32 @@ class PartyScreen {
     /** OVERWORLD PARTY: the bottom screen draws something else now; the idle party is drawn afresh when it is back. */
     fun idleHidden() {
         idleView = null
+        placeholderShown = false
     }
 
     /**
      * OVERWORLD PARTY: one snapshot outside a battle (and outside the mirror): true if the bottom screen shows the idle
      * party (the six slots as the party menu draws them, no cursor, no message box, no CANCEL), faded as the game's
-     * screen is, drawn through [paint] only when what it shows changed (or [redraw]); false: not now (in a battle, no
-     * Pokémon yet, a release without the art), the bottom screen black.
+     * screen is, drawn through [paint] only when what it shows changed (or [redraw]); before the game proper or the first
+     * Pokémon the placeholder instead; false: a release without the art (the bottom screen black).
      */
     fun renderIdle(battle: Gen3Battle, buffer: ByteBuffer?, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
         val reader = readerFor(battle) ?: return false
         if (buffer == null) {
-            if (idleView != null && redraw) paint(::draw)
-            return idleView != null
+            val any = idleView != null || placeholderShown
+            if (any && redraw) paint(::draw)
+            return any
         }
-        if (!reader.idle(buffer)) {
-            idleView = null
-            return false
-        }
+        loaded.step(reader.stage(buffer))
         // A battle setting up or ending (in a battle, not on its scene): what shows stays, this picture or the battle
         // UI as it faded out (the game's screen is black meanwhile, its palettes not always).
         if (reader.inBattle(buffer)) {
-            if (idleView != null && redraw) paint(::draw)
+            if ((idleView != null || placeholderShown) && redraw) paint(::draw)
             return true
         }
+        // Before the game proper (boot, intro, title, its menus; after a soft reset) or before the first Pokémon.
+        if (!loaded.loaded || !reader.idle(buffer)) return renderPlaceholder(battle, buffer, redraw, paint)
+        placeholderShown = false
         var view = reader.readIdle(buffer, acceptTorn = idleTorn >= TORN_SNAPSHOTS)
         idleTorn = if (view == null) idleTorn + 1 else 0
         if (view == null) view = idleView ?: return false // caught mid-copy: what shows stays
@@ -181,6 +184,33 @@ class PartyScreen {
             idleView = view
         }
         // The picture is the idle party's now: the menu's next one is drawn afresh.
+        shown = null
+        showing = false
+        return true
+    }
+
+    /** Whether the game being played is loaded (the idle party shows only then). */
+    private val loaded = GameLoaded()
+    private var placeholderShown = false
+
+    /**
+     * The placeholder (option B: the party menu's background with its closed Poké Ball in the middle), faded as the
+     * game's screen is: the bottom screen is in use, with nothing to show yet. Built once; drawn again only when the
+     * game's fade changes (or [redraw]).
+     */
+    private fun renderPlaceholder(battle: Gen3Battle, buffer: ByteBuffer, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
+        val b = builder ?: return false
+        val fade = battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+        if (!placeholderShown || fade != shownFade || redraw) {
+            if (!placeholderShown) {
+                bitmap.setPixels(b.placeholder(ball = true), 0, PartyScreenBuilder.WIDTH, 0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
+                edge = b.pixels[0]
+            }
+            shownFade = fade
+            paint(::draw)
+        }
+        placeholderShown = true
+        idleView = null
         shown = null
         showing = false
         return true

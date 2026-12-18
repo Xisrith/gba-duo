@@ -209,8 +209,8 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
             afterMirror = false
         }
         val next = if (candidateCount >= SCREEN_CHANGE_SNAPSHOTS) candidate else shown
-        // ---- OVERWORLD PARTY (gen3/party/PartyScreen.kt): outside the battle scene the idle party, faded with the game,
-        // (false: no Pokémon yet, black).
+        // ---- OVERWORLD PARTY (gen3/party/PartyScreen.kt): outside the battle scene the idle party (before the game proper
+        // or the first Pokémon the placeholder), faded with the game (false: a release without the party art, black).
         if (next == null && party.renderIdle(battle, buffer, redraw) { draw -> target.draw(draw) }) {
             shown = null
             redraw = false

@@ -31,6 +31,24 @@ class PartyScreenBuilder(private val art: PartyArt) {
         return pixels
     }
 
+    /**
+     * The placeholder for a bottom screen with nothing to show yet (before the game proper, before the first Pokémon):
+     * the party menu's own background, with ([ball]) its closed Poké Ball in the middle.
+     */
+    fun placeholder(ball: Boolean): IntArray {
+        drawBackground()
+        // The background's empty button where CANCEL goes would read as a button: the panel's stripes from beside it.
+        for (y in CANCEL_Y - 8 until CANCEL_Y + 24) for (x in CANCEL_X + RIGHT_END_DX - 8 until WIDTH) {
+            pixels[y * WIDTH + x] = pixels[y * WIDTH + x - PILL_SHIFT]
+        }
+        if (ball) {
+            // The ball (12 pixels in from its sprite's corner each way) in the middle of the striped panel (14..213 x 6..154).
+            val s = SpriteView((PANEL_LEFT + WIDTH) / 2 - BALL_MIDDLE, (PANEL_TOP + PANEL_BOTTOM) / 2 - BALL_MIDDLE, 0, true)
+            sprite(s, art.pokeball, art.pokeballPalette, BALL, BALL, 0, 0)
+        }
+        return pixels
+    }
+
     // ---- BG1: the background, with the cut --------------------------------------------------------------------
 
     private fun drawBackground() {
@@ -289,6 +307,12 @@ class PartyScreenBuilder(private val art: PartyArt) {
         const val WIDTH = 213
         const val HEIGHT = 160
         private const val GBA_WIDTH = 240
+        private const val BALL = 32
+        private const val PILL_SHIFT = 64
+        private const val BALL_MIDDLE = 12
+        private const val PANEL_LEFT = 14
+        private const val PANEL_TOP = 6
+        private const val PANEL_BOTTOM = 154
 
         /** The left column (slot 0) moves left by 2; the right column by 3 up to its cut, by 27 after it. */
         const val LEFT_DX = -2

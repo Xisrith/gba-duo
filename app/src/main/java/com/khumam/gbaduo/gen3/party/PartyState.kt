@@ -198,6 +198,20 @@ class PartyReader(private val release: PartyRelease, private val art: PartyArt?,
      */
     fun idle(snapshot: ByteBuffer): Boolean = Ram(snapshot).u8(release.partyCount) in 1..6
 
+    /**
+     * How far the game is, for the idle party ([GameStage]): before the game proper (callback2 0 at a reset, or one of
+     * [PartyRelease.preGameCb2s]), in the field (the overworld, or a battle's scene: only a loaded game gets there),
+     * or elsewhere (on the way between, or a screen over the field).
+     */
+    fun stage(snapshot: ByteBuffer): GameStage {
+        val cb2 = Ram(snapshot).u32(gMain + 4)
+        return when {
+            cb2 == 0L || cb2 in release.preGameCb2s -> GameStage.PRE_GAME
+            cb2 == game.menus?.overworldCb2 || cb2 == game.battleMainCb2 -> GameStage.FIELD
+            else -> GameStage.OTHER
+        }
+    }
+
     /** gMain.inBattle: a battle is on (setting up, running or ending). */
     fun inBattle(snapshot: ByteBuffer): Boolean = Ram(snapshot).u8(gMain + game.inBattleOffset) and 0x02 != 0
 
@@ -413,5 +427,26 @@ object PartyPolicy {
         mode == PartyMode.KEEP && showing -> PartyAction.DRAW
         involved && (fade >= MenuFade.FULL || (!scene.inMenu && scene.home)) -> PartyAction.FILL
         else -> PartyAction.MIRROR
+    }
+}
+
+/** See [PartyReader.stage]. */
+enum class GameStage { PRE_GAME, FIELD, OTHER }
+
+/**
+ * Whether the game being played is loaded (render thread): set once the game reaches the field, cleared on the screens
+ * before the game proper (boot, intro, title, CONTINUE / NEW GAME, and so after a soft reset). Between the two (a warp,
+ * a screen over the field) it stays as it was. Pure logic.
+ */
+class GameLoaded {
+    var loaded = false
+        private set
+
+    fun step(stage: GameStage) {
+        when (stage) {
+            GameStage.PRE_GAME -> loaded = false
+            GameStage.FIELD -> loaded = true
+            GameStage.OTHER -> Unit
+        }
     }
 }

@@ -22,7 +22,7 @@ class PartyScreenRomTest {
     private val captures = File(System.getenv("GEN3_CAPTURES") ?: "missing")
     private val mocks = System.getenv("PARTY_MOCKS")?.let { File(it) }
 
-    private class Setup(val reader: PartyReader, val builder: PartyScreenBuilder)
+    private class Setup(val reader: PartyReader, val builder: PartyScreenBuilder, val art: PartyArt)
 
     private fun setup(file: String, code: String, revision: Int): Setup? {
         val bytes = File(roms, file).takeIf { it.isFile }?.readBytes() ?: return null
@@ -36,7 +36,7 @@ class PartyScreenRomTest {
         val ui = game.ui ?: return null
         val art = PartyArt.load(release, ui, battle.assets ?: return null, rom)
         assertNotNull("${game.name}: party art", art)
-        return Setup(PartyReader(release, art!!, game, ui.saveBlock2Ptr), PartyScreenBuilder(art))
+        return Setup(PartyReader(release, art!!, game, ui.saveBlock2Ptr), PartyScreenBuilder(art), art)
     }
 
     private fun snapshot(name: String): ByteBuffer? = File(captures, "$name.snap").takeIf { it.isFile }?.let { ByteBuffer.wrap(it.readBytes()) }
@@ -45,7 +45,10 @@ class PartyScreenRomTest {
     private fun frame(name: String): IntArray? = File(captures, "$name.png").takeIf { it.isFile }?.let { Png.read(it) }
 
     private fun writeMock(name: String, pixels: IntArray) {
-        val dir = mocks ?: return
+        writeMockTo(mocks ?: return, name, pixels)
+    }
+
+    private fun writeMockTo(dir: File, name: String, pixels: IntArray) {
         dir.mkdirs()
         val scale = 6
         val out = IntArray(1280 * 960)
@@ -201,6 +204,56 @@ class PartyScreenRomTest {
         assertTrue("$prefix: overworld snapshots", n == 3)
     }
 
+    /**
+     * Boot, intro, title, CONTINUE, the field, a soft reset (gba-duo-research partyui/bootsnap.py): the game counts as
+     * loaded from the field until the copyright screen of the reset, though FR / LG hold the save's party from boot.
+     */
+    private fun stages(prefix: String, s: Setup) {
+        val loaded = GameLoaded()
+        val expect = listOf("boot_copyright" to false, "boot_intro" to false, "boot_title" to false, "boot_menu" to false,
+            "boot_field" to true, "reset_copyright" to false, "reset_intro" to false)
+        var n = 0
+        for ((name, want) in expect) {
+            val snap = snapshot("${prefix}_$name") ?: continue
+            n++
+            loaded.step(s.reader.stage(snap))
+            assertEquals("$prefix $name loaded", want, loaded.loaded)
+        }
+        assertEquals("$prefix boot snapshots", expect.size, n)
+    }
+
+    /** The placeholder options for the user (PLACEHOLDER_MOCKS): A the background, B with the Pok00e9 Ball, C one colour. */
+    private fun placeholders(prefix: String, s: Setup, art: PartyArt) {
+        val dir = System.getenv("PLACEHOLDER_MOCKS") ?: return
+        val save = { name: String, px: IntArray -> writeMockTo(File(dir), name, px) }
+        save("${prefix}_A_background", s.builder.placeholder(ball = false).copyOf())
+        save("${prefix}_B_background_ball", s.builder.placeholder(ball = true).copyOf())
+        save("${prefix}_C_colour", IntArray(PartyScreenBuilder.WIDTH * PartyScreenBuilder.HEIGHT) { PartyScreenBuilder.rgb(art.bgPalette[PARTY_BASE]) })
+    }
+
+    @Test
+    fun stagesAndPlaceholderFireRed() {
+        val s = setup("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1)
+        assumeTrue(s != null && snapshot("party_firered_boot_field") != null)
+        stages("party_firered", s!!)
+        placeholders("firered", s, s.art)
+    }
+
+    @Test
+    fun stagesAndPlaceholderEmerald() {
+        val s = setup("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0)
+        assumeTrue(s != null && snapshot("party_emerald_boot_field") != null)
+        stages("party_emerald", s!!)
+        placeholders("emerald", s, s.art)
+    }
+
+    @Test
+    fun stagesLeafGreen() {
+        val s = setup("Pokemon - LeafGreen Version (USA, Europe) (Rev 1).gba", "BPGE", 1)
+        assumeTrue(s != null && snapshot("party_leafgreen_boot_field") != null)
+        stages("party_leafgreen", s!!)
+    }
+
     @Test
     fun idleFireRed() {
         val s = setup("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1)
@@ -234,6 +287,9 @@ class PartyScreenRomTest {
 }
 
 /** Just enough PNG for the tests: 8-bit RGB, written unfiltered; read back the same way (the research scripts' own). */
+/** The party background's base colour (BG colour 19, the mirror's padding for the party menu). */
+private const val PARTY_BASE = 19
+
 object Png {
     fun read(file: File): IntArray {
         val d = file.readBytes()
