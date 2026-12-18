@@ -201,6 +201,8 @@ class PartyScreen {
     private fun renderPlaceholder(battle: Gen3Battle, buffer: ByteBuffer, redraw: Boolean, paint: ((Canvas) -> Unit) -> Unit): Boolean {
         val b = builder ?: return false
         val fade = battle.game.menus?.let { MenuFade.of(buffer, it.paletteFade) } ?: MenuFade.CLEAR
+            // The intro's flashes to white are its scenes' own: before the game proper only the fades to black.
+            .let { if (it.white && !loaded.loaded) MenuFade.CLEAR else it }
         if (!placeholderShown || fade != shownFade || redraw) {
             if (!placeholderShown) {
                 bitmap.setPixels(b.placeholder(ball = true), 0, PartyScreenBuilder.WIDTH, 0, 0, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
