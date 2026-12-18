@@ -1,7 +1,7 @@
 package com.khumam.gbaduo.emu
 
 /**
- * Keeps game.lua's `split()` answer steady: a band is taken after [ON_FRAMES] loops in a row asking for the same one,
+ * Keeps the Gen III battle cut steady: a band is taken after [ON_FRAMES] loops in a row asking for the same one,
  * and dropped (or changed) after [OFF_FRAMES] loops in a row asking for something else, so a single odd frame (a fade,
  * a menu opening for a moment) never flips the screens back and forth. Emu thread only.
  *

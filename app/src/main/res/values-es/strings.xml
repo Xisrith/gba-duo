@@ -100,7 +100,6 @@
     <string name="tilt_label">Tilt-shift: %s</string>
     <string name="scale_label_on">Escalado entero: Sí</string>
     <string name="scale_label_off">Escalado entero: No</string>
-    <string name="wide_unavailable">El pack de este juego no tiene vista ampliada.</string>
     <string name="settings_title">Ajustes</string>
     <string name="rom_folders_summary">Dónde busca GBADuo los juegos</string>
     <string name="about_title">Acerca de</string>
@@ -293,7 +292,7 @@
     <string name="about_support">Apoyar en Ko-fi</string>
     <string name="kofi_url">https://ko-fi.com/khumam</string>
     <string name="about_credits_title">Hecho con</string>
-    <string name="about_credits">mGBA (MPL 2.0) emula los juegos. Lua 5.4 (MIT) ejecuta los scripts de los packs companion. rcheevos (MIT) gestiona RetroAchievements. Fuentes: Silkscreen e IBM Plex Mono (SIL Open Font License 1.1).</string>
+    <string name="about_credits">mGBA (MPL 2.0) emula los juegos. rcheevos (MIT) gestiona RetroAchievements. Fuentes: Silkscreen e IBM Plex Mono (SIL Open Font License 1.1).</string>
     <string name="ra_points_label">Puntos</string>
     <string name="ra_player_label">Jugador</string>
     <string name="save_folder_title">Carpeta de partidas</string>

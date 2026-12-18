@@ -44,27 +44,6 @@ set(SKIP_INSTALL_ALL    ON  CACHE BOOL "" FORCE)
 add_subdirectory("${MGBA_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/mgba" EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------------------
-# Vendored Lua 5.4.7 (plain source tree, not a submodule — see engine/lua).
-# Compiled generic/ANSI (no LUA_USE_* define): no dynamic C module loading,
-# no OS-specific features. lua.c/luac.c are the standalone CLI tools (each has
-# its own main()) and are excluded from the library.
-# ---------------------------------------------------------------------------
-get_filename_component(LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../engine/lua" ABSOLUTE)
-
-if(NOT EXISTS "${LUA_DIR}/src/lua.h")
-    message(FATAL_ERROR "Lua source missing at ${LUA_DIR}")
-endif()
-
-file(GLOB LUA_SOURCES "${LUA_DIR}/src/*.c")
-list(FILTER LUA_SOURCES EXCLUDE REGEX "/lua\\.c$|/luac\\.c$")
-
-add_library(lua STATIC ${LUA_SOURCES})
-target_include_directories(lua PUBLIC "${LUA_DIR}/src")
-# lstrlib.c's pattern matcher calls this (script.c) so a pathological pattern can't
-# run past the script's time budget (local patch to the vendored source).
-target_compile_definitions(lua PRIVATE LUA_PATTERN_STEP_HOOK=gbaduo_pattern_step)
-
-# ---------------------------------------------------------------------------
 # Vendored rcheevos 12.5.0 (RetroAchievements runtime, MIT — see engine/rcheevos).
 # rc_client + rapi + rhash for ROM files. Left out: disc / encrypted / zip hashing
 # (GBA and GB/GBC hash the ROM itself), RAIntegration (Windows) and the libretro
@@ -98,7 +77,7 @@ target_compile_definitions(rcheevos PUBLIC
 # glslang + SPIRV-Cross (vendored under engine/) for the libretro slang shader chain.
 include("${CMAKE_CURRENT_SOURCE_DIR}/slang_toolchain.cmake")
 
-add_library(gbaduo SHARED core.c battle_top.c script.c memwrite.c wide.c achievements.c layers.c snapshot.c
+add_library(gbaduo SHARED core.c battle_top.c achievements.c snapshot.c
     slang_source.cpp slang_preset.cpp slang_translate.cpp slang_chain_plan.cpp slang_chain.cpp slang_jni.cpp)
 
 target_compile_definitions(gbaduo PRIVATE USE_PTHREADS M_CORE_GBA M_CORE_GB)
@@ -106,7 +85,6 @@ target_compile_definitions(gbaduo PRIVATE USE_PTHREADS M_CORE_GBA M_CORE_GB)
 target_include_directories(gbaduo PRIVATE
     "${MGBA_DIR}/include"
     "${MGBA_DIR}/src"
-    "${CMAKE_CURRENT_BINARY_DIR}/mgba/include"
-    "${LUA_DIR}/src")
+    "${CMAKE_CURRENT_BINARY_DIR}/mgba/include")
 
-target_link_libraries(gbaduo mgba lua rcheevos slang_toolchain GLESv3 android log)
+target_link_libraries(gbaduo mgba rcheevos slang_toolchain GLESv3 android log)

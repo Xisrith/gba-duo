@@ -127,8 +127,6 @@ class PlayerActivity : Activity() {
         gameView.setIntegerScaling(ScaleSettings.integer(this))
         gameView.setAspectRatio(AspectSettings.default(this))
         gameView.setTiltShift(TiltShiftSettings.default(this))
-        val ambientOn = storage.settings.getString(GameSettingsKeys.AMBIENT) == GameSettingsKeys.AMBIENT_ON
-        gameView.setAmbient(ambientOn)
         val cheatAccess = HardcoreMode.cheatAccess(this)
         emu = EmuThread(romBytes, storage.saveFile.absolutePath, gameView, audioOut, input, cheatAccess.generation)
         emu.hardcore = hardcore

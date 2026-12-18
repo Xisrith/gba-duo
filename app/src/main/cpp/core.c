@@ -15,20 +15,14 @@
 #include <mgba-util/vfs.h>
 
 #include "battle_top.h"
-#include "bus.h"
-#include "layers.h"
-#include "script.h"
+#include "frame.h"
 #include "snapshot.h"
-#include "wide.h"
 
 #define LOG_TAG "GBADuoCore"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
 #define AUDIO_SAMPLE_RATE 32768
-
-/* Frames the margins stay as last painted once the world stops matching, before they go black. */
-#define WIDE_FREEZE_FRAMES 30
 
 struct GbaDuoState {
     struct mCore* core;
@@ -38,17 +32,6 @@ struct GbaDuoState {
     size_t videoBufferBytes;
     unsigned videoWidth;
     unsigned videoHeight;
-    /* Wide view (GBA only): the frame sits [wideLeft] columns and [wideTop] rows into a [videoWidth] x [videoHeight] picture
-     * (the middle, unless a map edge is near: see wide_clamp_frame). */
-    unsigned wideLeft;
-    unsigned wideTop;
-    struct WideGate wideGate;
-    float wideMatch;
-    bool wideBlank;           /* the margins are already zeroed */
-    unsigned wideHiddenFrames; /* frames in a row the gate kept the margins from being repainted */
-    float wideCoverage;       /* share of the margin area inside the map (see wide_coverage) */
-    unsigned wideProbeW, wideProbeH; /* at 240x160: the size Wide view would draw, for [probe_wide]; 0 = not wanted */
-    int wideErrorLogCountdown;
     void* romBuffer;
     size_t romSize;
     /* Rewind (see setRewind): a state before each frame, kept as diffs on mGBA's own diffing thread. */
@@ -58,7 +41,6 @@ struct GbaDuoState {
      * g_splitBand for the other screen. 0 = off. */
     unsigned splitY;
     unsigned splitH;
-    uint32_t splitSeq; /* counts bands written, so the other screen knows a new one is there */
     /* Battle top (GBA only, see setBattleTop): how the next Gen III battle split widens its picture (period 0 = not);
      * battleTop: the split in effect is widened (BATTLE_TOP_W x BATTLE_TOP_H, see battle_top.h). */
     struct BattleTopLook battleLook;
@@ -77,11 +59,11 @@ struct GbaDuoState {
 
 static struct GbaDuoState g_state;
 
-/* While the picture is bigger than the game's frame, mGBA draws the frame here and paint_wide_margins() puts it into the picture. */
-static color_t g_wideStage[WIDE_FRAME_W * WIDE_FRAME_H];
+/* While split, mirrored or held, mGBA draws the frame here instead of into the picture (see route_video). */
+static color_t g_stage[FRAME_W * FRAME_H];
 
-/* While split: the band cut off the bottom of the frame, WIDE_FRAME_W wide, opaque. */
-static color_t g_splitBand[WIDE_FRAME_W * WIDE_FRAME_H];
+/* While split: the band cut off the bottom of the frame, FRAME_W wide, opaque. While mirrored: the whole frame. */
+static color_t g_splitBand[FRAME_W * FRAME_H];
 
 /** The loaded ROM's bytes (for achievements.c's RetroAchievements hash); NULL when none. */
 const void* gbaduo_rom(size_t* size) {
@@ -91,34 +73,13 @@ const void* gbaduo_rom(size_t* size) {
     return g_state.core ? g_state.romBuffer : NULL;
 }
 
-/** Used by script.c's mem.* Lua API; NULL when no ROM is loaded. */
+/** The loaded core, for achievements.c; NULL when no ROM is loaded. */
 struct mCore* gbaduo_active_core(void) {
     return g_state.core;
 }
 
-/* ---- bus.h backend: script.c's mem.* and gfx.* go through these ---------------- */
-
-int gbaduo_bus_platform(void) {
-    if (!g_state.core) {
-        return GBADUO_BUS_NONE;
-    }
-    return g_state.core->platform(g_state.core) == mPLATFORM_GBA ? GBADUO_BUS_GBA : GBADUO_BUS_GB;
-}
-
-uint8_t gbaduo_bus_read8(uint32_t address) {
-    return g_state.core ? (uint8_t) g_state.core->rawRead8(g_state.core, address, -1) : 0;
-}
-
-uint16_t gbaduo_bus_read16(uint32_t address) {
-    return g_state.core ? (uint16_t) g_state.core->rawRead16(g_state.core, address, -1) : 0;
-}
-
-uint32_t gbaduo_bus_read32(uint32_t address) {
-    return g_state.core ? (uint32_t) g_state.core->rawRead32(g_state.core, address, -1) : 0;
-}
-
-/* mGBA names a GBA game "AGB-BPRE"; the app (library, manifests, the docs' `game.code`) uses the bare "BPRE".
- * GB / GBC codes keep their "DMG-" / "CGB-" prefix, as manifests write them. */
+/* mGBA names a GBA game "AGB-BPRE"; the app (library, Gen III detection) uses the bare "BPRE".
+ * GB / GBC codes keep their "DMG-" / "CGB-" prefix. */
 static void game_code(char out[9]) {
     memset(out, 0, 9);
     if (!g_state.core) return;
@@ -126,26 +87,6 @@ static void game_code(char out[9]) {
     out[8] = '\0';
     if (memcmp(out, "AGB-", 4) == 0) {
         memmove(out, out + 4, 5);
-    }
-}
-
-void gbaduo_bus_game_code(char out[9]) {
-    game_code(out);
-}
-
-uint32_t gbaduo_bus_crc32(void) {
-    uint32_t crc = 0;
-    if (g_state.core) {
-        g_state.core->checksum(g_state.core, &crc, mCHECKSUM_CRC32);
-    }
-    return crc;
-}
-
-/* Unchecked: only memwrite.c calls this, after its region check. Runs on the emu
- * thread between frames (script.c's actions), so it never races mGBA. */
-void gbaduo_bus_write8(uint32_t address, uint8_t value) {
-    if (g_state.core) {
-        g_state.core->rawWrite8(g_state.core, address, -1, value);
     }
 }
 
@@ -187,9 +128,9 @@ Java_com_khumam_gbaduo_emu_NativeCore_load(JNIEnv* env, jobject thiz, jbyteArray
     unsigned videoWidth = 0;
     unsigned videoHeight = 0;
     core->desiredVideoDimensions(core, &videoWidth, &videoHeight);
-    /* A GBA game's buffer has room for the biggest wide view; the frame itself stays 240x160 until setWide. */
+    /* A GBA game's buffer has room for a widened battle picture; the frame itself stays 240x160 until a split. */
     bool gba = core->platform(core) == mPLATFORM_GBA;
-    size_t bufferBytes = (size_t) (gba ? WIDE_MAX_W : videoWidth) * (gba ? WIDE_MAX_H : videoHeight) * sizeof(color_t);
+    size_t bufferBytes = (size_t) (gba ? BATTLE_TOP_W : videoWidth) * (gba ? BATTLE_TOP_H : videoHeight) * sizeof(color_t);
     color_t* videoBuffer = calloc(1, bufferBytes);
     color_t* topKept = gba ? calloc(1, bufferBytes) : NULL;
     if (!videoBuffer || (gba && !topKept)) {
@@ -238,125 +179,13 @@ Java_com_khumam_gbaduo_emu_NativeCore_load(JNIEnv* env, jobject thiz, jbyteArray
     return JNI_TRUE;
 }
 
-/* ---- wide view: the margins beside the frame, from game.lua's wide() ---------- */
-
-static void blank_wide_margins(void) {
-    unsigned width = g_state.videoWidth;
-    unsigned left = g_state.wideLeft;
-    unsigned top = g_state.wideTop;
-    unsigned right = width - WIDE_FRAME_W - left;
-    for (unsigned row = 0; row < g_state.videoHeight; row++) {
-        color_t* line = g_state.videoBuffer + (size_t) row * width;
-        if (row < top || row >= top + WIDE_FRAME_H) {
-            memset(line, 0, width * sizeof(color_t));
-        } else {
-            memset(line, 0, left * sizeof(color_t));
-            memset(line + left + WIDE_FRAME_W, 0, right * sizeof(color_t));
-        }
-    }
-    g_state.wideBlank = true;
-}
-
-/* The frame mGBA drew (in the staging buffer) into the picture at ([left], [top]). */
-static void place_frame(int left, int top) {
-    int width = (int) g_state.videoWidth;
-    for (int row = 0; row < WIDE_FRAME_H; row++) {
-        memcpy(g_state.videoBuffer + (size_t) (top + row) * (size_t) width + (size_t) left,
-               g_wideStage + (size_t) row * WIDE_FRAME_W, WIDE_FRAME_W * sizeof(color_t));
-    }
-}
-
-/* After each emulated frame: ask game.lua for the world, check its prediction against the
- * edge pixels mGBA just drew (in the staging buffer), then put the frame into the picture and paint
- * the margins around it, only while the world holds up. The frame sits in the middle unless a map edge
- * is near: wide_clamp_frame() then moves it toward the edge, so the picture stays inside the map. */
-static void paint_wide_margins(void) {
-    int width = (int) g_state.videoWidth;
-    int height = (int) g_state.videoHeight;
-    int left = (int) g_state.wideLeft;
-    int top = (int) g_state.wideTop;
-    uint32_t* buf = (uint32_t*) g_state.videoBuffer;
-    const uint32_t* frame = (const uint32_t*) g_wideStage;
-
-    struct WideWorld world;
-    bool have = gbaduo_game_enabled() && gbaduo_game_wide(width, height, left, top, g_state.wideMatch, &world);
-    int newLeft = (width - WIDE_FRAME_W) / 2;
-    int newTop = (height - WIDE_FRAME_H) / 2;
-    if (!have) {
-        const char* error = gbaduo_game_last_error();
-        if (error[0] && g_state.wideErrorLogCountdown-- <= 0) {
-            g_state.wideErrorLogCountdown = 300;
-            LOGE("game.lua: %s", error);
-        }
-        g_state.wideMatch = 0.0f;
-        g_state.wideCoverage = 0.0f;
-    } else {
-        g_state.wideMatch = wide_seam_match(&world, frame, WIDE_FRAME_W, 0, 0, height > WIDE_FRAME_H);
-        wide_clamp_frame(&world, width, height, &newLeft, &newTop);
-        g_state.wideCoverage = wide_coverage(&world, newLeft, newTop, width, height);
-    }
-
-    if (!wide_gate_step(&g_state.wideGate, have, g_state.wideMatch)) {
-        /* Keep the last painted margins for a moment instead of blanking them: the app is about to zoom back to
-         * the game's own picture (a menu, a small room) and the old margins zoom out of view with it. The frame
-         * stays where those margins have it. */
-        place_frame(left, top);
-        if (g_state.wideHiddenFrames++ >= WIDE_FREEZE_FRAMES && !g_state.wideBlank) {
-            blank_wide_margins();
-        }
-        return;
-    }
-    g_state.wideHiddenFrames = 0;
-    left = newLeft;
-    top = newTop;
-    g_state.wideLeft = (unsigned) left;
-    g_state.wideTop = (unsigned) top;
-    place_frame(left, top);
-    wide_paint(&world, buf, width, left, width - WIDE_FRAME_W - left, top, height - WIDE_FRAME_H - top);
-    uint32_t alpha = frame[0] & 0xFF000000u;
-    for (int row = 0; row < height; row++) {
-        uint32_t* line = buf + (size_t) row * (size_t) width;
-        if (row < top || row >= top + WIDE_FRAME_H) {
-            for (int c = 0; c < width; c++) line[c] |= alpha;
-        } else {
-            for (int c = 0; c < left; c++) line[c] |= alpha;
-            for (int c = left + WIDE_FRAME_W; c < width; c++) line[c] |= alpha;
-        }
-    }
-    g_state.wideBlank = false;
-}
-
-/* While the picture is the game's own 240x160 but Wide view is wanted: the same question as
- * paint_wide_margins() asks, answered for the picture Wide view would draw, so the app can go back to it
- * when a world is there again (a menu or a small room has none). Paints nothing. */
-static void probe_wide(void) {
-    int width = (int) g_state.wideProbeW;
-    int height = (int) g_state.wideProbeH;
-    int left = (width - WIDE_FRAME_W) / 2;
-    int top = (height - WIDE_FRAME_H) / 2;
-    struct WideWorld world;
-    bool have = gbaduo_game_enabled() && gbaduo_game_wide(width, height, left, top, g_state.wideMatch, &world);
-    if (have) {
-        g_state.wideMatch = wide_seam_match(&world, (const uint32_t*) g_state.videoBuffer, WIDE_FRAME_W, 0, 0, false);
-        /* The frame sits where paint_wide_margins() would put it (moved toward a map edge), so a room that
-         * covers enough when painted also covers enough here and the app can leave the fallback. */
-        wide_clamp_frame(&world, width, height, &left, &top);
-        g_state.wideCoverage = wide_coverage(&world, left, top, width, height);
-    } else {
-        g_state.wideMatch = 0.0f;
-        g_state.wideCoverage = 0.0f;
-    }
-    wide_gate_step(&g_state.wideGate, have, g_state.wideMatch);
-}
-
 /* After each emulated frame while split: the top of the frame (in the staging buffer) into the picture, the band into
- * g_splitBand, made opaque (the alpha byte can carry the layer probe's depth). */
+ * g_splitBand, made opaque. */
 static void split_frame(bool top) {
     if (top && g_state.battleTop) {
         struct timespec from, to;
         clock_gettime(CLOCK_MONOTONIC, &from);
-        color_t depth = gbaduo_layers_on() ? (color_t) layers_depth_of(false, 3, 3) << 24 : 0;
-        battle_top_compose(&g_state.battleLook, g_wideStage, WIDE_FRAME_W, g_state.videoBuffer, depth);
+        battle_top_compose(&g_state.battleLook, g_stage, FRAME_W, g_state.videoBuffer, 0);
         clock_gettime(CLOCK_MONOTONIC, &to);
         g_state.battleTopNanos += (uint64_t) ((to.tv_sec - from.tv_sec) * 1000000000L + (to.tv_nsec - from.tv_nsec));
         if (++g_state.battleTopFrames == 600) {
@@ -365,62 +194,50 @@ static void split_frame(bool top) {
             g_state.battleTopFrames = 0;
         }
     } else if (top) {
-        memcpy(g_state.videoBuffer, g_wideStage, (size_t) WIDE_FRAME_W * g_state.splitY * sizeof(color_t));
+        memcpy(g_state.videoBuffer, g_stage, (size_t) FRAME_W * g_state.splitY * sizeof(color_t));
     }
-    const uint32_t* from = (const uint32_t*) (g_wideStage + (size_t) WIDE_FRAME_W * g_state.splitY);
+    const uint32_t* from = (const uint32_t*) (g_stage + (size_t) FRAME_W * g_state.splitY);
     uint32_t* to = (uint32_t*) g_splitBand;
-    size_t n = (size_t) WIDE_FRAME_W * g_state.splitH;
+    size_t n = (size_t) FRAME_W * g_state.splitH;
     for (size_t i = 0; i < n; i++) to[i] = from[i] | 0xFF000000u;
-    g_state.splitSeq++;
 }
 
 /* After each emulated frame while mirrored: the whole frame (in the staging buffer) into g_splitBand, opaque. The
  * picture is not touched. */
 static void mirror_frame(void) {
-    const uint32_t* from = (const uint32_t*) g_wideStage;
+    const uint32_t* from = (const uint32_t*) g_stage;
     uint32_t* to = (uint32_t*) g_splitBand;
-    size_t n = (size_t) WIDE_FRAME_W * WIDE_FRAME_H;
+    size_t n = (size_t) FRAME_W * FRAME_H;
     for (size_t i = 0; i < n; i++) to[i] = from[i] | 0xFF000000u;
-    g_state.splitSeq++;
 }
 
-/* Where mGBA draws: straight into the picture only while nothing else needs the frame first (split, Wide view, a
- * mirror or a hold). */
+/* Where mGBA draws: straight into the picture only while nothing else needs the frame first (a split, a mirror or a
+ * hold). */
 static void route_video(void) {
-    bool staged = g_state.splitY > 0 || g_state.mirror || g_state.hold ||
-                  g_state.videoWidth > WIDE_FRAME_W || g_state.videoHeight > WIDE_FRAME_H;
+    bool staged = g_state.splitY > 0 || g_state.mirror || g_state.hold;
     if (staged) {
-        g_state.core->setVideoBuffer(g_state.core, g_wideStage, WIDE_FRAME_W);
+        g_state.core->setVideoBuffer(g_state.core, g_stage, FRAME_W);
     } else {
         g_state.core->setVideoBuffer(g_state.core, g_state.videoBuffer, g_state.videoWidth);
     }
 }
 
 JNIEXPORT void JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_runFrame(JNIEnv* env, jobject thiz, jint keys, jboolean allowPackConfirm) {
+Java_com_khumam_gbaduo_emu_NativeCore_runFrame(JNIEnv* env, jobject thiz, jint keys) {
     if (!g_state.core) {
         return;
     }
-    // Physical input cancels the queued press. Both GB and GBA map A to bit 0.
-    if (keys != 0 || allowPackConfirm != JNI_TRUE) gbaduo_script_cancel_confirm();
-    uint32_t frameKeys = gbaduo_script_take_confirm() ? 1u : (uint32_t) keys;
-    g_state.core->setKeys(g_state.core, frameKeys);
+    g_state.core->setKeys(g_state.core, (uint32_t) keys);
     g_state.core->runFrame(g_state.core);
     if (g_state.mirror) {
         mirror_frame();
     } else if (g_state.splitY > 0) {
         split_frame(!g_state.hold);
-    } else if (g_state.hold) {
-        /* the picture stays as it is */
-    } else if (g_state.videoWidth > WIDE_FRAME_W || g_state.videoHeight > WIDE_FRAME_H) {
-        paint_wide_margins();
-    } else if (g_state.wideProbeW > 0) {
-        probe_wide();
     }
     if (gbaduo_snapshot_on()) {
         uint32_t flags = g_state.hold ? SNAP_FLAG_HOLD : 0;
         if (g_state.mirror) {
-            gbaduo_snapshot_publish(g_state.core, (const uint32_t*) g_splitBand, WIDE_FRAME_H, flags | SNAP_FLAG_MIRROR);
+            gbaduo_snapshot_publish(g_state.core, (const uint32_t*) g_splitBand, FRAME_H, flags | SNAP_FLAG_MIRROR);
         } else {
             gbaduo_snapshot_publish(g_state.core, g_state.splitY > 0 ? (const uint32_t*) g_splitBand : NULL, g_state.splitH, flags);
         }
@@ -471,23 +288,6 @@ Java_com_khumam_gbaduo_emu_NativeCore_blockCheats(JNIEnv* env, jobject thiz) {
     }
 }
 
-/* Between frames: the layer probe on or off (GBA only). While on, each frame's alpha is its depth. Returns whether it
- * runs. */
-JNIEXPORT jboolean JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_setLayerDepth(JNIEnv* env, jobject thiz, jboolean on) {
-    if (!g_state.core) return JNI_FALSE;
-    gbaduo_layers_set(g_state.core, on);
-    return gbaduo_layers_on() ? JNI_TRUE : JNI_FALSE;
-}
-
-/* out[0..1] = how far the game's floor has scrolled (see gbaduo_layers_world). */
-JNIEXPORT void JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_layerWorld(JNIEnv* env, jobject thiz, jintArray out) {
-    int32_t xy[2];
-    gbaduo_layers_world(&xy[0], &xy[1]);
-    (*env)->SetIntArrayRegion(env, out, 0, 2, (const jint*) xy);
-}
-
 JNIEXPORT jobject JNICALL
 Java_com_khumam_gbaduo_emu_NativeCore_videoBuffer(JNIEnv* env, jobject thiz) {
     if (!g_state.videoBuffer) {
@@ -496,59 +296,19 @@ Java_com_khumam_gbaduo_emu_NativeCore_videoBuffer(JNIEnv* env, jobject thiz) {
     return (*env)->NewDirectByteBuffer(env, g_state.videoBuffer, (jlong) g_state.videoBufferBytes);
 }
 
-/* Between frames: the size of the picture the core draws into (GBA only; 240x160 = off). Returns
- * the width now in effect (read the height with videoHeight). The game's frame sits in the middle; the
- * margins are painted by paint_wide_margins(). */
-JNIEXPORT jint JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_setWide(JNIEnv* env, jobject thiz, jint width, jint height) {
-    if (!g_state.core || g_state.core->platform(g_state.core) != mPLATFORM_GBA) {
-        return (jint) g_state.videoWidth;
-    }
-    if (g_state.splitY > 0 || g_state.mirror || g_state.hold) {
-        return (jint) g_state.videoWidth; /* the app ends the split (setSplit(0, 0)) and the hold first */
-    }
-    unsigned wantedW = (unsigned) (width < WIDE_FRAME_W ? WIDE_FRAME_W : width > WIDE_MAX_W ? WIDE_MAX_W : width);
-    unsigned wantedH = (unsigned) (height < WIDE_FRAME_H ? WIDE_FRAME_H : height > WIDE_MAX_H ? WIDE_MAX_H : height);
-    wantedW &= ~1u;
-    wantedH &= ~1u;
-    if (wantedW == g_state.videoWidth && wantedH == g_state.videoHeight) {
-        return (jint) wantedW;
-    }
-    unsigned left = (wantedW - WIDE_FRAME_W) / 2;
-    unsigned top = (wantedH - WIDE_FRAME_H) / 2;
-    if (wantedW > WIDE_FRAME_W || wantedH > WIDE_FRAME_H) {
-        g_state.core->setVideoBuffer(g_state.core, g_wideStage, WIDE_FRAME_W);
-    } else {
-        g_state.core->setVideoBuffer(g_state.core, g_state.videoBuffer, wantedW);
-    }
-    memset(g_state.videoBuffer, 0, g_state.videoBufferBytes);
-    g_state.videoWidth = wantedW;
-    g_state.videoHeight = wantedH;
-    g_state.wideLeft = left;
-    g_state.wideTop = top;
-    memset(&g_state.wideGate, 0, sizeof(g_state.wideGate));
-    g_state.wideMatch = 0.0f;
-    g_state.wideCoverage = 0.0f;
-    g_state.wideBlank = true;
-    g_state.wideHiddenFrames = 0;
-    return (jint) wantedW;
-}
-
 /* Between frames: split the picture (GBA only, and only while it is the game's own 240x160): the game's screen gets the
- * frame's rows [0, y), the band [y, y + h) goes to splitBuffer() for the other screen. y = 0 ends the split. Returns the
+ * frame's rows [0, y), the band [y, y + h) goes to the snapshot for the other screen. y = 0 ends the split. Returns the
  * picture's height now in effect (read the width with videoWidth). */
 JNIEXPORT jint JNICALL
 Java_com_khumam_gbaduo_emu_NativeCore_setSplit(JNIEnv* env, jobject thiz, jint y, jint h) {
     if (!g_state.core || g_state.core->platform(g_state.core) != mPLATFORM_GBA) {
         return (jint) g_state.videoHeight;
     }
-    bool want = y >= GBADUO_SPLIT_MIN_Y && h >= GBADUO_SPLIT_MIN_H && y + h <= WIDE_FRAME_H;
+    bool want = y >= SPLIT_MIN_Y && h >= SPLIT_MIN_H && y + h <= FRAME_H;
     if (g_state.mirror || g_state.hold) {
         return (jint) g_state.videoHeight; /* the picture keeps its size while held (the app asks again after) */
     }
     if (want) {
-        bool plain = g_state.splitY > 0 || (g_state.videoWidth == WIDE_FRAME_W && g_state.videoHeight == WIDE_FRAME_H);
-        if (!plain) return (jint) g_state.videoHeight; /* Wide view is drawing: no split */
         if (g_state.splitY == 0) {
             /* A battle's scene widened with its background, if asked for and the frame is a Gen III battle's. */
             g_state.battleTop = g_state.battleLook.period > 0 && y == BATTLE_TOP_SCENE_H && battle_top_ready();
@@ -556,18 +316,18 @@ Java_com_khumam_gbaduo_emu_NativeCore_setSplit(JNIEnv* env, jobject thiz, jint y
         }
         g_state.splitY = (unsigned) y;
         g_state.splitH = (unsigned) h;
-        g_state.videoWidth = g_state.battleTop ? BATTLE_TOP_W : WIDE_FRAME_W;
+        g_state.videoWidth = g_state.battleTop ? BATTLE_TOP_W : FRAME_W;
         g_state.videoHeight = g_state.battleTop ? BATTLE_TOP_H : (unsigned) y;
         route_video();
     } else if (g_state.splitY > 0) {
         g_state.splitY = 0;
         g_state.splitH = 0;
         g_state.battleTop = false;
-        g_state.videoWidth = WIDE_FRAME_W;
-        g_state.videoHeight = WIDE_FRAME_H;
+        g_state.videoWidth = FRAME_W;
+        g_state.videoHeight = FRAME_H;
         route_video();
         /* The last frame, whole, so the picture is right until the next one is drawn. */
-        memcpy(g_state.videoBuffer, g_wideStage, sizeof(g_wideStage));
+        memcpy(g_state.videoBuffer, g_stage, sizeof(g_stage));
     }
     return (jint) g_state.videoHeight;
 }
@@ -587,19 +347,7 @@ Java_com_khumam_gbaduo_emu_NativeCore_splitOn(JNIEnv* env, jobject thiz) {
     return g_state.splitY > 0 ? JNI_TRUE : JNI_FALSE;
 }
 
-/* The band (WIDE_FRAME_W wide, the split's h rows, RGBA bytes) for the other screen; see splitSeq. */
-JNIEXPORT jobject JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_splitBuffer(JNIEnv* env, jobject thiz) {
-    return (*env)->NewDirectByteBuffer(env, g_splitBand, (jlong) sizeof(g_splitBand));
-}
-
-/* How many bands split_frame() has written (wraps): a new value means a new band. */
-JNIEXPORT jint JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_splitSeq(JNIEnv* env, jobject thiz) {
-    return (jint) g_state.splitSeq;
-}
-
-/* Between frames: mirror on or off (GBA only). While on, the whole frame goes to splitBuffer() (and the snapshot, flagged
+/* Between frames: mirror on or off (GBA only). While on, the whole frame goes to the snapshot (flagged
  * SNAP_FLAG_MIRROR) for the other screen, and the picture is not touched: it stays as it was, at its size. */
 JNIEXPORT void JNICALL
 Java_com_khumam_gbaduo_emu_NativeCore_setMirror(JNIEnv* env, jobject thiz, jboolean on) {
@@ -628,38 +376,6 @@ Java_com_khumam_gbaduo_emu_NativeCore_keepTop(JNIEnv* env, jobject thiz) {
     memcpy(g_state.topKept, g_state.videoBuffer, (size_t) g_state.videoWidth * g_state.videoHeight * sizeof(color_t));
     g_state.keptWidth = g_state.videoWidth;
     g_state.keptHeight = g_state.videoHeight;
-}
-
-/* Between frames: the size Wide view would draw ([width] x [height]; 0 x 0 = Wide view not wanted), so that
- * while the picture is the game's own 240x160 the core keeps asking game.lua whether there is a world to show. */
-JNIEXPORT void JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_setWideProbe(JNIEnv* env, jobject thiz, jint width, jint height) {
-    /* Wanted when the picture would be bigger than the game's own in either direction: a square screen's extra wide
-     * view is 240 wide and only taller. */
-    bool wanted = width > WIDE_FRAME_W || height > WIDE_FRAME_H;
-    unsigned w = wanted ? (width > WIDE_FRAME_W ? (unsigned) width : WIDE_FRAME_W) : 0u;
-    unsigned h = height >= WIDE_FRAME_H ? (unsigned) height : WIDE_FRAME_H;
-    if (w == g_state.wideProbeW && h == g_state.wideProbeH) return;
-    g_state.wideProbeW = w;
-    g_state.wideProbeH = w ? h : 0u;
-    memset(&g_state.wideGate, 0, sizeof(g_state.wideGate));
-    g_state.wideMatch = 0.0f;
-    g_state.wideCoverage = 0.0f;
-}
-
-JNIEXPORT jfloat JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_wideCoverage(JNIEnv* env, jobject thiz) {
-    return (jfloat) g_state.wideCoverage;
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_wideShown(JNIEnv* env, jobject thiz) {
-    return g_state.wideGate.shown ? JNI_TRUE : JNI_FALSE;
-}
-
-JNIEXPORT jfloat JNICALL
-Java_com_khumam_gbaduo_emu_NativeCore_wideMatch(JNIEnv* env, jobject thiz) {
-    return g_state.wideMatch;
 }
 
 JNIEXPORT jint JNICALL
@@ -746,7 +462,6 @@ Java_com_khumam_gbaduo_emu_NativeCore_loadState(JNIEnv* env, jobject thiz, jstri
     if (!vf) {
         return JNI_FALSE;
     }
-    gbaduo_script_cancel_confirm();
     bool ok = mCoreLoadStateNamed(g_state.core, vf, SAVESTATE_SAVEDATA | SAVESTATE_RTC);
     vf->close(vf);
     if (ok) battle_top_restart(); /* maybe another battle, on another terrain */
@@ -783,7 +498,6 @@ Java_com_khumam_gbaduo_emu_NativeCore_rewindStep(JNIEnv* env, jobject thiz) {
     if (!g_state.core || !g_state.rewindOn) {
         return JNI_FALSE;
     }
-    gbaduo_script_cancel_confirm();
     return mCoreRewindRestore(&g_state.rewind, g_state.core) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -844,8 +558,6 @@ Java_com_khumam_gbaduo_emu_NativeCore_unload(JNIEnv* env, jobject thiz) {
     if (!g_state.core) {
         return;
     }
-    gbaduo_script_cancel_confirm();
-    gbaduo_layers_set(g_state.core, false);
     battle_top_detach();
     if (g_state.rewindOn) {
         mCoreRewindContextDeinit(&g_state.rewind);

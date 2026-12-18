@@ -193,13 +193,13 @@ class EmuThread(
                     var stepped = false
                     repeat(rewindMultiplier.coerceIn(1, MAX_REWIND_SPEED)) { if (NativeCore.rewindStep()) stepped = true }
                     if (!stepped) return@repeat
-                    NativeCore.runFrame(input.keys(), false)
+                    NativeCore.runFrame(input.keys())
                     framesRun++
                     audioOut.discard()
                     return@repeat
                 }
                 if (rewindOn) NativeCore.rewindPush()
-                NativeCore.runFrame(input.keys(), false)
+                NativeCore.runFrame(input.keys())
                 framesRun++
                 RetroAchievements.frame()
                 audioOut.pump(speed)
@@ -297,7 +297,7 @@ class EmuThread(
         val top = if (gen3Snapshots && wanted == GEN3_BAND) gen3?.game?.battleTop else null
         NativeCore.setBattleTop(top?.period ?: 0, top?.dx ?: 0, top?.dy ?: 0)
         NativeCore.setSplit(SplitGate.y(wanted), SplitGate.rows(wanted))
-        // Refused (Wide view still drawing this loop): asked again next loop.
+        // Refused (the core is mirroring): asked again next loop.
         splitApplied = if (wanted != SplitGate.NONE && !NativeCore.splitOn()) SplitGate.NONE else wanted
         val on = splitApplied != SplitGate.NONE
         gameView.setVideoSize(NativeCore.videoWidth(), NativeCore.videoHeight())
