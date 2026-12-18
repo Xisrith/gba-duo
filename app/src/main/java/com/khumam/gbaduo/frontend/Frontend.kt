@@ -37,8 +37,14 @@ interface FrontendSession {
      */
     fun afterFrames(): TopRequest
 
-    /** Bottom render thread, once: what draws the bottom screen; null leaves it black. */
+    /** Bottom render thread, once for each bottom screen opened: what draws it; null leaves it black. */
     fun newBottomPainter(): BottomPainter?
+
+    /**
+     * Emu thread, between loops: the bottom screen appeared, went away or was switched off; [screens] is how both are
+     * now. Without a bottom screen the game goes whole on the top (nothing may be cut to a screen that isn't there).
+     */
+    fun screensChanged(screens: ScreenProfile)
 
     /** Emu thread, after the last frame. */
     fun stop()

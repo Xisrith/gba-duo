@@ -20,5 +20,7 @@ object PlainFrontend : Frontend, FrontendSession {
 
     override fun newBottomPainter(): BottomPainter? = null
 
+    override fun screensChanged(screens: ScreenProfile) {}
+
     override fun stop() {}
 }

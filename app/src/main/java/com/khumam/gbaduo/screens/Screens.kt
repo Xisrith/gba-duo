@@ -16,16 +16,31 @@ object Screens {
     /** `Display.DEFAULT_DISPLAY`: the top screen. */
     const val TOP = Display.DEFAULT_DISPLAY
 
-    /** The bottom screen as Android lists it now, or null when there is none. */
+    /** The bottom screen as Android lists it now, or null when there is none or it is switched off. */
     fun bottom(context: Context): Display? {
-        val displays = context.getSystemService(DisplayManager::class.java)
-            ?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).orEmpty()
-        val id = bottomId(displays.map { it.displayId }) ?: return null
+        val displays = presentationDisplays(context)
+        val id = bottomId(displays.map { it.displayId }, offIds(displays)) ?: return null
         return displays.first { it.displayId == id }
     }
 
-    /** [presentationDisplayIds]: `DisplayManager.DISPLAY_CATEGORY_PRESENTATION`, possibly including the top screen. */
-    fun bottomId(presentationDisplayIds: List<Int>): Int? = presentationDisplayIds.firstOrNull { it != TOP }
+    /** There is a bottom screen but it is switched off (or still on its way on). */
+    fun bottomOff(context: Context): Boolean {
+        val displays = presentationDisplays(context)
+        val ids = displays.map { it.displayId }
+        return bottomId(ids) != null && bottomId(ids, offIds(displays)) == null
+    }
+
+    private fun presentationDisplays(context: Context): List<Display> = context.getSystemService(DisplayManager::class.java)
+        ?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).orEmpty().toList()
+
+    private fun offIds(displays: List<Display>) = displays.filter { it.state == Display.STATE_OFF }.map { it.displayId }
+
+    /**
+     * [presentationDisplayIds]: `DisplayManager.DISPLAY_CATEGORY_PRESENTATION`, possibly including the top screen;
+     * [offIds]: those switched off, which don't count.
+     */
+    fun bottomId(presentationDisplayIds: List<Int>, offIds: Collection<Int> = emptyList()): Int? =
+        presentationDisplayIds.firstOrNull { it != TOP && it !in offIds }
 
     /**
      * Both screens as they are now: the top one and [bottom] (null: the game has no bottom screen).

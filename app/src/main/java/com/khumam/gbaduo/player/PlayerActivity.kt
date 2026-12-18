@@ -1,8 +1,12 @@
 package com.khumam.gbaduo.player
 
 import android.app.Activity
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -31,8 +35,10 @@ import com.khumam.gbaduo.controls.ControlPrefs
 import com.khumam.gbaduo.controls.TouchControlsSettings
 import com.khumam.gbaduo.controls.HotkeyAction
 import com.khumam.gbaduo.emu.KeyResult
+import com.khumam.gbaduo.frontend.FrontendSession
 import com.khumam.gbaduo.screens.BottomScreen
 import com.khumam.gbaduo.screens.BottomSurface
+import com.khumam.gbaduo.screens.ScreenProfile
 import com.khumam.gbaduo.screens.Screens
 import com.khumam.gbaduo.storage.GameSettingsKeys
 import com.khumam.gbaduo.storage.GameStorage
@@ -52,8 +58,39 @@ class PlayerActivity : Activity() {
     private var hotkeys: HotkeyActions? = null
     private var playerNotes: PlayerNotes? = null
 
-    /** The bottom screen; null on one screen. */
+    /** The bottom screen; null on one screen, and while the bottom screen is off or gone. */
     private var bottomScreen: BottomScreen? = null
+
+    /** What the bottom screen shows; written on the main thread, read by the emu thread as the frontend starts. */
+    @Volatile private var bottomSurface: BottomSurface? = null
+
+    /** The game's frontend once the emu thread has started it (the emu thread writes it). */
+    @Volatile private var session: FrontendSession? = null
+
+    /** Both screens as the game has them now (main thread). */
+    private lateinit var screens: ScreenProfile
+
+    /** The bottom screen coming, going, or being switched off or on while the game runs. */
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = displayEvent()
+        override fun onDisplayRemoved(displayId: Int) = displayEvent()
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Screens.TOP) displayEvent()
+        }
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Looks again a moment after a display event while the bottom screen is there but off: a screen switched back on
+     * comes back as "added" while still off, and Android does not always send the change to on that follows (GammaOS
+     * on the Retroid Pocket Duo Lite drops it every other time).
+     */
+    private val recheck = Runnable {
+        rechecks++
+        updateBottomScreen()
+    }
+    private var rechecks = 0
     private var achievementPopups: AchievementPopups? = null
     private var saveMirror: SaveMirror? = null
     private var perfOverlay: PerfOverlayView? = null
@@ -145,7 +182,13 @@ class PlayerActivity : Activity() {
             // After the core is unloaded, so the save it writes on the way out is included.
             emu.onStopped = { mirror.finish() }
         }
-        openBottomScreen()
+        screens = openBottomScreen(Screens.bottom(this))
+        emu.screens = screens
+        emu.onFrontendStarted = { started ->
+            session = started
+            bottomSurface?.show(started)
+        }
+        getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, mainHandler)
         emu.start()
         perfOverlay = PerfOverlayView(findViewById(android.R.id.content) as android.widget.FrameLayout, PerfOverlaySettings.default(this)) { emu.framesRun }
             .also { it.attach() }
@@ -156,17 +199,45 @@ class PlayerActivity : Activity() {
     }
 
     /**
-     * The bottom screen, when the device has one: what the game's frontend draws there ([BottomSurface], on its own
-     * thread), black for a game whose frontend draws nothing. Gives the emu thread both screens' profile.
+     * The bottom screen on [display] (null: none): what the game's frontend draws there ([BottomSurface], on its own
+     * thread), black for a game whose frontend draws nothing. Returns both screens as the game has them now (no bottom
+     * screen when it could not open).
      */
-    private fun openBottomScreen() {
-        emu.screens = Screens.profile(this, null)
-        val display = Screens.bottom(this) ?: return
+    private fun openBottomScreen(display: Display?): ScreenProfile {
         val profile = Screens.profile(this, display)
+        if (display == null) return profile
         val surface = BottomSurface(this, profile.bottomScale!!)
-        bottomScreen = BottomScreen.open(this, display, surface, onKey = ::handleKeyEvent) ?: return
-        emu.screens = profile
-        emu.onFrontendStarted = surface::show
+        bottomScreen = BottomScreen.open(this, display, surface, onKey = ::handleKeyEvent)
+            ?: return Screens.profile(this, null)
+        bottomSurface = surface
+        session?.let(surface::show)
+        return profile
+    }
+
+    /** A display came, went, or changed: a fresh round of [recheck]s. */
+    private fun displayEvent() {
+        rechecks = 0
+        updateBottomScreen()
+    }
+
+    /**
+     * After a display came, went, or was switched off or on: the bottom screen opened, closed or opened again (another
+     * size) as needed, and the frontend told. Waits while the game is in the background ([onStart] catches up).
+     */
+    private fun updateBottomScreen() {
+        if (bottomAway || isFinishing || isDestroyed) return
+        val display = Screens.bottom(this)
+        mainHandler.removeCallbacks(recheck)
+        if (display == null && Screens.bottomOff(this) && rechecks < RECHECKS) {
+            mainHandler.postDelayed(recheck, RECHECK_MS)
+        }
+        val now = Screens.profile(this, display)
+        if (now == screens && (bottomScreen != null) == (display != null)) return
+        bottomScreen?.dismiss()
+        bottomScreen = null
+        bottomSurface = null
+        screens = openBottomScreen(display)
+        emu.screensChanged(screens)
     }
 
     /** Settings > Controller > Touch controller: the on-screen GBA buttons, just above the game picture. */
@@ -259,21 +330,26 @@ class PlayerActivity : Activity() {
         if (!hasFocus && ::input.isInitialized) input.releaseAll()
     }
 
-    /** True while the bottom screen is put away because the game left the foreground (Home). */
+    /** True while the game is in the background (Home) and the bottom screen put away with it. */
     private var bottomAway = false
 
     /** Home or the menu button: the game goes to the background, so the bottom screen goes with it instead of staying on. */
     override fun onStop() {
-        bottomScreen?.let { it.hide(); bottomAway = true }
+        bottomScreen?.hide()
+        bottomAway = true
         super.onStop()
     }
 
-    /** Back in the foreground: bring the bottom screen back. */
+    /** Back in the foreground: bring the bottom screen back, and catch up with a display that came or went meanwhile. */
     override fun onStart() {
         super.onStart()
         if (!bottomAway) return
         bottomAway = false
-        if (bottomScreen?.reshow() == false) bottomScreen = null
+        if (bottomScreen?.reshow() == false) {
+            bottomScreen = null
+            bottomSurface = null
+        }
+        if (::screens.isInitialized) displayEvent()
     }
 
     override fun onPause() {
@@ -295,6 +371,8 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
+        mainHandler.removeCallbacks(recheck)
         stopHardcoreObserver?.invoke()
         achievementPopups?.detach()
         playerNotes?.remove()
@@ -311,5 +389,9 @@ class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_ROM_URI = "rom_uri"
         const val EXTRA_ROM_FILE_NAME = "rom_file_name"
+
+        /** How often and how far apart [recheck] looks again: 3 seconds in all. */
+        private const val RECHECKS = 12
+        private const val RECHECK_MS = 250L
     }
 }

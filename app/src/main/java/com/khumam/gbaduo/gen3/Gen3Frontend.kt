@@ -3,12 +3,12 @@ package com.khumam.gbaduo.gen3
 import android.util.Log
 import com.khumam.gbaduo.emu.SplitGate
 import com.khumam.gbaduo.frontend.BottomPainter
+import com.khumam.gbaduo.frontend.BottomTarget
 import com.khumam.gbaduo.frontend.Frontend
 import com.khumam.gbaduo.frontend.FrontendSession
 import com.khumam.gbaduo.frontend.LoadedGame
 import com.khumam.gbaduo.frontend.TopFit
 import com.khumam.gbaduo.frontend.TopRequest
-import com.khumam.gbaduo.frontend.plain.PlainFrontend
 import com.khumam.gbaduo.screens.GbaSize
 import com.khumam.gbaduo.screens.ScreenProfile
 
@@ -21,25 +21,28 @@ import com.khumam.gbaduo.screens.ScreenProfile
 class Gen3Frontend private constructor(private val game: Gen3Game) : Frontend {
 
     override fun start(game: LoadedGame, screens: ScreenProfile): FrontendSession {
-        if (screens.bottom == null) return PlainFrontend.start(game, screens)
-        val started = System.nanoTime()
-        // The battle UI's art, read from the ROM once now: the bottom screen builds every picture from it.
-        val battle = Gen3Battle.load(this.game, game.read8) { address, length -> Gen3Native.romBytes(address, length) }
-        val ms = (System.nanoTime() - started) / 1_000_000
-        Log.i(TAG, "Gen III frontend: ${this.game.name}, art ${if (battle.assets != null) "loaded" else "not mapped"} in $ms ms")
         val widen = widenFor(this.game.battleTop, screens.topCanvas)
         if (this.game.battleTop != null && widen == null) {
             Log.i(TAG, "battle top: the top is ${screens.topCanvas.width}x${screens.topCanvas.height}, narrower than the widened picture: the scene alone")
         }
-        return Session(battle, widen, game.read8, game.read32)
+        if (screens.bottom == null) Log.i(TAG, "Gen III frontend: ${this.game.name}, no bottom screen yet")
+        return Session(this.game, widen, game.read8, game.read32).also { it.screensChanged(screens) }
     }
 
+    /**
+     * While there is no bottom screen the game is whole on the top, as any other game; the art is read from the ROM the
+     * first time there is one (at the start, or when the bottom screen comes on).
+     */
     private class Session(
-        private val battle: Gen3Battle,
+        private val game: Gen3Game,
         widen: BattleTop?,
         private val read8: (Long) -> Int,
         private val read32: (Long) -> Long,
     ) : FrontendSession {
+        /** Written on the emu thread, read by the bottom screen's painter. */
+        @Volatile private var battle: Gen3Battle? = null
+        private var bottom = false
+
         /** The game's full-screen menus on the bottom screen while the top holds. */
         private val menuMirror = MenuMirror()
         private val requests = TopRequests(widen)
@@ -47,24 +50,68 @@ class Gen3Frontend private constructor(private val game: Gen3Game) : Frontend {
 
         override val topFit = TopFit.FIT_HEIGHT
 
+        override fun screensChanged(screens: ScreenProfile) {
+            bottom = screens.bottom != null
+            if (bottom && battle == null) {
+                val started = System.nanoTime()
+                // The battle UI's art, read from the ROM once now: the bottom screen builds every picture from it.
+                val loaded = Gen3Battle.load(game, read8) { address, length -> Gen3Native.romBytes(address, length) }
+                val ms = (System.nanoTime() - started) / 1_000_000
+                Log.i(TAG, "Gen III frontend: ${game.name}, art ${if (loaded.assets != null) "loaded" else "not mapped"} in $ms ms")
+                battle = loaded
+            }
+            if (!bottom) snapshot(false)
+        }
+
         /**
          * After the frames of one loop: whether the last frame is a battle scene (the split), and the full-screen
-         * menus, into [menuMirror]. The snapshot channel starts with the first loop's.
+         * menus, into [menuMirror]. The snapshot channel runs while there is a bottom screen.
          */
         override fun afterFrames(): TopRequest {
-            if (!snapshots) {
-                snapshots = true
-                Gen3Native.snapshotEnable(true)
-            }
+            val battle = battle
+            if (!bottom || battle == null) return requests.whole
+            snapshot(true)
             val scene = battle.isBattleScene(read8, read32)
             battle.stepMenus(menuMirror, read8, read32)
             return requests.of(scene, menuMirror)
         }
 
-        override fun newBottomPainter(): BottomPainter = Gen3Bottom(battle)
+        private fun snapshot(on: Boolean) {
+            if (snapshots == on) return
+            snapshots = on
+            Gen3Native.snapshotEnable(on)
+        }
+
+        override fun newBottomPainter(): BottomPainter = LateBottom { battle }
 
         override fun stop() {
-            Gen3Native.snapshotEnable(false)
+            snapshot(false)
+        }
+    }
+
+    /**
+     * [Gen3Bottom] from the first frame the art is there: a bottom screen that comes on opens before the emu thread has
+     * read the art. Black (nothing drawn) until then.
+     */
+    private class LateBottom(private val battle: () -> Gen3Battle?) : BottomPainter {
+        private var painter: Gen3Bottom? = null
+        private var width = 0
+        private var height = 0
+        private var scale = 1
+
+        override fun resize(widthPx: Int, heightPx: Int, scale: Int) {
+            width = widthPx
+            height = heightPx
+            this.scale = scale
+            painter?.resize(widthPx, heightPx, scale)
+        }
+
+        override fun frame(target: BottomTarget) {
+            val p = painter ?: Gen3Bottom(battle() ?: return).also {
+                it.resize(width, height, scale)
+                painter = it
+            }
+            p.frame(target)
         }
     }
 
@@ -105,6 +152,9 @@ class Gen3Frontend private constructor(private val game: Gen3Game) : Frontend {
             (if (scene) SCENE else 0) or (if (menus.hold) HOLD else 0) or (if (menus.mirror) MIRROR else 0) or
                 (if (menus.keep) KEEP else 0)
         ]
+
+        /** The whole frame on the top: no split, no hold, no mirror. */
+        val whole: TopRequest get() = all[0]
 
         private companion object {
             const val SCENE = 1

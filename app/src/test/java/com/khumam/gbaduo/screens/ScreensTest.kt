@@ -17,4 +17,10 @@ class ScreensTest {
         assertNull(Screens.bottomId(emptyList()))
         assertNull(Screens.bottomId(listOf(0)))
     }
+
+    @Test
+    fun `a bottom screen switched off does not count`() {
+        assertNull(Screens.bottomId(listOf(0, 1), offIds = listOf(1)))
+        assertEquals(2, Screens.bottomId(listOf(1, 2), offIds = listOf(1)))
+    }
 }

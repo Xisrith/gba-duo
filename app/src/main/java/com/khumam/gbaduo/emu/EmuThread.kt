@@ -99,6 +99,13 @@ class EmuThread(
     /** Both screens (the bottom one if the frontend has it to draw on). Set before [start]. */
     @Volatile lateinit var screens: ScreenProfile
 
+    private val screensNow = java.util.concurrent.atomic.AtomicReference<ScreenProfile?>(null)
+
+    /** Any thread: the bottom screen appeared, went away or was switched off; the frontend hears of it between loops. */
+    fun screensChanged(screens: ScreenProfile) {
+        screensNow.set(screens)
+    }
+
     /** Called on this thread once the game is loaded, with its frontend (see [Frontends]), before the first frame. */
     @Volatile var onFrontendStarted: ((FrontendSession) -> Unit)? = null
 
@@ -177,6 +184,10 @@ class EmuThread(
             val fastForward = input.fastForward()
             val speed = if (fastForward && !hardcore && !rewinding) ffMultiplier.coerceAtLeast(2) else 1
 
+            screensNow.getAndSet(null)?.let { now ->
+                Log.i(TAG, "screens changed: ${now.describe()}")
+                frontend.screensChanged(now)
+            }
             topScreen.apply()
             repeat(speed) {
                 enforceCheatLock()
