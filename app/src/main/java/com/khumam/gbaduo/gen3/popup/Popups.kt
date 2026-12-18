@@ -20,8 +20,8 @@ data class Slot(val x: Int, val y: Int, val room: Int, val lines: Int, val pitch
 
 /**
  * A message window wider than the canvas (the party's message box, the Bag's): drawn across the whole canvas in the
- * frame the game drew around it ([side] tiles at each end: 1 the player's frame, 2 the dialog frame), on its rows, the
- * message re-wrapped to it from the game's printed words ([Reflow]).
+ * frame the game drew around it ([side] tiles at each end: 1 the player's frame, 2 the dialog frame; where the game's
+ * screen cut its right end off, the left end turned over: [GameWindows.strip]), on its rows, the message re-wrapped to it from the game's printed words ([Reflow]).
  */
 data class MessageBox(val side: Int)
 
@@ -77,8 +77,12 @@ class Popups(private val release: WindowRelease) {
         val windows = g.shown.filter { w -> parent.own.none { it.matches(w) } }
         val slotted = windows.mapNotNull { w -> parent.slots.entries.firstOrNull { it.key.matches(w) }?.let { w to it.value } }
         val panelled = windows.filter { w -> parent.panels.any { p -> p.windows.any { it.matches(w) } } }
+        // (Emerald's Bag has two windows on the message box's template and tiles, its own and the item menu's: one box,
+        // the one the game prints in)
         val boxed = windows.mapNotNull { w -> parent.messages.entries.firstOrNull { it.key.matches(w) }?.let { w to it.value } }
-        val popups = windows.filter { w -> slotted.none { it.first === w } && w !in panelled && boxed.none { it.first === w } }
+            .groupBy { (w, _) -> listOf(w.bg, w.left, w.top, w.width, w.height) }.values
+            .map { same -> same.maxByOrNull { (w, _) -> g.printed(w) }!! }
+        val popups = windows.filter { w -> slotted.none { it.first === w } && w !in panelled && parent.messages.keys.none { it.matches(w) } }
             // back to front: the BG behind first, then by id (the later window over the earlier one)
             .sortedWith(compareBy({ -g.priority(it.bg) }, { it.id }))
         val frames = popups.map { g.frame(it) }

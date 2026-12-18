@@ -112,6 +112,17 @@ class GameWindows(private val release: WindowRelease, snapshot: ByteBuffer) {
         return count.indices.maxByOrNull { count[it] } ?: 0
     }
 
+    /** How many of [w]'s pixels the game printed in (not its fill). */
+    fun printed(w: GameWindow): Int {
+        val fill = fill(w)
+        var n = 0
+        for (y in 0 until w.height * 8) for (x in 0 until w.width * 8) {
+            val i = index(w, x, y)
+            if (i != fill && i != 0) n++
+        }
+        return n
+    }
+
     /**
      * The width that holds what the game printed in [w]: its rightmost printed column plus as much room on the right
      * as the text has on the left (whole pixels). The whole width when nothing is printed.
@@ -159,7 +170,9 @@ class GameWindows(private val release: WindowRelease, snapshot: ByteBuffer) {
      * The frame the game drew around [w] row by row, [side] tiles wide at the left and the right (1: the standard and
      * the player's frames; 2: the message box's dialog frame), one tile above and below: for each of its rows (the
      * window's height + 2), the side tiles and, on the top and bottom rows, the edge tile (the one above / below the
-     * window's first column). Null where there is none (its top row empty).
+     * window's first column). Null where there is none (its top row empty). A frame whose right end would pass the game's
+     * 30-tile screen (Emerald's message box: the game draws its right end one tile in, over the window's last column)
+     * takes its left end turned over as its right end, the game's frames being symmetric, so it closes cleanly.
      */
     fun strip(w: GameWindow, side: Int): Strip? {
         val map = tilemap(w.bg)
@@ -169,12 +182,21 @@ class GameWindows(private val release: WindowRelease, snapshot: ByteBuffer) {
             Strip.Row(
                 left = (0 until side).map { k -> tileAt(w.left - side + k, ty) },
                 edge = if (ty == w.top - 1 || ty == w.top + w.height) tileAt(w.left, ty) else null,
-                right = (0 until side).map { k -> tileAt(w.left + w.width + k, ty) },
+                right = (0 until side).map { k ->
+                    if (w.left + w.width + side > SCREEN_TILES) turned(tileAt(w.left - 1 - k, ty)) else tileAt(w.left + w.width + k, ty)
+                },
             )
         }
         val top = rows.first()
         if ((top.left + top.right + listOfNotNull(top.edge)).all { t -> t.argb.all { it == 0 } }) return null
         return Strip(side, rows)
+    }
+
+    /** A tile turned over left to right. */
+    private fun turned(t: Pixels): Pixels {
+        val out = Pixels(t.width, t.height)
+        for (y in 0 until t.height) for (x in 0 until t.width) out.argb[y * t.width + x] = t[t.width - 1 - x, y]
+        return out
     }
 
     /** One 8x8 tile of a tilemap entry (tile, flips, palette) on [bg], from VRAM, colour 0 transparent. */
@@ -236,6 +258,8 @@ class GameWindows(private val release: WindowRelease, snapshot: ByteBuffer) {
 
     companion object {
         const val MAX_WINDOWS = 32
+        /** The game's screen in tiles across. */
+        private const val SCREEN_TILES = 30
         private const val WINDOW_SIZE = 12
         private const val OBJ_TILES = 0x10000
 

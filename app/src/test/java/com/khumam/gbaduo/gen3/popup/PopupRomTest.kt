@@ -155,7 +155,7 @@ class PopupRomTest {
         for ((game, name, parent) in cases) {
             val snap = snapshot(game, name) ?: continue
             val g = GameWindows(release.getValue(game), snap)
-            val w = g.shown.firstOrNull { w -> parent.messages.keys.any { it.matches(w) } } ?: error("$game $name: no message window among ${g.shown}")
+            val w = g.shown.filter { w -> parent.messages.keys.any { it.matches(w) } }.maxByOrNull { g.printed(it) } ?: error("$game $name: no message window among ${g.shown}")
             val shown = Popups(release.getValue(game)).read(snap, parent, 213)
             val box = shown.layers.firstOrNull { it.width == 213 } ?: error("$game $name: no box among ${shown.layers.map { listOf(it.x, it.y, it.width, it.height) }}")
             assertEquals("$game $name: on the window's rows", w.top * 8 - 8, box.y)
@@ -183,6 +183,41 @@ class PopupRomTest {
             val slot = Popups(WindowRelease.EMERALD).read(toss, PopupParents.EMERALD_BAG, 213).layers.single { it.y == 122 }
             assertEquals("2 lines", 32, slot.height)
             assertEquals("the whole message", printed(g, w), slot.pixels.count { it != 0 })
+            checked++
+        }
+        assumeTrue("captures not here", checked > 0)
+    }
+
+    /**
+     * Emerald's Bag message box (its frame would pass the game's screen: the game draws the right end one tile in) takes
+     * its left end turned over as its right end: the game's frames are symmetric (its outer right tile on the screen
+     * equals the outer left one turned over); every box closes at the canvas's right edge (frame there, not empty).
+     */
+    @Test
+    fun messageBoxesCloseWithTheirOwnFrameTurnedOver() {
+        var checked = 0
+        val cases = listOf(
+            Triple("firered", "bag_msg", PopupParents.FRLG_BAG), Triple("firered", "party_msg", PopupParents.PARTY),
+            Triple("emerald", "bag_tm_msg", PopupParents.EMERALD_BAG), Triple("emerald", "bag_tm_teach", PopupParents.EMERALD_BAG),
+            Triple("emerald", "party_hp_msg", PopupParents.PARTY),
+        )
+        for ((game, name, parent) in cases) {
+            val snap = snapshot(game, name) ?: continue
+            val g = GameWindows(release.getValue(game), snap)
+            val w = g.shown.firstOrNull { w -> parent.messages.keys.any { it.matches(w) } } ?: continue
+            val side = parent.messages.values.first().side
+            val strip = g.strip(w, side)!!
+            if (w.left + w.width + side > 30) for ((r, row) in strip.rows.withIndex()) {
+                // the game's outer right tile (column 29) is what the turned-over left end puts there
+                val ty = w.top - 1 + r
+                val outer = g.tile(w.bg, GameWindowsTestAccess.entry(snap, release.getValue(game), w.bg, 29, ty))
+                assertTrue("$game $name row $r: symmetric", row.right[side - 1].argb.contentEquals(outer.argb))
+            }
+            val all = Popups(release.getValue(game)).read(snap, parent, 213).layers
+            val box = all.filter { it.width == 213 && it.y == w.top * 8 - 8 }.singleOrNull() ?: error("$game $name: ${all.map { listOf(it.x, it.y, it.width, it.height) }}")
+            val lastColumn = (8 until box.height - 8).count { y -> box.pixels[y * 213 + 212] != 0 } +
+                (8 until box.height - 8).count { y -> box.pixels[y * 213 + 213 - 8 * side] != 0 }
+            assertTrue("$game $name: frame at the right edge", lastColumn > 0)
             checked++
         }
         assumeTrue("captures not here", checked > 0)
@@ -290,5 +325,14 @@ class PopupRomTest {
             png.pixels[y * 1280 + x] = pic[(y / 6) * BagScreen.WIDTH + gx]
         }
         return png
+    }
+}
+
+/** A BG's tilemap buffer entry, read as the game has it (for checking what [GameWindows.strip] builds). */
+object GameWindowsTestAccess {
+    fun entry(snapshot: ByteBuffer, release: WindowRelease, bg: Int, tx: Int, ty: Int): Int {
+        val b = snapshot.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val map = b.getInt(com.khumam.gbaduo.gen3.Snapshot.ramOffset(release.bgConfigs2 + bg * 16 + 4)).toLong() and 0xFFFFFFFFL
+        return b.getShort(com.khumam.gbaduo.gen3.Snapshot.ramOffset(map + (ty * 32 + tx) * 2)).toInt() and 0xFFFF
     }
 }
