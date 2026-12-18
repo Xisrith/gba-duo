@@ -19,7 +19,9 @@ import com.khumam.gbaduo.gen3.Gen3Font
  *   description); the list shows [EMERALD_ROWS] rows.
  *
  * The rows shown are the game's own window less the rows that don't fit, always with the cursor's row in it
- * ([window]). Pure Kotlin: one builder per render thread (it reuses its buffers).
+ * ([window]). Under a popup ([BagView.popup]) the screen is as the game leaves it meanwhile: no arrows, no
+ * description (the popup layer prints the game's message where the game prints it), the cursor in the colours the
+ * game reprinted it in ([BagView.greyCursor]). Pure Kotlin: one builder per render thread (it reuses its buffers).
  */
 class BagScreen(private val art: BagArt) {
 
@@ -89,7 +91,10 @@ class BagScreen(private val art: BagArt) {
             out[y * WIDTH + x] = clean[y * GAME_W + if (x < FR_CUT_X) x else x + FR_CUT_W]
         }
         // The bar (each row the same all across), its icon box only when the description fits beside it.
-        val (text, withIcon) = frlgDescription(description(v))
+        val (described, fits) = frlgDescription(description(v))
+        // Under a popup the bar keeps the icon and loses the description (the game clears its window).
+        val text = if (v.popup) emptyList() else described
+        val withIcon = fits || v.popup
         for (y in FR_TOP until HEIGHT) {
             val c = clean[y * GAME_W + FR_BAR_X]
             for (x in 0 until WIDTH) out[y * WIDTH + x] = c
@@ -130,7 +135,9 @@ class BagScreen(private val art: BagArt) {
                 blit(art.selectIcon, 3, 2, list.x + 0x70 - FR_CUT_W, list.y + y, pal)
             }
         }
-        print(art.selector, FR_NORMAL, list, 1, 2 + w.cursor * pitch, pal, 2, 3)
+        // The cursor, grey ({0, 3, 2}) where the game reprints it so under a popup.
+        if (v.greyCursor) print(art.selector, FR_NORMAL, list, 1, 2 + w.cursor * pitch, pal, 3, 2)
+        else print(art.selector, FR_NORMAL, list, 1, 2 + w.cursor * pitch, pal, 2, 3)
 
         // The description, colours {0, 1, 2}: beside the icon box at the game's (40, 3) in the bar, re-wrapped; or, too
         // long for that, the game's own lines centred across the whole bar (its 200-pixel window) without the icon.
@@ -139,6 +146,7 @@ class BagScreen(private val art: BagArt) {
 
         // The item's icon in its box; the pocket arrows either side of the bag, the list's scroll arrows.
         if (withIcon) icon(v, FR_BOX_L + 2, FR_BOX_T + 2)
+        if (v.popup) return
         if (v.pocket > 0) arrow(LEFT, 8, 72)
         if (v.pocket < art.release.pocketCount - 1) arrow(RIGHT, 72, 72)
         scrollArrows(v, w, FR_SCROLL_X, 8, 104)
@@ -209,8 +217,10 @@ class BagScreen(private val art: BagArt) {
         // ends of the name bar (2 further in than the game's, so the left one stays on the screen).
         blit(if (v.female) art.bagFemale else art.bagMale, 8, 8, EM_BAG_X, EM_BAG_Y, art.bagPalette, firstTile = (v.pocket + 1) * 64)
         icon(v, 8, EM_ICON_TOP * 8 + 8)
-        arrow(LEFT, 6, 16)
-        arrow(RIGHT, 74, 16)
+        if (!v.popup) {
+            arrow(LEFT, 6, 16)
+            arrow(RIGHT, 74, 16)
+        }
 
         // The pocket name, centred in the bar's 64 pixels (the game's window 2), COLORID_POCKET_NAME {0, 1, 4}.
         val name = art.pocketNames.getOrElse(v.pocket) { emptyList() }
@@ -245,7 +255,10 @@ class BagScreen(private val art: BagArt) {
                 blit(art.selectIcon, 3, 2, list.x + 96, list.y + y - 1, pal)
             }
         }
-        print(art.selector, EM_NORMAL, list, 0, 1 + w.cursor * pitch, pal, 1, 3)
+        // The cursor, COLORID_GRAY_CURSOR {0, 3, 6} where the game reprints it so under a popup.
+        if (v.greyCursor) print(art.selector, EM_NORMAL, list, 0, 1 + w.cursor * pitch, pal, 3, 6)
+        else print(art.selector, EM_NORMAL, list, 0, 1 + w.cursor * pitch, pal, 1, 3)
+        if (v.popup) return // the game's message goes in the box instead of the description (gen3/popup)
         scrollArrows(v, w, 172 - EM_SHIFT, 12, 16 + EMERALD_ROWS * 16 + 4)
 
         // The description along the bottom box, COLORID_NORMAL {0, 1, 3}, re-wrapped to its width (2 lines).

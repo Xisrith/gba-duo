@@ -77,10 +77,11 @@ class BagScreenRomTest {
             assertEquals(1, view("pocket1")!!.pocket)
             assertEquals(2, view("pocket2")!!.pocket)
             assertEquals(if (r.tag == "emerald") 1 else 5, view("battle_open")!!.location)
-            // The item menu is the game's own (the mirror); closing keeps what shows.
+            // The item menu over the list: a popup (gen3/popup draws it), the list under it as the player left it;
+            // closing keeps what shows.
             val context = snapshot("bag_${r.tag}_context")!!
-            assertNull(l.reader.view(context))
-            assertEquals(BagReader.Phase.OTHER, l.reader.phase(context))
+            assertEquals(true, l.reader.view(context)?.popup)
+            assertEquals(BagReader.Phase.POPUP, l.reader.phase(context))
             assertEquals(BagReader.Phase.KEEP, l.reader.phase(snapshot("bag_${r.tag}_closing")!!))
             assertEquals(BagReader.Phase.LIST, l.reader.phase(snapshot("bag_${r.tag}_d3")!!))
             assertEquals(BagReader.Phase.OTHER, l.reader.phase(snapshot("bag_${r.tag}_closed")!!))
@@ -143,9 +144,9 @@ class BagScreenRomTest {
             assertTrue(showing.showing)
             step("d3")
             assertTrue(showing.showing)
-            step("context") // the item menu: the mirror
-            assertFalse(showing.showing)
-            assertEquals(true, step("context_back")) // back on the list: drawn again
+            step("context") // the item menu: the list with the popup over it
+            assertTrue(showing.showing)
+            step("context_back") // back on the list
             assertTrue(showing.showing)
             step("closing") // fading out: stays
             assertTrue(showing.showing)
@@ -153,9 +154,9 @@ class BagScreenRomTest {
             assertTrue(showing.showing)
             if (r.tag == "firered") {
                 step("open")
-                step("tmcase_menu") // its OPEN menu: the mirror
-                assertFalse(showing.showing)
-                step("tmcase_open") // the TM Case itself: still the mirror
+                step("tmcase_menu") // its OPEN menu: a popup over the list
+                assertTrue(showing.showing)
+                step("tmcase_open") // the TM Case itself: the mirror
                 assertFalse(showing.showing)
             }
             checked++

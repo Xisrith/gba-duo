@@ -8,12 +8,19 @@ import com.khumam.gbaduo.frontend.BottomTarget
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Native
 import com.khumam.gbaduo.gen3.MenuFade
+import com.khumam.gbaduo.gen3.popup.GameWindows
+import com.khumam.gbaduo.gen3.popup.PopupParent
+import com.khumam.gbaduo.gen3.popup.PopupParents
+import com.khumam.gbaduo.gen3.popup.Popups
+import com.khumam.gbaduo.gen3.popup.Steady
+import com.khumam.gbaduo.gen3.popup.WindowRelease
 import com.khumam.gbaduo.screens.BottomFit
 import java.nio.ByteBuffer
 
 /**
- * The rebuilt Bag on the bottom screen, in place of the mirrored frame while the game is on the Bag's item list
- * (render thread only): [update] reads each snapshot and decides with [BagShowing], [drawTo] puts it on the screen.
+ * The rebuilt Bag on the bottom screen, in place of the mirrored frame while the game is on the Bag's item list, the
+ * game's popups over it (the item menu, quantities, YES / NO, messages: gen3/popup) (render thread only): [update]
+ * reads each snapshot and decides with [BagShowing], [drawTo] puts it on the screen.
  */
 class BagPanel {
 
@@ -21,6 +28,14 @@ class BagPanel {
     private var reader: BagReader? = null
     private var screen: BagScreen? = null
     private var shownView: BagView? = null
+    private var popups: Popups? = null
+    private var windows: WindowRelease? = null
+    private var parent: PopupParent? = null
+    private var shownPopups: Popups.Shown? = null
+    /** Snapshots in a row on the Bag's screen with neither its list nor a popup nor a fade. */
+    private var between = 0
+    /** A popup opening or closing (the list, or the list with these popups) shows once it has held 2 snapshots. */
+    private val steady = Steady<Any>()
     private val bitmap = Bitmap.createBitmap(BagScreen.WIDTH, BagScreen.HEIGHT, Bitmap.Config.ARGB_8888)
     private val pixels = Paint().apply { isFilterBitmap = false }
     private val src = Rect()
@@ -36,11 +51,14 @@ class BagPanel {
     fun reset() {
         decision.reset()
         shownView = null
+        shownPopups = null
+        steady.reset()
         shownAmount = -1
     }
 
     /** The rebuilt picture as built, and as shown (faded as the game is). */
     private val base = IntArray(BagScreen.WIDTH * BagScreen.HEIGHT)
+    private val built = IntArray(BagScreen.WIDTH * BagScreen.HEIGHT)
     private val faded = IntArray(BagScreen.WIDTH * BagScreen.HEIGHT)
     private var shownAmount = -1
     private var shownColor = 0
@@ -56,16 +74,45 @@ class BagPanel {
         if (forBattle !== battle) take(battle) ?: return false
         val reader = reader ?: return false
         if (snapshot == null) return decision.showing
-        val phase = reader.phase(snapshot)
-        val view = if (phase == BagReader.Phase.LIST) reader.view(snapshot) ?: return decision.showing else null
+        var phase = reader.phase(snapshot)
+        // Over the list: the game's popups, drawn from its own windows. None left while the game fades out (an item
+        // used: on to the party, the TM Case…): the list as it stays, faded with the game. Else the mirror.
+        var shown: Popups.Shown? = null
+        if (phase == BagReader.Phase.POPUP) {
+            shown = popups?.let { p -> parent?.let { p.read(snapshot, it, BagScreen.WIDTH) } }
+            val fade4 = reader.fade(snapshot)
+            val fading = fade4 and FADE_ACTIVE != 0L || MenuFade.amount(fade4) > 0
+            // The frames between the list and a popup (the game switching its tasks, nothing up yet): what shows stays,
+            // for a while.
+            between = if (shown != null && shown.isEmpty && !fading) between + 1 else 0
+            if (between in 1..BETWEEN_SNAPSHOTS && decision.showing) return true
+            if (shown == null || (shown.isEmpty && !fading)) phase = BagReader.Phase.OTHER
+        } else {
+            between = 0
+        }
+        if (phase == BagReader.Phase.LIST || phase == BagReader.Phase.POPUP) {
+            if (!steady.step(shown?.key ?: LIST)) return decision.showing // opening or closing: what shows stays a snapshot
+        } else {
+            steady.reset()
+        }
+        val view = if (phase == BagReader.Phase.LIST || phase == BagReader.Phase.POPUP) {
+            (reader.view(snapshot) ?: return decision.showing).let { v ->
+                val release = windows
+                val p = parent
+                if (v.popup && release != null && p != null) v.copy(greyCursor = greyCursor(release, p, snapshot)) else v
+            }
+        } else null
         val onBag = reader.onBagScreen(snapshot)
         if (decision.step(phase, onBag, battle.mirrorPadding(snapshot) >= 0)) {
             dirty = true // back from the mirror (the item menu closed): drawn again even if the list is as it was
             shownAmount = -1
         }
-        if (view != null && view != shownView) {
-            screen?.let { s -> s.build(view).copyInto(base) }
+        if (view != null && (view != shownView || shown != shownPopups)) {
+            if (view != shownView) screen?.let { s -> s.build(view).copyInto(built) }
+            built.copyInto(base)
+            if (shown != null) popups?.draw(shown, base, BagScreen.WIDTH, BagScreen.HEIGHT)
             shownView = view
+            shownPopups = shown
             shownAmount = -1
         }
         val fade4 = reader.fade(snapshot)
@@ -150,7 +197,40 @@ class BagPanel {
         forBattle = battle
         reader = l.reader
         screen = l.screen
+        windows = WindowRelease.of(battle.game.name)
+        popups = windows?.let { Popups(it) }
+        parent = when (BagRelease.of(battle.game.name)?.kind) {
+            BagRelease.Kind.FRLG -> PopupParents.FRLG_BAG
+            BagRelease.Kind.EMERALD -> PopupParents.EMERALD_BAG
+            null -> null
+        }
         reset()
         return Unit
+    }
+
+    companion object {
+        /** The steadiness key of the list with nothing over it. */
+        private const val LIST = "list"
+
+        /** How long the frames between the list and a popup keep what shows (then the mirror: something unknown). */
+        private const val BETWEEN_SNAPSHOTS = 30
+
+        /** gPaletteFade's active bit (the u32 at +4). */
+        private const val FADE_ACTIVE = 0x80000000L
+
+        /** The list window's columns left of its text: the cursor's (FR / LG text from 9, Emerald from 8). */
+        private const val CURSOR_COLUMNS = 8
+
+        /**
+         * Whether the game reprinted the list's cursor grey (its list window, the parent's first own window: the cursor
+         * column's colours, FR / LG {3, 2} against the normal {2, 3}, Emerald {3, 6} against {1, 3}).
+         */
+        fun greyCursor(release: WindowRelease, parent: PopupParent, snapshot: ByteBuffer): Boolean {
+            val g = GameWindows(release, snapshot)
+            val list = g.all.firstOrNull { parent.own.first().matches(it) } ?: return false
+            val count = IntArray(16)
+            for (y in 0 until list.height * 8) for (x in 0 until CURSOR_COLUMNS) count[g.index(list, x, y)]++
+            return if (parent === PopupParents.EMERALD_BAG) count[6] > 0 else count[3] > count[2]
+        }
     }
 }

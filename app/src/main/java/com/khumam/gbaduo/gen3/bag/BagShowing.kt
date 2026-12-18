@@ -2,17 +2,20 @@ package com.khumam.gbaduo.gen3.bag
 
 /**
  * Whether the bottom screen shows the rebuilt Bag or the mirrored frame, decided once a snapshot while the mirror is on
- * (pure logic). The item list (or a pocket switch) is rebuilt. Anything the rebuild doesn't draw goes back to the
- * mirror: the Bag's own screen with something over its list (the USE / GIVE / TOSS menu, a quantity, a message), or
- * a mirrored screen (the party, picked to use an item on). A screen opened from the Bag (FR / LG the TM Case) is only
- * reached through its item menu, so the mirror already shows by then. On the way out (the Bag fading, the screens
- * after it, home again: the battle coming back reads as a screen of its own, done fading, while still dark) whatever
- * shows stays, so neither the fade nor the black ever shows.
+ * (pure logic). The item list (or a pocket switch) is rebuilt, and so is the list with the game's popups over it (the
+ * USE / GIVE / TOSS menu, a quantity, a message) or fading out after one ([BagReader.Phase.POPUP]: the caller passes
+ * it only with popups to draw or a fade under way). A screen the Bag leads to through one of those (the party to use
+ * an item on, the TM Case, the Berry Pouch) goes to the mirror. On the way out of the Bag itself (closed: its exit
+ * fade, the screens after it, home again: the battle coming back reads as a screen of its own, done fading, while
+ * still dark) whatever shows stays, so neither the fade nor the black ever shows.
  */
 class BagShowing {
 
     var showing = false
         private set
+
+    /** The Bag was closed (its exit fade seen): the screens after it are the way home. */
+    private var leaving = false
 
     /**
      * One snapshot: the Bag's [phase], the game [onBagScreen] (its list or anything over it), on a [mirrored] screen.
@@ -20,13 +23,14 @@ class BagShowing {
      */
     fun step(phase: BagReader.Phase, onBagScreen: Boolean, mirrored: Boolean): Boolean {
         when (phase) {
-            BagReader.Phase.LIST -> {
+            BagReader.Phase.LIST, BagReader.Phase.POPUP -> {
                 val back = !showing
                 showing = true
+                leaving = false
                 return back
             }
-            BagReader.Phase.KEEP -> Unit
-            BagReader.Phase.OTHER -> if (onBagScreen || mirrored) showing = false
+            BagReader.Phase.KEEP -> leaving = true
+            BagReader.Phase.OTHER -> if (onBagScreen || mirrored || !leaving) showing = false
         }
         return false
     }
@@ -34,5 +38,6 @@ class BagShowing {
     /** The mirror has ended: the next one starts from the mirror until the Bag's list is seen. */
     fun reset() {
         showing = false
+        leaving = false
     }
 }

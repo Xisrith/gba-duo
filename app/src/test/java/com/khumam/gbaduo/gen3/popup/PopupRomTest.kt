@@ -1,0 +1,189 @@
+package com.khumam.gbaduo.gen3.popup
+
+import com.khumam.gbaduo.gen3.Gen3Game
+import com.khumam.gbaduo.gen3.bag.BagArt
+import com.khumam.gbaduo.gen3.bag.BagPanel
+import com.khumam.gbaduo.gen3.bag.BagReader
+import com.khumam.gbaduo.gen3.bag.BagRelease
+import com.khumam.gbaduo.gen3.bag.BagScreen
+import com.khumam.gbaduo.gen3.bag.Png
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+
+/**
+ * The popups against the games themselves: snapshots (the app's slot layout) and frames captured in a headless mGBA
+ * with the Bag's and the party's popups up (gba-duo-research tools/popups/cap.sh: captures/popups/party_<game>_<name>),
+ * from the FireRed and Emerald research states with every Bag pocket filled and six Pokémon. Needs the captures
+ * (GEN3_CAPTURES) and, for the Bag's own picture, the ROMs (GEN3_ROMS); skipped where they aren't. With POPUP_MOCKS set
+ * to a folder it writes the bottom screen's pictures there (1280 x 960).
+ */
+class PopupRomTest {
+
+    private val roms = File(System.getenv("GEN3_ROMS") ?: "missing")
+    private val captures = File(System.getenv("GEN3_CAPTURES") ?: "missing", "popups")
+    private val mocks = System.getenv("POPUP_MOCKS")?.let { File(it) }
+
+    private fun snapshot(game: String, name: String): ByteBuffer? =
+        File(captures, "party_${game}_$name.snap").takeIf { it.isFile }?.let { ByteBuffer.wrap(it.readBytes()) }
+
+    private fun frame(game: String, name: String): Png = Png.read(File(captures, "party_${game}_$name.png"))
+
+    private val release = mapOf("firered" to WindowRelease.FRLG, "emerald" to WindowRelease.EMERALD)
+
+    private fun bagParent(game: String) = if (game == "emerald") PopupParents.EMERALD_BAG else PopupParents.FRLG_BAG
+
+    /** The snapshots with popups up, and the screen they are over. */
+    private val popupShots = listOf("bag_ctx", "bag_qty2", "bag_tossyn").map { it to ::bagParent }
+
+    /**
+     * Every popup window, drawn where the game has it with the frame read around it, is the game's own picture there:
+     * the window's pixels and the frame tiles match the frame the game showed, pixel for pixel.
+     */
+    @Test
+    fun windowsAndFramesAreTheGamesPixels() {
+        var checked = 0
+        for (game in listOf("firered", "emerald")) for ((name, parentOf) in popupShots) {
+            val snap = snapshot(game, name) ?: continue
+            val f = frame(game, name)
+            val g = GameWindows(release.getValue(game), snap)
+            val parent = parentOf(game)
+            // (where a sprite is over the window, the game shows the sprite: FR / LG's quantity arrows)
+            val covered = BooleanArray(240 * 160)
+            for (sp in g.sprites()) for (y in 0 until sp.pixels.height) for (x in 0 until sp.pixels.width) {
+                val sx = sp.x + x
+                val sy = sp.y + y
+                if (sp.pixels[x, y] != 0 && sx in 0 until 240 && sy in 0 until 160) covered[sy * 240 + sx] = true
+            }
+            for (w in g.shown.filter { w -> parent.own.none { it.matches(w) } && parent.slots.keys.none { it.matches(w) } }) {
+                val px = g.pixels(w)
+                var bad = 0
+                var first = ""
+                fun check(x: Int, y: Int, c: Int) {
+                    if (c == 0 || x !in 0 until 240 || y !in 0 until 160 || covered[y * 240 + x]) return
+                    val o = f.pixels[y * 240 + x] and 0xFFFFFF
+                    if (o != c and 0xFFFFFF && bad++ == 0) first = "($x, $y) ours %06x game %06x".format(c and 0xFFFFFF, o)
+                }
+                for (y in 0 until px.height) for (x in 0 until px.width) check(w.left * 8 + x, w.top * 8 + y, px[x, y])
+                g.frame(w)?.let { fr ->
+                    val spots = listOf(
+                        Frame.TL to (-1 to -1), Frame.T to (0 to -1), Frame.TR to (w.width to -1), Frame.L to (-1 to 0),
+                        Frame.R to (w.width to 0), Frame.BL to (-1 to w.height), Frame.B to (0 to w.height), Frame.BR to (w.width to w.height),
+                    )
+                    for ((k, at) in spots) for (y in 0 until 8) for (x in 0 until 8) {
+                        check((w.left + at.first) * 8 + x, (w.top + at.second) * 8 + y, fr.tiles[k][x, y])
+                    }
+                }
+                assertEquals("$game $name window ${w.id}: first off at $first", 0, bad)
+                checked++
+            }
+        }
+        assumeTrue("captures not here", checked > 0)
+    }
+
+    @Test
+    fun theBagsPopupsAreFoundAndPlaced() {
+        val fr = snapshot("firered", "bag_ctx")
+        val em = snapshot("emerald", "bag_ctx")
+        assumeTrue("captures not here", fr != null && em != null)
+        // FireRed: USE / GIVE / TOSS / CANCEL against the right edge, cut to its words; "POTION is selected." at its place.
+        val f = Popups(WindowRelease.FRLG).read(fr!!, PopupParents.FRLG_BAG, BagScreen.WIDTH)
+        assertEquals(listOf(WindowKey(0, 22, 11, 7, 8), WindowKey(0, 6, 15, 14, 4)), f.key.sortedBy { -it.left })
+        val menu = f.layers.single { it.y == 11 * 8 - 8 }
+        assertEquals("the menu's frame ends at the canvas's edge", BagScreen.WIDTH, menu.x + menu.width)
+        val message = f.layers.single { it.y == 15 * 8 - 8 }
+        assertEquals(6 * 8 - 8, message.x)
+        assertTrue("the message clear of the menu", message.x + message.width <= menu.x)
+        // Emerald: the 2x2 menu at the right; "POTION is selected." (the description window) in the rebuilt box.
+        val e = Popups(WindowRelease.EMERALD).read(em!!, PopupParents.EMERALD_BAG, BagScreen.WIDTH)
+        assertEquals(setOf(WindowKey(0, 0, 13, 14, 6), WindowKey(1, 15, 15, 14, 4)), e.key.toSet())
+        val slot = e.layers.single { it.y == 122 }
+        val grid = e.layers.single { it.y == 15 * 8 - 8 }
+        assertEquals(0, slot.x)
+        assertEquals(BagScreen.WIDTH, grid.x + grid.width)
+        assertTrue("the message stops where the menu starts", slot.x + slot.width <= grid.x)
+    }
+
+    @Test
+    fun theListsCursorIsGreyUnderAPopup() {
+        var checked = 0
+        for ((game, parent) in listOf("firered" to PopupParents.FRLG_BAG, "emerald" to PopupParents.EMERALD_BAG)) {
+            val list = snapshot(game, "bag") ?: continue
+            val ctx = snapshot(game, "bag_ctx") ?: continue
+            assertFalse(BagPanel.greyCursor(release.getValue(game), parent, list))
+            assertTrue(BagPanel.greyCursor(release.getValue(game), parent, ctx))
+            checked++
+        }
+        assumeTrue("captures not here", checked > 0)
+    }
+
+    private class Loaded(val game: Gen3Game, val screen: BagScreen, val reader: BagReader)
+
+    private fun loadBag(file: String, code: String, revision: Int): Loaded? {
+        val bytes = File(roms, file).takeIf { it.isFile }?.readBytes() ?: return null
+        val read: (Long, Int) -> ByteArray? = { address, length ->
+            val off = (address - 0x08000000L).toInt()
+            if (off < 0 || off >= bytes.size) null else bytes.copyOfRange(off, minOf(bytes.size, off + length))
+        }
+        val game = Gen3Game.detect(code, revision)!!
+        val release = BagRelease.of(game.name)!!
+        return Loaded(game, BagScreen(BagArt.load(release, game.ui!!, read)!!), BagReader(release, game.gMain, game.menus!!.paletteFade))
+    }
+
+    /**
+     * The Bag under a popup is the game's: the list's rows and the grey cursor match the game's frame (FireRed: the
+     * list's left part where the game has it; Emerald: the list 24 pixels left), and the reader calls it a popup.
+     */
+    @Test
+    fun theBagUnderAPopupIsTheGames() {
+        var checked = 0
+        val bags = listOf(
+            Triple("firered", loadBag("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1), intArrayOf(88, 8, 160, 104, 0)),
+            Triple("emerald", loadBag("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0), intArrayOf(112, 16, 200, 112, 24)),
+        )
+        for ((game, l, rect) in bags) {
+            l ?: continue
+            for (name in listOf("bag_ctx", "bag_qty2", "bag_tossyn")) {
+                val snap = snapshot(game, name) ?: continue
+                assertEquals(BagReader.Phase.POPUP, l.reader.phase(snap))
+                val parent = if (game == "emerald") PopupParents.EMERALD_BAG else PopupParents.FRLG_BAG
+                val v = l.reader.view(snap)!!.let { it.copy(greyCursor = BagPanel.greyCursor(release.getValue(game), parent, snap)) }
+                assertTrue(v.popup)
+                val ours = l.screen.build(v)
+                val f = frame(game, name)
+                var bad = 0
+                var first = ""
+                for (y in rect[1] until rect[3]) for (x in rect[0] until rect[2]) {
+                    val o = ours[y * BagScreen.WIDTH + x - rect[4]] and 0xFFFFFF
+                    val gp = f.pixels[y * 240 + x] and 0xFFFFFF
+                    if (o != gp && bad++ == 0) first = "($x, $y) ours %06x game %06x".format(o, gp)
+                }
+                // (Emerald's popups cover its list's last rows: only the rows above them.)
+                assertEquals("$game $name: first off at $first", 0, bad)
+                if (mocks != null) {
+                    val pic = ours.copyOf()
+                    val p = Popups(release.getValue(game))
+                    p.draw(p.read(snap, parent, BagScreen.WIDTH), pic, BagScreen.WIDTH, BagScreen.HEIGHT)
+                    mock(pic).write(File(mocks.apply { mkdirs() }, "${game}_$name.png"))
+                }
+                checked++
+            }
+        }
+        assumeTrue("ROMs or captures not here", checked > 0)
+    }
+
+    /** The bottom screen: 6 screen pixels a GBA pixel, centred, the spare column each side its edge colour. */
+    private fun mock(pic: IntArray): Png {
+        val png = Png(1280, 960)
+        val left = (1280 - BagScreen.WIDTH * 6) / 2
+        for (y in 0 until 960) for (x in 0 until 1280) {
+            val gx = if (x < left) 0 else ((x - left) / 6).coerceIn(0, BagScreen.WIDTH - 1)
+            png.pixels[y * 1280 + x] = pic[(y / 6) * BagScreen.WIDTH + gx]
+        }
+        return png
+    }
+}

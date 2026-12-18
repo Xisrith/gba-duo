@@ -23,6 +23,13 @@ data class BagView(
     val female: Boolean,
     /** The item on SELECT (FR / LG / E registeredItem), 0 for none. */
     val registered: Int,
+    /**
+     * A popup is up over the list (the item menu, a quantity, a message): the game greys the list's cursor, takes the
+     * arrows away and empties the description meanwhile.
+     */
+    val popup: Boolean = false,
+    /** The list's cursor as the game reprinted it under a popup: grey (the Bag reads it from the game's list window). */
+    val greyCursor: Boolean = false,
 ) {
     /** The rows of the list: the items, then CANCEL / CLOSE BAG. */
     val total: Int get() = rows.size + 1
@@ -49,7 +56,12 @@ class BagReader(
         LIST,
         /** On the way out (the Bag fading out, the screens after it): whatever shows stays. */
         KEEP,
-        /** Something the rebuild doesn't draw (a USE / GIVE / TOSS menu, a message, another screen): the mirror. */
+        /**
+         * On the Bag's screen, its list not taking the buttons (no list task): something is up over it (the item menu, a
+         * quantity, a message), drawn with the game's popups (gen3/popup) when there are some.
+         */
+        POPUP,
+        /** Something the rebuild doesn't draw (another screen, another place the Bag is opened from): the mirror. */
         OTHER,
     }
 
@@ -84,17 +96,20 @@ class BagReader(
         val s = Ram(snapshot)
         if (s.u32(gMain + 4) != release.bagRun) return Phase.OTHER
         if (s.u8(release.state + 4) !in shownLocations) return Phase.OTHER
-        val (_, func) = bagTask(s) ?: return Phase.OTHER
+        val (_, func) = bagTask(s) ?: return Phase.POPUP
         return if (func in release.exitTasks) Phase.KEEP else Phase.LIST
     }
 
-    /** The Bag's item list as [snapshot] has it; null when the game isn't on it ([phase] not LIST). */
+    /**
+     * The Bag's item list as [snapshot] has it; null when the game isn't on it ([phase] not LIST or POPUP). Under a
+     * popup ([BagView.popup]) the list is as the player left it: the Bag's state keeps its pocket, scroll and cursor.
+     */
     fun view(snapshot: ByteBuffer): BagView? {
         val s = Ram(snapshot)
         if (s.u32(gMain + 4) != release.bagRun) return null
         val location = s.u8(release.state + 4)
         if (location !in shownLocations) return null
-        val (task, func) = bagTask(s) ?: return null
+        val func = bagTask(s)?.second ?: 0L
         if (func in release.exitTasks) return null
         val pockets = release.pocketCount
         val now = if (emerald) s.u8(release.state + 5) else s.u16(release.state + 6)
@@ -124,6 +139,7 @@ class BagReader(
             pocket = pocket, rows = rows, scroll = scroll, cursor = cursor, location = location,
             female = s.u8(saveBlock2 + 8) != 0,
             registered = s.u16(s.u32(release.saveBlock1Ptr) + release.registeredOffset),
+            popup = func == 0L,
         )
     }
 
