@@ -19,6 +19,8 @@ class QuickMenu(
     initialShader: ShaderChoice,
     initialTilt: TiltShift,
     initialIntegerScaling: Boolean,
+    /** True while the game's frontend fixes the picture's size (Gen III), so integer scaling has no effect: no row. */
+    private val integerScalingFixed: () -> Boolean = { false },
     private val hardcore: Boolean,
     private val onSetFfSpeed: (Int) -> Unit,
     private val onSetRewindSpeed: (Int) -> Unit,
@@ -57,7 +59,9 @@ class QuickMenu(
             }
             add(context.getString(R.string.shader_label, shader.displayName) to ::cycleShader)
             add(context.getString(R.string.tilt_label, tilt.displayName) to ::cycleTiltShift)
-            add(context.getString(if (integerScaling) R.string.scale_label_on else R.string.scale_label_off) to ::toggleIntegerScaling)
+            if (!integerScalingFixed()) {
+                add(context.getString(if (integerScaling) R.string.scale_label_on else R.string.scale_label_off) to ::toggleIntegerScaling)
+            }
             add(context.getString(R.string.quit) to onQuit)
         }
 

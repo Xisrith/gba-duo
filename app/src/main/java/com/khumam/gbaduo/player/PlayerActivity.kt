@@ -36,7 +36,9 @@ import com.khumam.gbaduo.controls.TouchControlsSettings
 import com.khumam.gbaduo.controls.HotkeyAction
 import com.khumam.gbaduo.emu.KeyResult
 import com.khumam.gbaduo.frontend.FrontendSession
+import com.khumam.gbaduo.frontend.TopFit
 import com.khumam.gbaduo.screens.BottomScreen
+import com.khumam.gbaduo.screens.BottomScreenSettings
 import com.khumam.gbaduo.screens.BottomSurface
 import com.khumam.gbaduo.screens.ScreenProfile
 import com.khumam.gbaduo.screens.Screens
@@ -69,6 +71,12 @@ class PlayerActivity : Activity() {
 
     /** Both screens as the game has them now (main thread). */
     private lateinit var screens: ScreenProfile
+
+    /** Settings > Screens, read as the game starts: off leaves the second display to Android. */
+    private var bottomEnabled = true
+
+    /** Settings > Screens > Bottom pixel size; null: Auto. */
+    private var bottomScaleOverride: Int? = null
 
     /** The bottom screen coming, going, or being switched off or on while the game runs. */
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -182,7 +190,9 @@ class PlayerActivity : Activity() {
             // After the core is unloaded, so the save it writes on the way out is included.
             emu.onStopped = { mirror.finish() }
         }
-        screens = openBottomScreen(Screens.bottom(this))
+        bottomEnabled = BottomScreenSettings.enabled(this)
+        bottomScaleOverride = BottomScreenSettings.scaleOverride(this)
+        screens = openBottomScreen(bottomDisplay())
         emu.screens = screens
         emu.onFrontendStarted = { started ->
             session = started
@@ -204,15 +214,18 @@ class PlayerActivity : Activity() {
      * screen when it could not open).
      */
     private fun openBottomScreen(display: Display?): ScreenProfile {
-        val profile = Screens.profile(this, display)
+        val profile = Screens.profile(this, display, bottomScaleOverride)
         if (display == null) return profile
         val surface = BottomSurface(this, profile.bottomScale!!)
         bottomScreen = BottomScreen.open(this, display, surface, onKey = ::handleKeyEvent)
-            ?: return Screens.profile(this, null)
+            ?: return Screens.profile(this, null, bottomScaleOverride)
         bottomSurface = surface
         session?.let(surface::show)
         return profile
     }
+
+    /** The bottom screen the game may use now: none when Settings > Screens has it off. */
+    private fun bottomDisplay(): Display? = if (bottomEnabled) Screens.bottom(this) else null
 
     /** A display came, went, or changed: a fresh round of [recheck]s. */
     private fun displayEvent() {
@@ -226,12 +239,12 @@ class PlayerActivity : Activity() {
      */
     private fun updateBottomScreen() {
         if (bottomAway || isFinishing || isDestroyed) return
-        val display = Screens.bottom(this)
+        val display = bottomDisplay()
         mainHandler.removeCallbacks(recheck)
-        if (display == null && Screens.bottomOff(this) && rechecks < RECHECKS) {
+        if (display == null && bottomEnabled && Screens.bottomOff(this) && rechecks < RECHECKS) {
             mainHandler.postDelayed(recheck, RECHECK_MS)
         }
-        val now = Screens.profile(this, display)
+        val now = Screens.profile(this, display, bottomScaleOverride)
         if (now == screens && (bottomScreen != null) == (display != null)) return
         bottomScreen?.dismiss()
         bottomScreen = null
@@ -261,6 +274,7 @@ class PlayerActivity : Activity() {
                         initialShader = savedShader,
                         initialTilt = TiltShiftSettings.default(this@PlayerActivity),
                         initialIntegerScaling = ScaleSettings.integer(this@PlayerActivity),
+                        integerScalingFixed = { session?.topFit == TopFit.FIT_HEIGHT },
                         hardcore = hardcore,
                         onSetFfSpeed = { emu.ffMultiplier = it },
                         onSetRewindSpeed = { emu.rewindMultiplier = it },

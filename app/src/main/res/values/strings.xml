@@ -156,6 +156,19 @@
     <string name="settings_group_more">More</string>
     <string name="scale_on">On: exact pixels, smaller picture</string>
     <string name="scale_off">Off: full size picture</string>
+    <string name="settings_group_screens">Screens</string>
+    <string name="bottom_screen_title">Bottom screen</string>
+    <string name="bottom_screen_on">On: games use both screens</string>
+    <string name="bottom_screen_off">Off: left to other apps, like YouTube</string>
+    <string name="bottom_scale_title">Bottom pixel size</string>
+    <string name="bottom_scale_auto">Auto: %1$dx, the same size as on the top screen</string>
+    <string name="bottom_scale_auto_none">Auto: measured when a bottom screen is there</string>
+    <string name="bottom_scale_manual">%1$dx (Auto: %2$dx)</string>
+    <string name="bottom_scale_manual_none">%1$dx</string>
+    <string name="bottom_scale_option_auto">Auto (%1$dx)</string>
+    <string name="bottom_scale_option_auto_none">Auto</string>
+    <string name="bottom_scale_option">%1$dx</string>
+    <string name="picture_gen3_note">Pokémon FireRed, LeafGreen and Emerald ignore Aspect ratio and Integer scaling: they always fill the top screen\'s height in the game\'s own shape, so a game pixel is the same size on both screens.</string>
     <string name="shader_follow_default">Default (%1$s)</string>
     <string name="filter_all">All</string>
     <string name="quick_menu_title">Paused</string>
@@ -213,7 +226,7 @@
         <item quantity="one">%d pt</item>
         <item quantity="other">%d pts</item>
     </plurals>
-    <string name="companion_selected">\u2713 %1$s</string>
+    <string name="picker_selected">\u2713 %1$s</string>
     <string name="scraping_title">Scraping</string>
     <string name="scraping_summary">Find covers for your games</string>
     <plurals name="scraping_summary_count">

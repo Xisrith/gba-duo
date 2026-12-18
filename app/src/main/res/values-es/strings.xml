@@ -155,6 +155,19 @@
     <string name="settings_group_more">Más</string>
     <string name="scale_on">Sí: píxeles exactos, imagen más pequeña</string>
     <string name="scale_off">No: imagen a tamaño completo</string>
+    <string name="settings_group_screens">Pantallas</string>
+    <string name="bottom_screen_title">Pantalla inferior</string>
+    <string name="bottom_screen_on">Sí: los juegos usan las dos pantallas</string>
+    <string name="bottom_screen_off">No: libre para otras apps, como YouTube</string>
+    <string name="bottom_scale_title">Tamaño de píxel abajo</string>
+    <string name="bottom_scale_auto">Auto: %1$dx, el mismo tamaño que en la pantalla superior</string>
+    <string name="bottom_scale_auto_none">Auto: se mide cuando hay pantalla inferior</string>
+    <string name="bottom_scale_manual">%1$dx (Auto: %2$dx)</string>
+    <string name="bottom_scale_manual_none">%1$dx</string>
+    <string name="bottom_scale_option_auto">Auto (%1$dx)</string>
+    <string name="bottom_scale_option_auto_none">Auto</string>
+    <string name="bottom_scale_option">%1$dx</string>
+    <string name="picture_gen3_note">Pokémon Rojo Fuego, Verde Hoja y Esmeralda ignoran Relación de aspecto y Escalado entero: siempre ocupan el alto de la pantalla superior con la forma del juego, para que un píxel del juego mida lo mismo en las dos pantallas.</string>
     <string name="shader_follow_default">Por defecto (%1$s)</string>
     <string name="filter_all">Todos</string>
     <string name="quick_menu_title">En pausa</string>
@@ -202,7 +215,7 @@
         <item quantity="many">%d ptos.</item>
         <item quantity="other">%d ptos.</item>
     </plurals>
-    <string name="companion_selected">✓ %1$s</string>
+    <string name="picker_selected">✓ %1$s</string>
     <string name="scraping_title">Carátulas</string>
     <string name="scraping_summary">Busca portadas para tus juegos</string>
     <plurals name="scraping_summary_count">

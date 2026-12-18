@@ -44,7 +44,7 @@ class QuickMenuAchievementsTest {
     private lateinit var activity: Activity
     private lateinit var emu: EmuThread
 
-    private fun menu(achievements: () -> AchievementList?): QuickMenu {
+    private fun menu(integerScalingFixed: Boolean = false, achievements: () -> AchievementList?): QuickMenu {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         emu = EmuThread(
             ByteArray(0), activity.filesDir.resolve("game.sav").path, GameView(activity), AudioOut(),
@@ -54,7 +54,7 @@ class QuickMenuAchievementsTest {
             context = activity, emu = emu, states = SaveStates(com.khumam.gbaduo.storage.GameStorage.forGame(
                 activity.filesDir, com.khumam.gbaduo.library.Platform.GBA, "Test", "TEST", 1)),
             initialShader = ShaderChoice.Builtin(ShaderPreset.entries.first()), initialTilt = TiltShift.entries.first(),
-            initialIntegerScaling = false, hardcore = false,
+            initialIntegerScaling = false, integerScalingFixed = { integerScalingFixed }, hardcore = false,
             onSetFfSpeed = {}, onSetRewindSpeed = {}, onSetShader = {}, onSetTiltShift = {}, onSetIntegerScaling = {}, onQuit = {},
             achievements = achievements,
         ).also { it.show(); idle() }
@@ -113,5 +113,14 @@ class QuickMenuAchievementsTest {
         menu { AchievementList("ash", emptyList(), AchievementList.Notice("Unsupported Game Version", "Not tested.")) }
 
         assertNull(row("Achievements"))
+    }
+
+    @Test fun integerScalingIsLeftOutWhileTheFrontendFixesThePicture() {
+        menu { null }
+        assertTrue(row(activity.getString(R.string.scale_label_off)) != null)
+
+        menu(integerScalingFixed = true) { null }
+        assertNull(row(activity.getString(R.string.scale_label_off)))
+        assertNull(row(activity.getString(R.string.scale_label_on)))
     }
 }

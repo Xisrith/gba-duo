@@ -25,9 +25,11 @@ import com.khumam.gbaduo.player.AutoState
 import com.khumam.gbaduo.player.PixelMenuDialog
 import com.khumam.gbaduo.library.artwork.Artwork
 import com.khumam.gbaduo.library.ui.Pixel
+import com.khumam.gbaduo.screens.BottomScreenSettings
+import com.khumam.gbaduo.screens.Screens
 import com.khumam.gbaduo.storage.SaveFolder
 
-/** The settings menu: ROM folders, save folder, picture, RetroAchievements and About, as pixel cards. */
+/** The settings menu: ROM folders, saves, controls, picture, screens, language, RetroAchievements and About, as pixel cards. */
 class SettingsActivity : PixelPage() {
 
     private lateinit var foldersSummary: TextView
@@ -42,6 +44,8 @@ class SettingsActivity : PixelPage() {
     private lateinit var tiltSummary: TextView
     private lateinit var scaleSummary: TextView
     private lateinit var perfSummary: TextView
+    private lateinit var bottomSummary: TextView
+    private lateinit var bottomScaleSummary: TextView
     private lateinit var languageSummary: TextView
 
     private val raListener: (RetroAchievements.State) -> Unit = { state ->
@@ -92,12 +96,20 @@ class SettingsActivity : PixelPage() {
             getString(R.string.color_title), getString(R.string.color_summary)) { chooseColor() }.second
         aspectSummary = menuCard(R.drawable.ic_settings, Pixel.CORAL,
             getString(R.string.aspect_title), getString(R.string.aspect_summary)) { chooseAspect() }.second
-        tiltSummary = menuCard(R.drawable.ic_settings, Pixel.YELLOW,
-            getString(R.string.tilt_title), getString(R.string.tilt_summary)) { chooseTilt() }.second
         scaleSummary = menuCard(R.drawable.ic_settings, Pixel.PURPLE_LIGHT,
             getString(R.string.scale_title), getString(R.string.scale_off)) { chooseScale() }.second
+        // The Gen III frontend fits the top to the game's own pixel size (TopFit.FIT_HEIGHT), whatever these two say.
+        note(getString(R.string.picture_gen3_note))
+        tiltSummary = menuCard(R.drawable.ic_settings, Pixel.YELLOW,
+            getString(R.string.tilt_title), getString(R.string.tilt_summary)) { chooseTilt() }.second
         perfSummary = menuCard(R.drawable.ic_settings, Pixel.MINT,
             getString(R.string.perf_title), getString(R.string.perf_summary)) { choosePerf() }.second
+
+        group(R.string.settings_group_screens)
+        bottomSummary = menuCard(R.drawable.ic_settings, Pixel.CORAL,
+            getString(R.string.bottom_screen_title), getString(R.string.bottom_screen_on)) { chooseBottom() }.second
+        bottomScaleSummary = menuCard(R.drawable.ic_settings, Pixel.PURPLE_LIGHT,
+            getString(R.string.bottom_scale_title), getString(R.string.bottom_scale_auto_none)) { chooseBottomScale() }.second
 
         group(R.string.settings_group_more)
         languageSummary = menuCard(R.drawable.ic_settings, Pixel.YELLOW,
@@ -124,6 +136,7 @@ class SettingsActivity : PixelPage() {
         tiltSummary.text = getString(R.string.shader_summary_current, TiltShiftSettings.default(this).displayName)
         perfSummary.text = getString(R.string.shader_summary_current, PerfOverlaySettings.default(this).displayName)
         renderScale()
+        renderBottom()
         languageSummary.text = getString(languageName(Language.get(this)))
         val artCount = Artwork.store(this).count()
         scrapingSummary.text = if (artCount == 0) getString(R.string.scraping_summary)
@@ -149,7 +162,7 @@ class SettingsActivity : PixelPage() {
     private fun <T> pick(title: Int, options: List<T>, current: T, name: (T) -> String, onPick: (T) -> Unit) {
         val rows = options.map { option ->
             val label = name(option)
-            (if (option == current) getString(R.string.companion_selected, label) else label) to { onPick(option) }
+            (if (option == current) getString(R.string.picker_selected, label) else label) to { onPick(option) }
         }
         PixelMenuDialog(this, getString(title), rows, focusIndex = options.indexOf(current).coerceAtLeast(0)).show()
     }
@@ -187,6 +200,40 @@ class SettingsActivity : PixelPage() {
         { getString(if (it) R.string.scale_on else R.string.scale_off) }) {
         ScaleSettings.setInteger(this, it)
         renderScale()
+    }
+
+    /** Whole bottom pixels per game pixel as Auto measures them now; null without a bottom screen. */
+    private fun autoBottomScale(): Int? = Screens.bottom(this)?.let { Screens.profile(this, it).bottomScale }
+
+    private fun renderBottom() {
+        bottomSummary.text = getString(if (BottomScreenSettings.enabled(this)) R.string.bottom_screen_on else R.string.bottom_screen_off)
+        val auto = autoBottomScale()
+        bottomScaleSummary.text = when (val manual = BottomScreenSettings.scaleOverride(this)) {
+            null -> if (auto != null) getString(R.string.bottom_scale_auto, auto) else getString(R.string.bottom_scale_auto_none)
+            else -> if (auto != null) getString(R.string.bottom_scale_manual, manual, auto) else getString(R.string.bottom_scale_manual_none, manual)
+        }
+    }
+
+    /** Off leaves the second screen to other apps while a game runs; the next game started uses it. */
+    private fun chooseBottom() = pick(R.string.bottom_screen_title, listOf(true, false), BottomScreenSettings.enabled(this),
+        { getString(if (it) R.string.bottom_screen_on else R.string.bottom_screen_off) }) {
+        BottomScreenSettings.setEnabled(this, it)
+        renderBottom()
+    }
+
+    /** Auto (the same physical size as a game pixel on the top screen) or a whole number; the next game started uses it. */
+    private fun chooseBottomScale() {
+        val auto = autoBottomScale()
+        pick(R.string.bottom_scale_title, listOf<Int?>(null) + BottomScreenSettings.SCALES, BottomScreenSettings.scaleOverride(this), {
+            when {
+                it != null -> getString(R.string.bottom_scale_option, it)
+                auto != null -> getString(R.string.bottom_scale_option_auto, auto)
+                else -> getString(R.string.bottom_scale_option_auto_none)
+            }
+        }) {
+            BottomScreenSettings.setScaleOverride(this, it)
+            renderBottom()
+        }
     }
 
     /**
