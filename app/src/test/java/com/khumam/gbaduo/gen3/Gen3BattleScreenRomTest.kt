@@ -58,7 +58,7 @@ class Gen3BattleScreenRomTest {
         val band = builder.build(state).copyOf()
         val menu = builder.build(commands ?: BandState(BattleMode.ACTION, state.frameType)).copyOf()
         val screen = BattleScreen(battle.game.windows).compose(state.mode, builder.backdrop, band, menu, builder, state)
-        val s = Gen3BattleLayout.SCALE
+        val s = 6 // the Retroid Pocket Duo Lite's bottom scale
         val img = TestImage(1280, 960)
         img.pixels.fill(builder.backdrop)
         val x0 = (1280 - Gen3BattleLayout.WIDTH * s) / 2

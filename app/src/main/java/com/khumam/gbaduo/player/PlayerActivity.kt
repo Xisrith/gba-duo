@@ -157,13 +157,15 @@ class PlayerActivity : Activity() {
 
     /**
      * The bottom screen, when the device has one: what the game's frontend draws there ([BottomSurface], on its own
-     * thread), black for a game whose frontend draws nothing.
+     * thread), black for a game whose frontend draws nothing. Gives the emu thread both screens' profile.
      */
     private fun openBottomScreen() {
+        emu.screens = Screens.profile(this, null)
         val display = Screens.bottom(this) ?: return
-        val surface = BottomSurface(this)
+        val profile = Screens.profile(this, display)
+        val surface = BottomSurface(this, profile.bottomScale!!)
         bottomScreen = BottomScreen.open(this, display, surface, onKey = ::handleKeyEvent) ?: return
-        emu.bottom = true
+        emu.screens = profile
         emu.onFrontendStarted = surface::show
     }
 

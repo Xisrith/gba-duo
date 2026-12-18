@@ -8,6 +8,7 @@ import com.khumam.gbaduo.frontend.BottomTarget
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Native
 import com.khumam.gbaduo.gen3.MenuFade
+import com.khumam.gbaduo.screens.BottomFit
 import java.nio.ByteBuffer
 
 /**
@@ -90,22 +91,21 @@ class BagPanel {
         return decision.showing
     }
 
-    /** Draws the picture on [target] ([width] x [height]): the biggest whole scale that fits (6 on 1280 x 960), centred. */
-    fun drawTo(target: BottomTarget, width: Int, height: Int) {
-        if (target.draw { draw(it, width, height) }) dirty = false
+    /**
+     * Draws the picture on [target] ([width] x [height]): at [scale] bottom pixels per GBA pixel (6 on 1280 x 960),
+     * centred ([BottomFit]).
+     */
+    fun drawTo(target: BottomTarget, width: Int, height: Int, scale: Int) {
+        if (target.draw { draw(it, width, height, scale) }) dirty = false
     }
 
-    private fun draw(c: Canvas, width: Int, height: Int) {
-        val scale = minOf(width / BagScreen.WIDTH, height / BagScreen.HEIGHT).coerceAtLeast(1)
-        val w = BagScreen.WIDTH * scale
-        val h = BagScreen.HEIGHT * scale
-        val x = (width - w) / 2
-        val y = (height - h) / 2
+    private fun draw(c: Canvas, width: Int, height: Int, scale: Int) {
+        val at = BottomFit.place(BagScreen.WIDTH, BagScreen.HEIGHT, width, height, scale)
         c.drawColor(android.graphics.Color.BLACK)
         // The spare columns either side take the picture's own edge columns.
-        blit(c, 0, 0, 1, BagScreen.HEIGHT, 0, y, x, y + h)
-        blit(c, BagScreen.WIDTH - 1, 0, BagScreen.WIDTH, BagScreen.HEIGHT, x + w, y, width, y + h)
-        blit(c, 0, 0, BagScreen.WIDTH, BagScreen.HEIGHT, x, y, x + w, y + h)
+        blit(c, 0, 0, 1, BagScreen.HEIGHT, 0, at.top, at.left, at.bottom)
+        blit(c, BagScreen.WIDTH - 1, 0, BagScreen.WIDTH, BagScreen.HEIGHT, at.right, at.top, width, at.bottom)
+        blit(c, 0, 0, BagScreen.WIDTH, BagScreen.HEIGHT, at.left, at.top, at.right, at.bottom)
     }
 
     private fun blit(c: Canvas, sl: Int, st: Int, sr: Int, sb: Int, dl: Int, dt: Int, dr: Int, db: Int) {

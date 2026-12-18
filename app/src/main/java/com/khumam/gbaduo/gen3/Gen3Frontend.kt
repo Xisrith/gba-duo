@@ -6,35 +6,46 @@ import com.khumam.gbaduo.frontend.BottomPainter
 import com.khumam.gbaduo.frontend.Frontend
 import com.khumam.gbaduo.frontend.FrontendSession
 import com.khumam.gbaduo.frontend.LoadedGame
+import com.khumam.gbaduo.frontend.TopFit
 import com.khumam.gbaduo.frontend.TopRequest
 import com.khumam.gbaduo.frontend.plain.PlainFrontend
+import com.khumam.gbaduo.screens.GbaSize
+import com.khumam.gbaduo.screens.ScreenProfile
 
 /**
  * The Gen III frontend (FireRed, LeafGreen, Emerald; Ruby and Sapphire's battle band): in a battle the top screen shows
  * the scene and the bottom screen the battle's windows rebuilt from the ROM's art; the Bag and the party on the bottom
- * screen while the top holds its picture; the idle party outside them ([Gen3Bottom]).
+ * screen while the top holds its picture; the idle party outside them ([Gen3Bottom]). The top screen fits the game at
+ * its own pixel size ([TopFit.FIT_HEIGHT]), the size the bottom screen's pixels match.
  */
 class Gen3Frontend private constructor(private val game: Gen3Game) : Frontend {
 
-    override fun start(game: LoadedGame, bottom: Boolean): FrontendSession {
-        if (!bottom) return PlainFrontend.start(game, bottom)
+    override fun start(game: LoadedGame, screens: ScreenProfile): FrontendSession {
+        if (screens.bottom == null) return PlainFrontend.start(game, screens)
         val started = System.nanoTime()
         // The battle UI's art, read from the ROM once now: the bottom screen builds every picture from it.
         val battle = Gen3Battle.load(this.game, game.read8) { address, length -> Gen3Native.romBytes(address, length) }
         val ms = (System.nanoTime() - started) / 1_000_000
         Log.i(TAG, "Gen III frontend: ${this.game.name}, art ${if (battle.assets != null) "loaded" else "not mapped"} in $ms ms")
-        return Session(battle, game.read8, game.read32)
+        val widen = widenFor(this.game.battleTop, screens.topCanvas)
+        if (this.game.battleTop != null && widen == null) {
+            Log.i(TAG, "battle top: the top is ${screens.topCanvas.width}x${screens.topCanvas.height}, narrower than the widened picture: the scene alone")
+        }
+        return Session(battle, widen, game.read8, game.read32)
     }
 
     private class Session(
         private val battle: Gen3Battle,
+        widen: BattleTop?,
         private val read8: (Long) -> Int,
         private val read32: (Long) -> Long,
     ) : FrontendSession {
         /** The game's full-screen menus on the bottom screen while the top holds. */
         private val menuMirror = MenuMirror()
-        private val requests = TopRequests(battle.game.battleTop)
+        private val requests = TopRequests(widen)
         private var snapshots = false
+
+        override val topFit = TopFit.FIT_HEIGHT
 
         /**
          * After the frames of one loop: whether the last frame is a battle scene (the split), and the full-screen
@@ -66,6 +77,13 @@ class Gen3Frontend private constructor(private val game: Gen3Game) : Frontend {
         /** The frontend for a Gen III release it knows; null for any other game. */
         fun detect(game: LoadedGame): Gen3Frontend? = Gen3Game.detect(game.gameCode, game.revision)?.let(::Gen3Frontend)
 
+        /**
+         * The battle scene widened ([look]) when the widened picture fits the top screen at the game's pixel size
+         * ([topCanvas]); else null, the scene alone (native battle_top.c draws [BattleTop.WIDTH] x [BattleTop.HEIGHT]
+         * only). A wider top shows the widened picture with black at its sides.
+         */
+        fun widenFor(look: BattleTop?, topCanvas: GbaSize): BattleTop? =
+            look?.takeIf { topCanvas.width >= BattleTop.WIDTH && topCanvas.height >= BattleTop.HEIGHT }
     }
 
     /**

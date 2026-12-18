@@ -4,6 +4,7 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.util.DisplayMetrics
 import android.view.Display
 
 /**
@@ -25,6 +26,23 @@ object Screens {
 
     /** [presentationDisplayIds]: `DisplayManager.DISPLAY_CATEGORY_PRESENTATION`, possibly including the top screen. */
     fun bottomId(presentationDisplayIds: List<Int>): Int? = presentationDisplayIds.firstOrNull { it != TOP }
+
+    /**
+     * Both screens as they are now: the top one and [bottom] (null: the game has no bottom screen).
+     * [bottomScaleOverride] is the user's pixel size for the bottom screen, if any.
+     */
+    fun profile(context: Context, bottom: Display?, bottomScaleOverride: Int? = null): ScreenProfile {
+        val top = context.getSystemService(DisplayManager::class.java).getDisplay(TOP)
+        return ScreenProfile(info(top), bottom?.let(::info), bottomScaleOverride)
+    }
+
+    /** The display's real size in its current rotation (system bars included) and the OEM's dpi. */
+    private fun info(display: Display): ScreenInfo {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION") // the replacement (WindowMetrics) has no dpi and needs a window on that display
+        display.getRealMetrics(metrics)
+        return ScreenInfo(display.displayId, metrics.widthPixels, metrics.heightPixels, metrics.xdpi, metrics.ydpi, display.refreshRate)
+    }
 
     /** Start options that open an activity on the top screen: the player runs there, wherever it was opened from. */
     fun onTop(): Bundle = ActivityOptions.makeBasic().setLaunchDisplayId(TOP).toBundle()

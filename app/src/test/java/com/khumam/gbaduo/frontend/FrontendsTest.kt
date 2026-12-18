@@ -2,6 +2,9 @@ package com.khumam.gbaduo.frontend
 
 import com.khumam.gbaduo.frontend.plain.PlainFrontend
 import com.khumam.gbaduo.gen3.Gen3Frontend
+import com.khumam.gbaduo.screens.ScreenInfo
+import com.khumam.gbaduo.screens.ScreenProfile
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,6 +12,8 @@ import org.junit.Test
 class FrontendsTest {
 
     private fun game(code: String, revision: Int) = LoadedGame(code, revision, { 0 }, { 0L })
+
+    private val topOnly = ScreenProfile(ScreenInfo(0, 1920, 1080, 320f, 320f, 60f), null)
 
     @Test
     fun aKnownGenIIIReleaseGetsTheGenIIIFrontend() {
@@ -26,9 +31,14 @@ class FrontendsTest {
 
     @Test
     fun withoutABottomScreenAGenIIIGameStaysWholeOnTheTop() {
-        val session = Frontends.forGame(game("BPRE", 1)).start(game("BPRE", 1), bottom = false)
+        val session = Frontends.forGame(game("BPRE", 1)).start(game("BPRE", 1), topOnly)
         assertSame(PlainFrontend, session)
-        org.junit.Assert.assertEquals(TopRequest(), session.afterFrames())
+        assertEquals(TopRequest(), session.afterFrames())
         assertSame(null, session.newBottomPainter())
+    }
+
+    @Test
+    fun plainGamesKeepThePlayersPictureSettings() {
+        assertEquals(TopFit.USER_SETTINGS, PlainFrontend.start(game("AGBJ", 0), topOnly).topFit)
     }
 }

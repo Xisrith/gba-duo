@@ -92,14 +92,13 @@ enum class WindowContent {
 }
 
 /**
- * The bottom screen's battle layout, in GBA pixels at the top screen's own size: the bottom screen is as tall as the
- * top one, so one GBA pixel is [SCALE] bottom pixels and the canvas is [WIDTH] x [HEIGHT] of them. A two-line box
- * across the top (the message, the prompt, or the chosen move's description), as tall as the game's own text box, and
- * the choices below it (FIGHT / BAG / POKéMON / RUN, the moves, or the level-up stats), each in the game's frame.
+ * The bottom screen's battle layout, in GBA pixels at the top screen's own size, on a canvas of [WIDTH] x [HEIGHT]:
+ * the Retroid Pocket Duo Lite's bottom canvas (ScreenProfile: 1280x960 at 6 bottom pixels per GBA pixel). Another
+ * canvas gets this one centred or scaled down (BottomFit). A two-line box across the top (the message, the prompt, or
+ * the chosen move's description), as tall as the game's own text box, and the choices below it (FIGHT / BAG /
+ * POKéMON / RUN, the moves, or the level-up stats), each in the game's frame.
  */
 object Gen3BattleLayout {
-    /** Bottom-screen pixels per GBA pixel: 960 / 160, as the top screen's 1080 / 160 over the same height. */
-    const val SCALE = 6
     const val WIDTH = 213
     const val HEIGHT = 160
     const val MARGIN = 2

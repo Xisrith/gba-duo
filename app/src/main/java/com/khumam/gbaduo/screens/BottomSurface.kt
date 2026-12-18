@@ -19,9 +19,10 @@ import com.khumam.gbaduo.frontend.FrontendSession
 /**
  * The bottom screen's picture: one opaque surface, drawn on its own render thread once a vsync by the frontend's
  * [BottomPainter], so the app's main thread (which also delivers the controller's buttons to the game) does nothing per
- * frame. Black until the frontend has a painter, and for good when it has none.
+ * frame. Black until the frontend has a painter, and for good when it has none. [scale]: bottom pixels per GBA pixel
+ * ([ScreenProfile.bottomScale]), passed on to the painter.
  */
-class BottomSurface(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
+class BottomSurface(context: Context, private val scale: Int) : SurfaceView(context), SurfaceHolder.Callback {
 
     private val thread = HandlerThread("bottom-screen", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -121,7 +122,7 @@ class BottomSurface(context: Context) : SurfaceView(context), SurfaceHolder.Call
         }
         if (resized) {
             resized = false
-            p.resize(surfaceWidth, surfaceHeight)
+            p.resize(surfaceWidth, surfaceHeight, scale)
         }
         p.frame(target)
     }

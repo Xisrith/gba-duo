@@ -9,14 +9,15 @@ import android.graphics.Rect
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Native
 import com.khumam.gbaduo.gen3.MenuFade
+import com.khumam.gbaduo.screens.BottomFit
 import java.nio.ByteBuffer
 
 /**
  * The party menu rebuilt on the bottom screen (render thread), in place of the mirrored frame while the game's party
- * menu is choosing a Pokémon: the game's art at one GBA pixel = 6 bottom pixels (213x160, centred), the cursor where the
- * game's cursor is, so the player's buttons drive it as in the game. From the menu's first (black) setup frame it shows
- * as it will come up. Anything else the menu opens (the action list, the summary, the slide of a switch, the other
- * layouts) is left to the mirror.
+ * menu is choosing a Pokémon: the game's art at one GBA pixel = [scale] bottom pixels (213x160, centred), the cursor
+ * where the game's cursor is, so the player's buttons drive it as in the game. From the menu's first (black) setup
+ * frame it shows as it will come up. Anything else the menu opens (the action list, the summary, the slide of a
+ * switch, the other layouts) is left to the mirror.
  * On the way out of the menu or one of its screens the bottom never shows the game's fade: see [PartyPolicy].
  */
 class PartyScreen {
@@ -157,18 +158,16 @@ class PartyScreen {
         return true
     }
 
+    /** Bottom pixels per GBA pixel (the screen profile's bottom scale, 6 on the 1280x960 screen). Render thread. */
+    var scale = 1
+
     /**
-     * The picture at the biggest whole scale that fits (6 on the 1280x960 screen), centred, the rest in its edge colour,
-     * faded as the game's screen is.
+     * The picture at [scale], centred ([BottomFit]), the rest in its edge colour, faded as the game's screen is.
      */
     private fun draw(c: Canvas) {
         c.drawColor(edge, PorterDuff.Mode.SRC)
-        val scale = maxOf(1, minOf(c.width / PartyScreenBuilder.WIDTH, c.height / PartyScreenBuilder.HEIGHT))
-        val w = PartyScreenBuilder.WIDTH * scale
-        val h = PartyScreenBuilder.HEIGHT * scale
-        val x = (c.width - w) / 2
-        val y = (c.height - h) / 2
-        dst.set(x, y, x + w, y + h)
+        val at = BottomFit.place(PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT, c.width, c.height, scale)
+        dst.set(at.left, at.top, at.right, at.bottom)
         c.drawBitmap(bitmap, src, dst, pixels)
         shownFade.paint(c)
     }

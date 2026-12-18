@@ -11,6 +11,7 @@ import com.khumam.gbaduo.frontend.LoadedGame
 import com.khumam.gbaduo.frontend.NativeTopScreenCore
 import com.khumam.gbaduo.frontend.TopScreenController
 import com.khumam.gbaduo.frontend.TopScreenView
+import com.khumam.gbaduo.screens.ScreenProfile
 import java.io.File
 
 /**
@@ -95,8 +96,8 @@ class EmuThread(
     private var saveSeen = 0L to 0L
     private var framesSinceSaveCheck = 0
 
-    /** There is a bottom screen for the frontend to draw on. Set before [start]. */
-    @Volatile var bottom = false
+    /** Both screens (the bottom one if the frontend has it to draw on). Set before [start]. */
+    @Volatile lateinit var screens: ScreenProfile
 
     /** Called on this thread once the game is loaded, with its frontend (see [Frontends]), before the first frame. */
     @Volatile var onFrontendStarted: ((FrontendSession) -> Unit)? = null
@@ -122,7 +123,10 @@ class EmuThread(
         loaded = loadCore()
         if (!loaded) return
         val game = LoadedGame(NativeCore.gameCode(), NativeCore.rawRead8(ROM_REVISION), NativeCore::rawRead8, NativeCore::rawRead32)
-        val frontend = Frontends.forGame(game).start(game, bottom)
+        val screens = screens
+        Log.i(TAG, "screens: ${screens.describe()}")
+        val frontend = Frontends.forGame(game).start(game, screens)
+        gameView.setTopFit(frontend.topFit)
         onFrontendStarted?.invoke(frontend)
         saveSeen = saveFile.length() to saveFile.lastModified()
         RetroAchievements.gameStarted(hardcore, File(saveFile.parentFile, AchievementList.FILE_NAME))

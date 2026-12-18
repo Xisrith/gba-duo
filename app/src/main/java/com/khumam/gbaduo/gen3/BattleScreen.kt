@@ -5,7 +5,7 @@ import com.khumam.gbaduo.gen3.Gen3BattleLayout.WIDTH
 
 /**
  * The bottom screen's battle picture, composed in GBA pixels ([Gen3BattleLayout.WIDTH] x [Gen3BattleLayout.HEIGHT])
- * and shown whole at [Gen3BattleLayout.SCALE]: every frame, glyph and cursor at the top screen's own pixel size.
+ * and shown whole at the bottom scale: every frame, glyph and cursor at the top screen's own pixel size.
  * The windows wear the game's frames from the band (corners as they are, edges repeated tile by tile along the new
  * sides); their insides are the bottom screen's own layout in the game's fonts and colours ([BattleBandBuilder]).
  */

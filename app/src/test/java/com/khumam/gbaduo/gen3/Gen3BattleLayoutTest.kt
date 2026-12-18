@@ -1,5 +1,8 @@
 package com.khumam.gbaduo.gen3
 
+import com.khumam.gbaduo.screens.GbaSize
+import com.khumam.gbaduo.screens.ScreenInfo
+import com.khumam.gbaduo.screens.ScreenProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,11 +11,11 @@ import org.junit.Test
 class Gen3BattleLayoutTest {
 
     @Test
-    fun oneGbaPixelIsSixBottomPixels() {
+    fun theLayoutIsTheRetroidsBottomCanvas() {
         // the Retroid Pocket Duo Lite: 1080 top rows and 960 bottom rows are the same height, 160 GBA rows on top
-        assertEquals(960, Gen3BattleLayout.HEIGHT * Gen3BattleLayout.SCALE)
-        assertTrue(Gen3BattleLayout.WIDTH * Gen3BattleLayout.SCALE <= 1280)
-        assertTrue((Gen3BattleLayout.WIDTH + 1) * Gen3BattleLayout.SCALE > 1280)
+        val profile = ScreenProfile(ScreenInfo(0, 1920, 1080, 320f, 320f, 60f), ScreenInfo(2, 1280, 960, 320f, 320f, 60f))
+        assertEquals(6, profile.bottomScale)
+        assertEquals(GbaSize(Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT), profile.bottomCanvas)
     }
 
     @Test

@@ -5,8 +5,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
+import android.util.Log
 import com.khumam.gbaduo.frontend.BottomPainter
 import com.khumam.gbaduo.frontend.BottomTarget
+import com.khumam.gbaduo.screens.BottomFit
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -15,8 +17,8 @@ import java.nio.ByteOrder
  * main thread (which also delivers the controller's buttons to the game) does nothing per frame.
  *
  * It shows the game's own art: the battle's windows rebuilt from the ROM's frames, fonts and colours ([BattleScreen]),
- * one GBA pixel as [Gen3BattleLayout.SCALE] bottom pixels, the top screen's own pixel size; the Bag and the party; the
- * idle party outside them. The player's normal buttons drive the real game.
+ * one GBA pixel as the screen profile's bottom scale ([resize]), the top screen's own pixel size; the Bag and the
+ * party; the idle party outside them. The player's normal buttons drive the real game.
  *
  * Black where it has nothing of the game to show (before the player has a Pokémon, a release whose art is not mapped).
  */
@@ -36,10 +38,22 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
     private val src = Rect()
     private val dst = Rect()
 
-    override fun resize(widthPx: Int, heightPx: Int) {
+    /** Bottom pixels per GBA pixel ([com.khumam.gbaduo.screens.ScreenProfile.bottomScale]). */
+    private var scale = 1
+
+    override fun resize(widthPx: Int, heightPx: Int, scale: Int) {
         surfaceWidth = widthPx
         surfaceHeight = heightPx
+        this.scale = scale
+        party.scale = scale
         redraw = true
+        val canvasWidth = widthPx / scale.coerceAtLeast(1)
+        val canvasHeight = heightPx / scale.coerceAtLeast(1)
+        if (canvasWidth != Gen3BattleLayout.WIDTH || canvasHeight != Gen3BattleLayout.HEIGHT) {
+            // The battle, the Bag and the party are laid out for 213x160 only: centred on a bigger canvas, at a smaller
+            // scale (or shrunk) on a smaller one (BottomFit).
+            Log.i(TAG, "canvas ${canvasWidth}x$canvasHeight at scale $scale; the layout is ${Gen3BattleLayout.WIDTH}x${Gen3BattleLayout.HEIGHT}")
+        }
     }
 
     /** Once a vsync: the newest snapshot, drawn when what it shows changed. */
@@ -98,9 +112,9 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
             clear = false
             return
         }
-        // BAG v1 (gen3/bag): the Bag's item list rebuilt at scale 6 instead of the mirrored frame.
+        // BAG v1 (gen3/bag): the Bag's item list rebuilt at the bottom scale instead of the mirrored frame.
         if (bagPanel.update(battle, buffer)) {
-            if (bagPanel.dirty || redraw) bagPanel.drawTo(target, surfaceWidth, surfaceHeight)
+            if (bagPanel.dirty || redraw) bagPanel.drawTo(target, surfaceWidth, surfaceHeight, scale)
             mirrorShown = true
             redraw = false
             clear = false
@@ -146,7 +160,7 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
     private var lastCommands: BandState? = null
     private var screen: BattleScreen? = null
     private var screenFor: BattleWindows? = null
-    /** The whole battle picture in GBA pixels, drawn at [Gen3BattleLayout.SCALE]. */
+    /** The whole battle picture in GBA pixels, drawn at the bottom scale. */
     private val screenBitmap = Bitmap.createBitmap(Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT, Bitmap.Config.ARGB_8888)
     private val stateBand = IntArray(BattleBandBuilder.WIDTH * BattleBandBuilder.ROWS)
     /** The command screen's band as the game last showed it: the dimmed commands, the level-up stats' frame. */
@@ -273,8 +287,7 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
     private var darkGap = 0
 
     /**
-     * The battle picture at [Gen3BattleLayout.SCALE] (as big as fits elsewhere), centred on [backdrop]; null: black;
-     * [fade] laid over it all.
+     * The battle picture at the bottom scale, centred on [backdrop] ([BottomFit]); null: black; [fade] laid over it all.
      */
     private fun present(backdrop: Int?, fade: MenuFade = MenuFade.CLEAR) {
         fadeShown = fade
@@ -282,12 +295,8 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
             canvas.drawColor(Color.BLACK, PorterDuff.Mode.SRC)
             if (backdrop != null) {
                 canvas.drawColor(backdrop)
-                val scale = minOf(surfaceWidth / Gen3BattleLayout.WIDTH, surfaceHeight / Gen3BattleLayout.HEIGHT).coerceAtLeast(1)
-                val w = Gen3BattleLayout.WIDTH * scale
-                val h = Gen3BattleLayout.HEIGHT * scale
-                val x = (surfaceWidth - w) / 2
-                val y = (surfaceHeight - h) / 2
-                blit(canvas, screenBitmap, 0, 0, Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT, x, y, x + w, y + h)
+                val at = BottomFit.place(Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT, surfaceWidth, surfaceHeight, scale)
+                blit(canvas, screenBitmap, 0, 0, Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT, at.left, at.top, at.right, at.bottom)
             }
             fade.paint(canvas)
         }
@@ -374,6 +383,8 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
     }
 
     private companion object {
+        const val TAG = "Gen3Bottom"
+
         /** A GBA colour (BGR555) as the frame shows it (mGBA widens each 5-bit channel as x << 3 | x >> 2). */
         fun gbaColor(c: Int): Int {
             fun wide(x: Int) = (x shl 3) or (x shr 2)

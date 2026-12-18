@@ -3,6 +3,7 @@ package com.khumam.gbaduo.frontend
 import android.graphics.Canvas
 import com.khumam.gbaduo.emu.SplitGate
 import com.khumam.gbaduo.gen3.BattleTop
+import com.khumam.gbaduo.screens.ScreenProfile
 
 /** The game as the core loaded it, for picking and starting a frontend. Emu thread. */
 class LoadedGame(
@@ -19,13 +20,17 @@ class LoadedGame(
 interface Frontend {
     /**
      * Emu thread, after the game is loaded and before its first frame; one-time heavy work (ROM art) belongs here.
-     * [bottom]: there is a bottom screen to draw on; without one the game stays whole on the top.
+     * [screens]: both screens' sizes in GBA pixels; without a bottom screen ([ScreenProfile.bottom] null) the game
+     * stays whole on the top.
      */
-    fun start(game: LoadedGame, bottom: Boolean): FrontendSession
+    fun start(game: LoadedGame, screens: ScreenProfile): FrontendSession
 }
 
 /** One game's frontend while it runs. */
 interface FrontendSession {
+    /** How the top screen fits the game's picture while this session runs. */
+    val topFit: TopFit
+
     /**
      * Emu thread, after the frames of each loop: what the top screen should show from the next loop on, before
      * [TopScreenController]'s gates. Cheap: a few reads of game memory, nothing allocated.
@@ -37,6 +42,18 @@ interface FrontendSession {
 
     /** Emu thread, after the last frame. */
     fun stop()
+}
+
+/** How the top screen fits the picture. */
+enum class TopFit {
+    /** The player's aspect and whole-number scaling settings. */
+    USER_SETTINGS,
+
+    /**
+     * The game's own shape as big as it fits, any fraction ([ScreenProfile.topScale]): one GBA pixel the same size on
+     * both screens, whatever the aspect and integer settings say. On a wide screen that is the full height.
+     */
+    FIT_HEIGHT,
 }
 
 /** What the top screen should show; [TopScreenController] gates it and applies it in a fixed order. */
@@ -55,8 +72,11 @@ data class TopRequest(
 
 /** Draws the bottom screen. Bottom render thread only. */
 interface BottomPainter {
-    /** A new surface, or a new size: everything is drawn again on the next [frame]. */
-    fun resize(widthPx: Int, heightPx: Int)
+    /**
+     * A new surface, or a new size: everything is drawn again on the next [frame]. [scale]: bottom pixels per GBA
+     * pixel ([ScreenProfile.bottomScale]); the surface is [widthPx] / [scale] x [heightPx] / [scale] GBA pixels.
+     */
+    fun resize(widthPx: Int, heightPx: Int, scale: Int)
 
     /** Once a vsync. Draws only when the picture changed, and never a picture that mixes two of the game's states. */
     fun frame(target: BottomTarget)

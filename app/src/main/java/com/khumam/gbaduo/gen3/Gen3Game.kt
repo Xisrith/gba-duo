@@ -91,6 +91,10 @@ data class BattleTop(
     val dy: Int,
 ) {
     companion object {
+        /** The widened picture's size, fixed in battle_top.h (BATTLE_TOP_W x BATTLE_TOP_H). */
+        const val WIDTH = 284
+        const val HEIGHT = 160
+
         val FRLG = BattleTop(period = 4, dx = 108, dy = -46)
         val EMERALD = BattleTop(period = 8, dx = 112, dy = -53)
     }

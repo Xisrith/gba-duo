@@ -7,6 +7,7 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
 import android.util.Log
+import com.khumam.gbaduo.frontend.TopFit
 import android.os.Handler
 import android.os.Looper
 import java.io.File
@@ -141,6 +142,15 @@ class GameView(context: Context, attrs: AttributeSet? = null) : GLSurfaceView(co
         requestRender()
     }
 
+    /**
+     * Thread-safe: how the frontend wants the picture fitted. [TopFit.FIT_HEIGHT]: the Original aspect without
+     * whole-number scaling, whatever the settings say.
+     */
+    fun setTopFit(fit: TopFit) {
+        renderer.fitLocked = fit == TopFit.FIT_HEIGHT
+        requestRender()
+    }
+
     /** Thread-safe; read by the GL thread on the next frame. */
     fun setAspectRatio(aspect: AspectRatio) {
         renderer.aspect = aspect
@@ -160,6 +170,11 @@ class GameView(context: Context, attrs: AttributeSet? = null) : GLSurfaceView(co
         @Volatile var integerScale = false
         @Volatile var aspect = AspectRatio.ORIGINAL
         @Volatile var aspectOverride: AspectRatio? = null
+        @Volatile var fitLocked = false
+
+        /** The shape and whole-number scaling the picture is drawn with now. */
+        private val shownAspect get() = if (fitLocked) AspectRatio.ORIGINAL else aspectOverride ?: aspect
+        private val shownInteger get() = integerScale && !fitLocked
         @Volatile var tiltShift = TiltShift.OFF
         @Volatile var videoSize: Pair<Int, Int> = 240 to 160
 
@@ -263,12 +278,6 @@ class GameView(context: Context, attrs: AttributeSet? = null) : GLSurfaceView(co
             surfaceHeight = height
         }
 
-        /** Viewport in the chosen [AspectRatio] (whole-number scaled if enabled), centered; black bars on the rest. */
-        private fun applyViewport(videoWidth: Int, videoHeight: Int) {
-            val (width, height) = ScreenFit.viewport(surfaceWidth, surfaceHeight, videoWidth, videoHeight, aspectOverride ?: aspect, integerScale)
-            GLES20.glViewport((surfaceWidth - width) / 2, (surfaceHeight - height) / 2, width, height)
-        }
-
         override fun onDrawFrame(gl: GL10?) {
             updateShader()
 
@@ -306,7 +315,7 @@ class GameView(context: Context, attrs: AttributeSet? = null) : GLSurfaceView(co
                 uploadedSeq = glSeq
             }
 
-            val size = ScreenFit.viewport(surfaceWidth, surfaceHeight, videoWidth, videoHeight, aspectOverride ?: aspect, integerScale)
+            val size = ScreenFit.viewport(surfaceWidth, surfaceHeight, videoWidth, videoHeight, shownAspect, shownInteger)
             runChain(videoWidth, videoHeight, size)
             val x = (surfaceWidth - size.width) / 2
             val y = (surfaceHeight - size.height) / 2
@@ -329,7 +338,7 @@ class GameView(context: Context, attrs: AttributeSet? = null) : GLSurfaceView(co
         /** The game picture, [size] big, with its corner at ([x], [y]) of framebuffer [fbo] (0: the screen). */
         private fun drawPicture(fbo: Int, x: Int, y: Int, size: ViewportSize, videoWidth: Int, videoHeight: Int) {
             // The library chain already drew the picture at the viewport's size: show it 1:1, no whole-number prescale.
-            val sharp = !chainActive && !integerScale && prescaleReady && activeShader?.drawsAtScreenSize != true &&
+            val sharp = !chainActive && !shownInteger && prescaleReady && activeShader?.drawsAtScreenSize != true &&
                 !ScreenFit.isWholeNumber(size, videoWidth, videoHeight)
             if (sharp && drawPrescaled(fbo, size, x, y, videoWidth, videoHeight)) return
 
