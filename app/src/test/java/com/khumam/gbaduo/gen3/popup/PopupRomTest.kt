@@ -38,7 +38,7 @@ class PopupRomTest {
     private fun bagParent(game: String) = if (game == "emerald") PopupParents.EMERALD_BAG else PopupParents.FRLG_BAG
 
     /** The snapshots with popups up, and the screen they are over. */
-    private val popupShots = listOf("bag_ctx", "bag_qty2", "bag_tossyn").map { it to ::bagParent }
+    private val popupShots = listOf("bag_ctx", "bag_qty2", "bag_tossyn", "keyitems_ctx", "tmhm_ctx", "berries_ctx").map { it to ::bagParent }
 
     /**
      * Every popup window, drawn where the game has it with the frame read around it, is the game's own picture there:
@@ -109,6 +109,28 @@ class PopupRomTest {
     }
 
     @Test
+    fun otherPocketsMenusAreFoundAndPlaced() {
+        val keys = snapshot("firered", "keyitems_ctx")
+        val tm = snapshot("emerald", "tmhm_ctx")
+        val berries = snapshot("emerald", "berries_ctx")
+        assumeTrue("captures not here", keys != null && tm != null && berries != null)
+        // FireRed key items: USE / REGISTER / CANCEL at the right.
+        val k = Popups(WindowRelease.FRLG).read(keys!!, PopupParents.FRLG_BAG, BagScreen.WIDTH)
+        assertTrue(WindowKey(0, 22, 13, 7, 6) in k.key)
+        // Emerald TMs: TYPE / POWER / ACCURACY / PP in a box of their own (both windows side by side), the menu over it.
+        val t = Popups(WindowRelease.EMERALD).read(tm!!, PopupParents.EMERALD_BAG, BagScreen.WIDTH)
+        assertTrue(WindowKey(0, 1, 13, 5, 6) in t.key && WindowKey(0, 7, 13, 4, 6) in t.key)
+        val panel = t.layers.first()
+        assertEquals(0, panel.x)
+        assertEquals(96, panel.y)
+        assertEquals(72 + 16, panel.width)
+        // Emerald berries: CHECK TAG / USE / GIVE / TOSS / CANCEL (2x3) at the right.
+        val b = Popups(WindowRelease.EMERALD).read(berries!!, PopupParents.EMERALD_BAG, BagScreen.WIDTH)
+        val grid = b.layers.single { it.y == 13 * 8 - 8 }
+        assertEquals(BagScreen.WIDTH, grid.x + grid.width)
+    }
+
+    @Test
     fun theListsCursorIsGreyUnderAPopup() {
         var checked = 0
         for ((game, parent) in listOf("firered" to PopupParents.FRLG_BAG, "emerald" to PopupParents.EMERALD_BAG)) {
@@ -147,7 +169,7 @@ class PopupRomTest {
         )
         for ((game, l, rect) in bags) {
             l ?: continue
-            for (name in listOf("bag_ctx", "bag_qty2", "bag_tossyn")) {
+            for (name in listOf("bag_ctx", "bag_qty2", "bag_tossyn", "keyitems_ctx", "tmhm_ctx", "berries_ctx")) {
                 val snap = snapshot(game, name) ?: continue
                 assertEquals(BagReader.Phase.POPUP, l.reader.phase(snap))
                 val parent = if (game == "emerald") PopupParents.EMERALD_BAG else PopupParents.FRLG_BAG
@@ -157,7 +179,10 @@ class PopupRomTest {
                 val f = frame(game, name)
                 var bad = 0
                 var first = ""
-                for (y in rect[1] until rect[3]) for (x in rect[0] until rect[2]) {
+                // (the rows above the game's popups: they cover the list's last rows)
+                val covered = GameWindows(release.getValue(game), snap).shown.filter { w -> parent.own.none { it.matches(w) } }
+                    .minOfOrNull { (it.top - 1) * 8 } ?: 160
+                for (y in rect[1] until minOf(rect[3], covered)) for (x in rect[0] until rect[2]) {
                     val o = ours[y * BagScreen.WIDTH + x - rect[4]] and 0xFFFFFF
                     val gp = f.pixels[y * 240 + x] and 0xFFFFFF
                     if (o != gp && bad++ == 0) first = "($x, $y) ours %06x game %06x".format(o, gp)

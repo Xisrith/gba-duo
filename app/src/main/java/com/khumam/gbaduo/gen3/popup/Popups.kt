@@ -19,13 +19,21 @@ data class WindowKey(val bg: Int, val left: Int, val top: Int, val width: Int, v
 data class Slot(val x: Int, val y: Int, val room: Int, val lines: Int, val pitch: Int = 16)
 
 /**
+ * Windows the game shows in a box of its screen's own art, which the rebuilt screen has no room for: drawn side by side
+ * (in order, no gaps) at [x], [y] (the first window's top-left pixel), on the popup's fill colour in the popup's frame
+ * (the frame of the popup up with them).
+ */
+data class Panel(val windows: List<WindowKey>, val x: Int, val y: Int)
+
+/**
  * What a rebuilt screen (the Bag, the party) tells the popup layer: its own windows (drawn by the screen itself, left
- * alone), the windows that print into one of its boxes ([slots]), and whether sprites the game shows with a popup
- * (FR / LG's quantity arrows) move with it.
+ * alone), the windows that print into one of its boxes ([slots]), windows put together in a box of their own
+ * ([panels]), and whether sprites the game shows with a popup (FR / LG's quantity arrows) move with it.
  */
 class PopupParent(
     val own: List<WindowKey>,
     val slots: Map<WindowKey, Slot> = emptyMap(),
+    val panels: List<Panel> = emptyList(),
     val carrySprites: Boolean = false,
 )
 
@@ -60,7 +68,8 @@ class Popups(private val release: WindowRelease) {
         val g = GameWindows(release, snapshot)
         val windows = g.shown.filter { w -> parent.own.none { it.matches(w) } }
         val slotted = windows.mapNotNull { w -> parent.slots.entries.firstOrNull { it.key.matches(w) }?.let { w to it.value } }
-        val popups = windows.filter { w -> slotted.none { it.first === w } }
+        val panelled = windows.filter { w -> parent.panels.any { p -> p.windows.any { it.matches(w) } } }
+        val popups = windows.filter { w -> slotted.none { it.first === w } && w !in panelled }
             // back to front: the BG behind first, then by id (the later window over the earlier one)
             .sortedWith(compareBy({ -g.priority(it.bg) }, { it.id }))
         val frames = popups.map { g.frame(it) }
@@ -93,6 +102,31 @@ class Popups(private val release: WindowRelease) {
             }
             layers.add(Layer(slot.x, slot.y, out, cols, rows))
         }
+        // Panels (under the popups): their windows side by side on the fill of the popup up with them, in its frame.
+        val host = popups.indices.firstOrNull { frames[it] != null }
+        if (host != null) for (panel in parent.panels) {
+            val ws = panel.windows.map { k -> panelled.firstOrNull { k.matches(it) } ?: return@map null }
+            if (ws.any { it == null }) continue
+            val pics = ws.map { g.pixels(it!!) }
+            val pw = pics.sumOf { it.width }
+            val ph = pics.maxOf { it.height }
+            val lw = pw + 2 * PopupLayout.FRAME
+            val lh = ph + 2 * PopupLayout.FRAME
+            val out = IntArray(lw * lh)
+            val hw = popups[host]
+            val fill = g.color(hw.palette * 16 + g.fill(hw))
+            for (y in PopupLayout.FRAME until lh - PopupLayout.FRAME) for (x in PopupLayout.FRAME until lw - PopupLayout.FRAME) out[y * lw + x] = fill
+            drawFrame(frames[host]!!, out, lw, lh)
+            var at = PopupLayout.FRAME
+            for (pic in pics) {
+                for (y in 0 until pic.height) for (x in 0 until pic.width) {
+                    val c = pic[x, y]
+                    if (c != 0) out[(y + PopupLayout.FRAME) * lw + at + x] = c
+                }
+                at += pic.width
+            }
+            layers.add(Layer(panel.x - PopupLayout.FRAME, panel.y - PopupLayout.FRAME, out, lw, lh))
+        }
         popups.forEachIndexed { i, w ->
             val p = placed[i]
             val px = g.pixels(w)
@@ -118,7 +152,7 @@ class Popups(private val release: WindowRelease) {
                 ) layers.add(Layer(s.x + dx, s.y, s.pixels.argb, s.pixels.width, s.pixels.height))
             }
         }
-        val key = (slotted.map { it.first } + popups).map { WindowKey(it.bg, it.left, it.top, it.width, it.height) }
+        val key = (slotted.map { it.first } + panelled + popups).map { WindowKey(it.bg, it.left, it.top, it.width, it.height) }
         return Shown(key, layers, layers.fold(key.hashCode()) { h, l -> h * 31 + l.hashCode() })
     }
 

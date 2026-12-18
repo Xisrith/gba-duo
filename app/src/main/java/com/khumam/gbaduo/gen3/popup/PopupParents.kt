@@ -17,13 +17,16 @@ object PopupParents {
     )
 
     /**
-     * Emerald Bag (sDefaultBagWindows): the list, the pocket name, the TM / HM info pair; the description window takes
-     * the Bag's messages ("X is selected.", "Toss out how many…"), printed into the rebuilt description box (its text
-     * at the box's 3, 3 as the rebuilt description's: the window prints at 3, 1).
+     * Emerald Bag (sDefaultBagWindows): the list, the pocket name. The description window takes the Bag's messages
+     * ("X is selected.", "Toss out how many…"), printed into the rebuilt description box (its text at the box's 3, 3 as
+     * the rebuilt description's: the window prints at 3, 1). A TM's item menu shows TYPE / POWER / ACCURACY / PP (the
+     * WIN_TMHM_INFO_ICONS and WIN_TMHM_INFO pair, 48 rows: more than the description box holds) in place of the
+     * description: a box of its own where the game has it, over the icon box.
      */
     val EMERALD_BAG = PopupParent(
-        own = listOf(WindowKey(0, 14, 2, 15, 16), WindowKey(0, 4, 1, 8, 2), WindowKey(0, 1, 13, 5, 6), WindowKey(0, 7, 13, 4, 6)),
+        own = listOf(WindowKey(0, 14, 2, 15, 16), WindowKey(0, 4, 1, 8, 2)),
         slots = mapOf(WindowKey(0, 0, 13, 14, 6) to Slot(x = 0, y = 122, room = 213, lines = 2)),
+        panels = listOf(Panel(listOf(WindowKey(0, 1, 13, 5, 6), WindowKey(0, 7, 13, 4, 6)), x = 8, y = 104)),
     )
 
     /**
