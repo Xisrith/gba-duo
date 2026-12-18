@@ -22,8 +22,6 @@ import com.khumam.gbaduo.emu.ScaleSettings
 import com.khumam.gbaduo.emu.ShaderChoice
 import com.khumam.gbaduo.emu.ShaderSettings
 import com.khumam.gbaduo.emu.TiltShiftSettings
-import com.khumam.gbaduo.gen3.Gen3BattleSurface
-import com.khumam.gbaduo.gen3.Gen3Game
 import com.khumam.gbaduo.library.GameTitle
 import com.khumam.gbaduo.library.GameMarksStore
 import com.khumam.gbaduo.library.RomArchive
@@ -34,6 +32,7 @@ import com.khumam.gbaduo.controls.TouchControlsSettings
 import com.khumam.gbaduo.controls.HotkeyAction
 import com.khumam.gbaduo.emu.KeyResult
 import com.khumam.gbaduo.screens.BottomScreen
+import com.khumam.gbaduo.screens.BottomSurface
 import com.khumam.gbaduo.screens.Screens
 import com.khumam.gbaduo.storage.GameSettingsKeys
 import com.khumam.gbaduo.storage.GameStorage
@@ -146,7 +145,7 @@ class PlayerActivity : Activity() {
             // After the core is unloaded, so the save it writes on the way out is included.
             emu.onStopped = { mirror.finish() }
         }
-        openBottomScreen(header, romBytes)
+        openBottomScreen()
         emu.start()
         perfOverlay = PerfOverlayView(findViewById(android.R.id.content) as android.widget.FrameLayout, PerfOverlaySettings.default(this)) { emu.framesRun }
             .also { it.attach() }
@@ -157,16 +156,15 @@ class PlayerActivity : Activity() {
     }
 
     /**
-     * The bottom screen, when the device has one: the Gen III games' own screens
-     * ([Gen3BattleSurface], drawn on its own thread from the snapshot channel), plain black for every other game.
+     * The bottom screen, when the device has one: what the game's frontend draws there ([BottomSurface], on its own
+     * thread), black for a game whose frontend draws nothing.
      */
-    private fun openBottomScreen(header: RomHeader, rom: ByteArray) {
+    private fun openBottomScreen() {
         val display = Screens.bottom(this) ?: return
-        val gen3 = rom.getOrNull(ROM_REVISION)
-            ?.let { Gen3Game.detect(header.gameCode, it.toInt() and 0xFF) }
-            ?.let { Gen3BattleSurface(this) }
-        bottomScreen = BottomScreen.open(this, display, gen3, onKey = ::handleKeyEvent) ?: return
-        emu.gen3Surface = gen3
+        val surface = BottomSurface(this)
+        bottomScreen = BottomScreen.open(this, display, surface, onKey = ::handleKeyEvent) ?: return
+        emu.bottom = true
+        emu.onFrontendStarted = surface::show
     }
 
     /** Settings > Controller > Touch controller: the on-screen GBA buttons, just above the game picture. */
@@ -311,8 +309,5 @@ class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_ROM_URI = "rom_uri"
         const val EXTRA_ROM_FILE_NAME = "rom_file_name"
-
-        /** The GBA header's version byte (a ROM offset), which tells the Gen III releases apart. */
-        private const val ROM_REVISION = 0xBC
     }
 }

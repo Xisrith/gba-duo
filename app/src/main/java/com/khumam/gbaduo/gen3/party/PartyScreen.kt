@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
-import android.view.Surface
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Native
 import com.khumam.gbaduo.gen3.MenuFade
@@ -191,22 +190,6 @@ class PartyScreen {
             builder = PartyScreenBuilder(a)
         }
         return reader
-    }
-
-    /** Draws on [surface] with a locked hardware canvas (nothing if it is gone or busy). */
-    fun paint(surface: Surface, draw: (Canvas) -> Unit) {
-        val canvas = try {
-            surface.lockHardwareCanvas()
-        } catch (e: IllegalStateException) {
-            return
-        } catch (e: IllegalArgumentException) {
-            return
-        }
-        try {
-            draw(canvas)
-        } finally {
-            surface.unlockCanvasAndPost(canvas)
-        }
     }
 
     private companion object {

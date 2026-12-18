@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import android.view.Surface
+import com.khumam.gbaduo.frontend.BottomTarget
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Native
 import com.khumam.gbaduo.gen3.MenuFade
@@ -90,21 +90,9 @@ class BagPanel {
         return decision.showing
     }
 
-    /** Draws the picture on [surface] ([width] x [height]): the biggest whole scale that fits (6 on 1280 x 960), centred. */
-    fun drawTo(surface: Surface, width: Int, height: Int) {
-        val canvas = try {
-            surface.lockHardwareCanvas()
-        } catch (e: IllegalStateException) {
-            return
-        } catch (e: IllegalArgumentException) {
-            return
-        }
-        try {
-            draw(canvas, width, height)
-        } finally {
-            surface.unlockCanvasAndPost(canvas)
-        }
-        dirty = false
+    /** Draws the picture on [target] ([width] x [height]): the biggest whole scale that fits (6 on 1280 x 960), centred. */
+    fun drawTo(target: BottomTarget, width: Int, height: Int) {
+        if (target.draw { draw(it, width, height) }) dirty = false
     }
 
     private fun draw(c: Canvas, width: Int, height: Int) {

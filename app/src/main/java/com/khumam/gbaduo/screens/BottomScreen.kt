@@ -14,8 +14,8 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 
 /**
- * The bottom screen while a game runs: a window on that display, black, holding at most one opaque view ([content],
- * the Gen III games' [com.khumam.gbaduo.gen3.Gen3BattleSurface]); every other game leaves it black.
+ * The bottom screen while a game runs: a window on that display, black, holding one opaque view ([content], the
+ * frontend's [BottomSurface]).
  *
  * Not focusable: touching it never takes the controller away from the game on the top screen, and nothing on it takes
  * touch. A key that reaches it anyway goes to [onKey], so the game still gets it.
@@ -23,7 +23,7 @@ import android.view.WindowManager
 class BottomScreen private constructor(
     context: Context,
     display: Display,
-    private val content: View?,
+    private val content: View,
     private val onKey: (KeyEvent) -> Boolean,
 ) : Presentation(context, display) {
 
@@ -43,7 +43,7 @@ class BottomScreen private constructor(
             systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsets.Type.systemBars())
         }
-        setContentView(content ?: View(context).apply { setBackgroundColor(Color.BLACK) })
+        setContentView(content)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = onKey(event) || super.dispatchKeyEvent(event)
@@ -66,7 +66,7 @@ class BottomScreen private constructor(
         private const val TAG = "BottomScreen"
 
         /** Opens the bottom screen on [display] with [content]; null when the display went away before the window opened. */
-        fun open(context: Context, display: Display, content: View?, onKey: (KeyEvent) -> Boolean): BottomScreen? {
+        fun open(context: Context, display: Display, content: View, onKey: (KeyEvent) -> Boolean): BottomScreen? {
             return BottomScreen(context, display, content, onKey).takeIf { it.showOrLog("Bottom screen unavailable") }
         }
     }

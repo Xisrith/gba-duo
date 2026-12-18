@@ -14,7 +14,7 @@ import java.nio.ByteOrder
  * its fade but left the screen black (the setups between screens), from palette RAM being all black. The fade's y runs a
  * frame ahead of the colours on screen; close enough.
  *
- * Shared by the party (gen3/party), the Bag (gen3/bag, which blends its own pixels with [apply]) and Gen3BattleSurface.
+ * Shared by the party (gen3/party), the Bag (gen3/bag, which blends its own pixels with [apply]) and Gen3Bottom.
  */
 data class MenuFade(val level: Int, val white: Boolean = false) {
 

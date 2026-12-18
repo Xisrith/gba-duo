@@ -53,7 +53,7 @@ class Gen3BattleScreenRomTest {
         }
     }
 
-    /** Gen3BattleSurface.drawState on a plain picture: the screen at 6x on the 1280 x 960 bottom screen. */
+    /** Gen3Bottom.drawState on a plain picture: the screen at 6x on the 1280 x 960 bottom screen. */
     private fun picture(battle: Gen3Battle, builder: BattleBandBuilder, state: BandState, commands: BandState? = null): TestImage {
         val band = builder.build(state).copyOf()
         val menu = builder.build(commands ?: BandState(BattleMode.ACTION, state.frameType)).copyOf()

@@ -5,11 +5,12 @@ import android.util.Log
 import com.khumam.gbaduo.achievements.AchievementList
 import com.khumam.gbaduo.achievements.RetroAchievements
 import com.khumam.gbaduo.cheats.GameCheats
-import com.khumam.gbaduo.gen3.Gen3Battle
-import com.khumam.gbaduo.gen3.Gen3BattleSurface
-import com.khumam.gbaduo.gen3.Gen3Game
-import com.khumam.gbaduo.gen3.Gen3Native
-import com.khumam.gbaduo.gen3.MenuMirror
+import com.khumam.gbaduo.frontend.FrontendSession
+import com.khumam.gbaduo.frontend.Frontends
+import com.khumam.gbaduo.frontend.LoadedGame
+import com.khumam.gbaduo.frontend.NativeTopScreenCore
+import com.khumam.gbaduo.frontend.TopScreenController
+import com.khumam.gbaduo.frontend.TopScreenView
 import java.io.File
 
 /**
@@ -94,23 +95,17 @@ class EmuThread(
     private var saveSeen = 0L to 0L
     private var framesSinceSaveCheck = 0
 
-    private val splitGate = SplitGate()
-    private var splitApplied = SplitGate.NONE
+    /** There is a bottom screen for the frontend to draw on. Set before [start]. */
+    @Volatile var bottom = false
 
-    /**
-     * The Gen III frontend's screens on the bottom screen (set by PlayerActivity). With it and a known Gen III release
-     * ([gen3]), the battle cut comes from the frontend, and the bottom screen draws its own battle UI from the snapshot
-     * channel.
-     */
-    @Volatile var gen3Surface: Gen3BattleSurface? = null
-    private var gen3: Gen3Battle? = null
-    private var gen3Snapshots = false
-    /** The game's full-screen menus on the bottom screen while the top holds (see [applyMirror]). */
-    private val menuMirror = MenuMirror()
-    private var mirrorApplied = false
-    private var holdApplied = false
-    private val read8: (Long) -> Int = { NativeCore.rawRead8(it) }
-    private val read32: (Long) -> Long = { NativeCore.rawRead32(it) }
+    /** Called on this thread once the game is loaded, with its frontend (see [Frontends]), before the first frame. */
+    @Volatile var onFrontendStarted: ((FrontendSession) -> Unit)? = null
+
+    /** The top screen: the whole frame, or what the frontend asks for (the battle split, a menu's hold). */
+    private val topScreen = TopScreenController(NativeTopScreenCore, object : TopScreenView {
+        override fun setVideoSize(width: Int, height: Int) = gameView.setVideoSize(width, height)
+        override fun setAspectOverride(aspect: AspectRatio?) = gameView.setAspectOverride(aspect)
+    })
 
     override fun run() {
         // Above the UI work: on a device with two fast cores this keeps the frame loop (and the speaker it feeds) from
@@ -126,14 +121,9 @@ class EmuThread(
     private fun play() {
         loaded = loadCore()
         if (!loaded) return
-        gen3 = Gen3Game.detect(NativeCore.gameCode(), NativeCore.rawRead8(ROM_REVISION))?.let { game ->
-            val started = System.nanoTime()
-            // The battle UI's art, read from the ROM once now: the bottom screen builds every picture from it.
-            Gen3Battle.load(game, read8) { address, length -> Gen3Native.romBytes(address, length) }.also {
-                val ms = (System.nanoTime() - started) / 1_000_000
-                Log.i(TAG, "Gen III frontend: ${game.name}, art ${if (it.assets != null) "loaded" else "not mapped"} in $ms ms")
-            }
-        }
+        val game = LoadedGame(NativeCore.gameCode(), NativeCore.rawRead8(ROM_REVISION), NativeCore::rawRead8, NativeCore::rawRead32)
+        val frontend = Frontends.forGame(game).start(game, bottom)
+        onFrontendStarted?.invoke(frontend)
         saveSeen = saveFile.length() to saveFile.lastModified()
         RetroAchievements.gameStarted(hardcore, File(saveFile.parentFile, AchievementList.FILE_NAME))
 
@@ -183,8 +173,7 @@ class EmuThread(
             val fastForward = input.fastForward()
             val speed = if (fastForward && !hardcore && !rewinding) ffMultiplier.coerceAtLeast(2) else 1
 
-            applyMirror()
-            applySplit()
+            topScreen.apply()
             repeat(speed) {
                 enforceCheatLock()
                 if (rewinding) {
@@ -206,7 +195,7 @@ class EmuThread(
             }
             if (rewinding) RetroAchievements.paused() // replayed frames are not new progress
             gameView.postFrame()
-            readSplit()
+            topScreen.step(frontend.afterFrames())
 
             checkSaveFile()
 
@@ -219,7 +208,7 @@ class EmuThread(
             }
         }
 
-        Gen3Native.snapshotEnable(false)
+        frontend.stop()
         writeAutoState() // before the core is unloaded
         audioOut.stop()
         RetroAchievements.gameStopped()
@@ -263,63 +252,6 @@ class EmuThread(
             cheatLockApplied = true
         }
         return cheatLockApplied
-    }
-
-    /**
-     * After the frames of one loop, with the Gen III frontend on the bottom screen: whether the last frame is a battle
-     * scene, into [splitGate], and the full-screen menus, into [menuMirror]. Every other game stays whole on the top.
-     */
-    private fun readSplit() {
-        val surface = gen3Surface
-        val game = gen3
-        val frontend = surface != null && game != null
-        if (frontend != gen3Snapshots) {
-            gen3Snapshots = frontend
-            Gen3Native.snapshotEnable(frontend)
-            if (!frontend) menuMirror.reset()
-        }
-        if (surface != null && game != null) {
-            if (surface.battle !== game) surface.battle = game
-            splitGate.step(if (game.isBattleScene(read8, read32)) GEN3_BAND else SplitGate.NONE)
-            game.stepMenus(menuMirror, read8, read32)
-            if (menuMirror.keep) NativeCore.keepTop()
-            return
-        }
-        splitGate.step(SplitGate.NONE)
-    }
-
-    /** Between frames: the split [splitGate] settled on, applied to the core and both screens. */
-    private fun applySplit() {
-        if (holdApplied) return // the picture keeps its size (and the split its state) while a menu holds it
-        val wanted = splitGate.band
-        if (wanted == splitApplied) return
-        // A Gen III battle's scene is widened with its own background to fill the screen (native battle_top.c).
-        val top = if (gen3Snapshots && wanted == GEN3_BAND) gen3?.game?.battleTop else null
-        NativeCore.setBattleTop(top?.period ?: 0, top?.dx ?: 0, top?.dy ?: 0)
-        NativeCore.setSplit(SplitGate.y(wanted), SplitGate.rows(wanted))
-        // Refused (the core is mirroring): asked again next loop.
-        splitApplied = if (wanted != SplitGate.NONE && !NativeCore.splitOn()) SplitGate.NONE else wanted
-        val on = splitApplied != SplitGate.NONE
-        gameView.setVideoSize(NativeCore.videoWidth(), NativeCore.videoHeight())
-        gameView.setAspectOverride(if (on) AspectRatio.ORIGINAL else null)
-        Log.i(TAG, if (on) "split: rows ${SplitGate.y(splitApplied)}+${SplitGate.rows(splitApplied)} to the bottom screen, picture ${NativeCore.videoWidth()}x${NativeCore.videoHeight()}" else "split: off")
-    }
-
-    /**
-     * Between frames, before the split: what [menuMirror] settled on, applied to the core. While it holds, the top
-     * picture stays as it is (split or not, at its size) and the split waits; while it mirrors, the bottom screen draws
-     * the game's whole frame from the snapshot channel. Mirroring wins over the battle split.
-     */
-    private fun applyMirror() {
-        val hold = menuMirror.hold
-        val mirror = menuMirror.mirror
-        if (hold == holdApplied && mirror == mirrorApplied) return
-        if (hold && !holdApplied) NativeCore.holdTop(true)
-        if (mirror != mirrorApplied) NativeCore.setMirror(mirror)
-        if (!hold && holdApplied) NativeCore.holdTop(false)
-        holdApplied = hold
-        mirrorApplied = mirror
-        Log.i(TAG, "menu: mirror=$mirror hold=$hold")
     }
 
     private fun loadAutoState() {
@@ -369,9 +301,6 @@ class EmuThread(
 
         /** The ROM header's version byte (which release of a game). */
         const val ROM_REVISION = 0x080000BCL
-
-        /** Gen III battles: the text box and command menus are the frame's bottom 48 rows. */
-        val GEN3_BAND = SplitGate.pack(112, 48)
 
         /** About every 3 seconds. */
         const val SAVE_CHECK_FRAMES = 180
