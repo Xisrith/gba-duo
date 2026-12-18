@@ -181,7 +181,10 @@ class Popups(private val release: WindowRelease) {
             }
             layers.add(Layer(0, w.top * 8 - 8, out, lw, lh))
         }
-        popups.forEachIndexed { i, w ->
+        // Boxes reaching under the popup to their right first, then the rest (the game's order).
+        val order = popups.indices.sortedBy { if (placed[it].under) 0 else 1 }
+        for (i in order) {
+            val w = popups[i]
             val p = placed[i]
             val px = g.pixels(w)
             val frame = frames[i]
@@ -190,9 +193,11 @@ class Popups(private val release: WindowRelease) {
             val lh = px.height + 2 * border
             val out = IntArray(lw * lh)
             if (frame != null) drawFrame(frame, out, lw, lh)
-            // The inside: the window's own pixels from its left; cut, it keeps its left part (where the text starts).
+            // The inside: the window's own pixels from its left; cut, it keeps its left part (where the text starts);
+            // reaching under the next popup, its fill beyond its own width.
+            val fill = g.fill(w).let { if (it == 0) 0 else g.color(w.palette * 16 + it) }
             for (y in 0 until px.height) for (x in 0 until p.width) {
-                val c = px[x, y]
+                val c = if (x < px.width) px[x, y] else fill
                 if (c != 0) out[(y + border) * lw + x + border] = c
             }
             layers.add(Layer(p.x - border, w.top * 8 - border, out, lw, lh))

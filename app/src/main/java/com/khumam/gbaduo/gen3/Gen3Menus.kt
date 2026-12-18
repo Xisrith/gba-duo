@@ -39,9 +39,22 @@ class Gen3Menus(
         // CB2_Bag, is black and not mirrored on its own). Padding: FR / LG the dark blue of the bottom bar (colour 29),
         // Emerald the purple of its stripes (colour 12), both along the frame's own edge. The way in: the battle's
         // CONTROLLER_OPENBAG (21), the start menu's StartMenuBagCallback.
-        private val FIRERED_11_BAG = MenuScreens(mapOf(0x08107F59L to 29), setOf(21), setOf(0x0806F495L))
-        private val LEAFGREEN_11_BAG = MenuScreens(mapOf(0x08107F31L to 29), setOf(21), setOf(0x0806F495L))
-        private val EMERALD_BAG = MenuScreens(mapOf(0x081AAD5DL to 12), setOf(21), setOf(0x0809FC25L))
+        // The screens the Bag opens from its item menu that nothing rebuilds yet, mirrored too (the Bag hands over to
+        // the mirror on a mirrored screen; it closes through its exit fade first, as when going home): FR / LG the TM
+        // Case (CB2_SetUpTMCaseUI_Blocking, CB2_Idle) and the Berry Pouch (CB2_InitBerryPouch, CB2_BerryPouchIdle),
+        // Emerald the Pokéblock case (CB2_InitPokeblockMenu, CB2_PokeblockMenu); padding the backdrop.
+        private val FIRERED_11_BAG = MenuScreens(
+            mapOf(0x08107F59L to 29, 0x0813190DL to BACKDROP, 0x081318DDL to BACKDROP, 0x0813CEA9L to BACKDROP, 0x0813CE79L to BACKDROP),
+            setOf(21), setOf(0x0806F495L),
+        )
+        private val LEAFGREEN_11_BAG = MenuScreens(
+            mapOf(0x08107F31L to 29, 0x081318E5L to BACKDROP, 0x081318B5L to BACKDROP, 0x0813CE81L to BACKDROP, 0x0813CE51L to BACKDROP),
+            setOf(21), setOf(0x0806F495L),
+        )
+        private val EMERALD_BAG = MenuScreens(
+            mapOf(0x081AAD5DL to 12, 0x0813594DL to BACKDROP, 0x0813591DL to BACKDROP),
+            setOf(21), setOf(0x0809FC25L),
+        )
 
         // ---- The party menu and the Pokémon summary ----------------------------------------------------------------
 

@@ -28,8 +28,8 @@ class PopupLayoutTest {
         val (m, msg) = PopupLayout.place(listOf(menu, message), 213)
         assertEquals("the menu's right edge stays", 176 + 56 - 27, m.x + m.width)
         assertEquals(44, m.width)
-        assertEquals(Placed(48, 60), msg)
-        assertTrue(msg.x + msg.width + 8 <= m.x - 8)
+        // the message reaches under the menu: its right frame under the menu's inside, no gap
+        assertEquals(Placed(48, m.x - 48, under = true), msg)
     }
 
     @Test

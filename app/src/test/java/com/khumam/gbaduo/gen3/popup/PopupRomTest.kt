@@ -98,7 +98,8 @@ class PopupRomTest {
         assertEquals("the menu's frame ends at the canvas's edge", BagScreen.WIDTH, menu.x + menu.width)
         val message = f.layers.single { it.y == 15 * 8 - 8 }
         assertEquals(6 * 8 - 8, message.x)
-        assertTrue("the message clear of the menu", message.x + message.width <= menu.x)
+        assertTrue("the message reaches under the menu (no gap)", message.x + message.width > menu.x)
+        assertTrue("…its frame hidden under the menu's inside", message.x + message.width <= menu.x + 8 + 8)
         // Emerald: the 2x2 menu at the right; "POTION is selected." (the description window) in the rebuilt box.
         val e = Popups(WindowRelease.EMERALD).read(em!!, PopupParents.EMERALD_BAG, BagScreen.WIDTH)
         assertEquals(setOf(WindowKey(0, 0, 13, 14, 6), WindowKey(1, 15, 15, 14, 4)), e.key.toSet())
