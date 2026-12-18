@@ -222,13 +222,34 @@ class PartyScreenRomTest {
         assertEquals("$prefix boot snapshots", expect.size, n)
     }
 
-    /** The placeholder options for the user (PLACEHOLDER_MOCKS): A the background, B with the Pok00e9 Ball, C one colour. */
+    /** The placeholder options for the user (PLACEHOLDER_MOCKS): A the background, B with the Poké Ball, C one colour. */
     private fun placeholders(prefix: String, s: Setup, art: PartyArt) {
+        val w = PartyScreenBuilder.WIDTH
+        val h = PartyScreenBuilder.HEIGHT
+        val plain = s.builder.placeholder(ball = false).copyOf()
+        val withBall = s.builder.placeholder(ball = true).copyOf()
+        // The framed panel: every row the same read left to right as right to left (the left edge mirrored, the
+        // stripes even).
+        for (y in 0 until h) for (x in 0 until w / 2) {
+            assertEquals("$prefix placeholder mirrored at ($x, $y)", plain[y * w + x], plain[y * w + w - 1 - x])
+        }
+        // The ball's pixels centred in the panel (the part that differs from the plain background) to a pixel.
+        val surround = plain[(h / 2) * w]
+        val left = (0 until w).first { plain[(h / 2) * w + it] != surround }
+        val top = (0 until h).first { plain[it * w + w / 2] != surround }
+        val bottom = (h - 1 downTo 0).first { plain[it * w + w / 2] != surround }
+        val ball = (0 until w * h).filter { plain[it] != withBall[it] }
+        val bx0 = ball.minOf { it % w }
+        val bx1 = ball.maxOf { it % w }
+        val by0 = ball.minOf { it / w }
+        val by1 = ball.maxOf { it / w }
+        assertTrue("$prefix ball centred across: ${bx0 - left} vs ${w - 1 - left - bx1}", kotlin.math.abs((bx0 - left) - (w - 1 - left - bx1)) <= 1)
+        assertTrue("$prefix ball centred down: ${by0 - top} vs ${bottom - by1}", kotlin.math.abs((by0 - top) - (bottom - by1)) <= 1)
         val dir = System.getenv("PLACEHOLDER_MOCKS") ?: return
         val save = { name: String, px: IntArray -> writeMockTo(File(dir), name, px) }
-        save("${prefix}_A_background", s.builder.placeholder(ball = false).copyOf())
-        save("${prefix}_B_background_ball", s.builder.placeholder(ball = true).copyOf())
-        save("${prefix}_C_colour", IntArray(PartyScreenBuilder.WIDTH * PartyScreenBuilder.HEIGHT) { PartyScreenBuilder.rgb(art.bgPalette[PARTY_BASE]) })
+        save("${prefix}_A_background", plain)
+        save("${prefix}_B_background_ball", withBall)
+        save("${prefix}_C_colour", IntArray(w * h) { PartyScreenBuilder.rgb(art.bgPalette[PARTY_BASE]) })
     }
 
     @Test

@@ -41,12 +41,41 @@ class PartyScreenBuilder(private val art: PartyArt) {
         for (y in CANCEL_Y - 8 until CANCEL_Y + 24) for (x in CANCEL_X + RIGHT_END_DX - 8 until WIDTH) {
             pixels[y * WIDTH + x] = pixels[y * WIDTH + x - PILL_SHIFT]
         }
+        // The panel framed on both sides: its left edge (the dark margin, the frame, the rounded corners) mirrored onto
+        // the right, as the game's tiles flipped horizontally.
+        val surround = pixels[(HEIGHT / 2) * WIDTH]
+        val left = (0 until WIDTH / 2).first { pixels[(HEIGHT / 2) * WIDTH + it] != surround }
+        for (y in 0 until HEIGHT) for (x in 0 until left + CORNER) {
+            pixels[y * WIDTH + WIDTH - 1 - x] = pixels[y * WIDTH + x]
+        }
         if (ball) {
-            // The ball (12 pixels in from its sprite's corner each way) in the middle of the striped panel (14..213 x 6..154).
-            val s = SpriteView((PANEL_LEFT + WIDTH) / 2 - BALL_MIDDLE, (PANEL_TOP + PANEL_BOTTOM) / 2 - BALL_MIDDLE, 0, true)
-            sprite(s, art.pokeball, art.pokeballPalette, BALL, BALL, 0, 0)
+            // The ball's own pixels (not its 32x32 sprite) in the exact middle of the framed panel, in whole pixels.
+            val top = (0 until HEIGHT / 2).first { pixels[it * WIDTH + WIDTH / 2] != surround }
+            val bottom = (HEIGHT - 1 downTo HEIGHT / 2).first { pixels[it * WIDTH + WIDTH / 2] != surround }
+            val (bx0, by0, bx1, by1) = spriteBounds(art.pokeball, BALL, BALL, 0)
+            val x = left + (WIDTH - 2 * left - (bx1 - bx0 + 1)) / 2 - bx0
+            val y = top + (bottom - top + 1 - (by1 - by0 + 1)) / 2 - by0
+            sprite(SpriteView(x, y, 0, true), art.pokeball, art.pokeballPalette, BALL, BALL, 0, 0)
         }
         return pixels
+    }
+
+    /** The bounding box (x0, y0, x1, y1) of a 4bpp sprite's drawn (non-transparent) pixels. */
+    private fun spriteBounds(tiles: ByteArray, w: Int, h: Int, tile: Int): List<Int> {
+        var x0 = w
+        var y0 = h
+        var x1 = -1
+        var y1 = -1
+        val across = w / 8
+        for (ty in 0 until h / 8) for (tx in 0 until across) {
+            drawTile(tiles, tile + ty * across + tx, false, false) { x, y, c ->
+                if (c != 0) {
+                    x0 = minOf(x0, tx * 8 + x); x1 = maxOf(x1, tx * 8 + x)
+                    y0 = minOf(y0, ty * 8 + y); y1 = maxOf(y1, ty * 8 + y)
+                }
+            }
+        }
+        return listOf(x0, y0, x1, y1)
     }
 
     // ---- BG1: the background, with the cut --------------------------------------------------------------------
@@ -309,10 +338,8 @@ class PartyScreenBuilder(private val art: PartyArt) {
         private const val GBA_WIDTH = 240
         private const val BALL = 32
         private const val PILL_SHIFT = 64
-        private const val BALL_MIDDLE = 12
-        private const val PANEL_LEFT = 14
-        private const val PANEL_TOP = 6
-        private const val PANEL_BOTTOM = 154
+        /** Columns past the panel's left edge that the mirrored frame takes (its rounded corners). */
+        private const val CORNER = 8
 
         /** The left column (slot 0) moves left by 2; the right column by 3 up to its cut, by 27 after it. */
         const val LEFT_DX = -2
