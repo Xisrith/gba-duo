@@ -110,11 +110,6 @@ class QuickMenu(
             labels += context.getString(R.string.state_auto, df.format(Date(it.lastModified())))
             paths += it.absolutePath
         }
-        // Loading only: the state made before a companion pack first changed the game.
-        if (!save) states.beforePackWrite?.let {
-            labels += context.getString(R.string.state_before_pack, df.format(Date(it.lastModified())))
-            paths += it.absolutePath
-        }
 
         val rows = labels.mapIndexed { which, label ->
             label to {

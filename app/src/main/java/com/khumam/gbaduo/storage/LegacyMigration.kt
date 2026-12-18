@@ -1,13 +1,11 @@
 package com.khumam.gbaduo.storage
 
-import com.khumam.gbaduo.companion.PackAssignments
 import java.io.File
 
 /**
  * Moves one ROM's data from the pre-[GameStorage] layout into its game folder:
  * - `files/saves/<rom name minus extension>.sav`  -> `game.sav`
  * - `files/states/<crc32 lowercase hex>/slotN.ss` -> `states/slotN.ss`
- * - its entry in `files/pack_assignments.json`    -> `pack.json`
  *
  * Idempotent (safe to run on every launch) and never destructive: an old file is
  * only removed after it was moved successfully, and never overwrites a file that
@@ -15,15 +13,14 @@ import java.io.File
  */
 object LegacyMigration {
 
-    data class Result(val movedSave: Boolean, val movedStates: Int, val movedPack: Boolean)
+    data class Result(val movedSave: Boolean, val movedStates: Int)
 
     fun legacySaveName(romFileName: String): String = romFileName.substringBeforeLast('.', romFileName) + ".sav"
 
     fun migrate(filesDir: File, romFileName: String, crc32: Long, storage: GameStorage): Result {
         val movedSave = migrateSave(filesDir, romFileName, storage)
         val movedStates = migrateStates(filesDir, crc32, storage)
-        val movedPack = migratePack(filesDir, romFileName, storage)
-        return Result(movedSave, movedStates, movedPack)
+        return Result(movedSave, movedStates)
     }
 
     private fun migrateSave(filesDir: File, romFileName: String, storage: GameStorage): Boolean {
@@ -45,16 +42,6 @@ object LegacyMigration {
         }
         if (legacyDir.listFiles()?.isEmpty() == true) legacyDir.delete()
         return moved
-    }
-
-    private fun migratePack(filesDir: File, romFileName: String, storage: GameStorage): Boolean {
-        val legacyFile = File(filesDir, "pack_assignments.json")
-        if (!legacyFile.exists()) return false
-        val legacy = runCatching { PackAssignments(legacyFile) }.getOrNull() ?: return false
-        val packId = runCatching { legacy.get(romFileName) }.getOrNull() ?: return false
-        if (storage.packId == null) storage.packId = packId
-        legacy.set(romFileName, null)
-        return true
     }
 
     /** Rename when possible; otherwise copy, verify the size, then delete the source. */

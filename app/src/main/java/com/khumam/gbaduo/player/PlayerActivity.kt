@@ -11,9 +11,6 @@ import com.khumam.gbaduo.R
 import com.khumam.gbaduo.achievements.AchievementPopups
 import com.khumam.gbaduo.achievements.HardcoreMode
 import com.khumam.gbaduo.achievements.RetroAchievements
-import com.khumam.gbaduo.companion.WideMode
-import com.khumam.gbaduo.companion.CompanionMode
-import com.khumam.gbaduo.companion.CompanionSettings
 import com.khumam.gbaduo.emu.AspectSettings
 import com.khumam.gbaduo.emu.AudioOut
 import com.khumam.gbaduo.emu.ColorSettings
@@ -56,7 +53,7 @@ class PlayerActivity : Activity() {
     private var hotkeys: HotkeyActions? = null
     private var playerNotes: PlayerNotes? = null
 
-    /** The bottom screen; null on one screen, or when Settings leaves the second screen alone. */
+    /** The bottom screen; null on one screen. */
     private var bottomScreen: BottomScreen? = null
     private var achievementPopups: AchievementPopups? = null
     private var saveMirror: SaveMirror? = null
@@ -146,12 +143,6 @@ class PlayerActivity : Activity() {
         }
         if (AutoState.save(this)) emu.autoSavePath = storage.autoState.absolutePath
         if (AutoState.load(this)) emu.autoLoadPath = storage.autoState.absolutePath
-        emu.wideMode = when (storage.settings.getString(GameSettingsKeys.WIDE)) {
-            GameSettingsKeys.WIDE_ON -> WideMode.WIDE
-            GameSettingsKeys.WIDE_EXTRA -> WideMode.EXTRA
-            else -> WideMode.OFF
-        }
-        emu.ambientOn = ambientOn
         saveMirror?.let { mirror ->
             emu.onSaveDataChanged = mirror::requestOut
             // After the core is unloaded, so the save it writes on the way out is included.
@@ -168,11 +159,10 @@ class PlayerActivity : Activity() {
     }
 
     /**
-     * The bottom screen, when the device has one and Settings doesn't leave it alone: the Gen III games' own screens
+     * The bottom screen, when the device has one: the Gen III games' own screens
      * ([Gen3BattleSurface], drawn on its own thread from the snapshot channel), plain black for every other game.
      */
     private fun openBottomScreen(header: RomHeader, rom: ByteArray) {
-        if (CompanionSettings.mode(this) == CompanionMode.OFF) return
         val display = Screens.bottom(this) ?: return
         val gen3 = rom.getOrNull(ROM_REVISION)
             ?.let { Gen3Game.detect(header.gameCode, it.toInt() and 0xFF) }

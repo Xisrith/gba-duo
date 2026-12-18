@@ -26,7 +26,6 @@ class LanguageChooserTest {
     fun reset() {
         Language.set(app, AppLanguage.SYSTEM)
         Language.apply(app)
-        PackText.configure(app)
     }
 
     /** Screens already open keep their old texts, so choosing a language opens the library again. */

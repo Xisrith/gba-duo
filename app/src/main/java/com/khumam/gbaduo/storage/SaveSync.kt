@@ -11,7 +11,7 @@ import java.util.TimeZone
 
 /**
  * Keeps one game's folder in private storage in step with its copy in the save folder
- * the player picked: `game.sav`, `states/slotN.ss` and `pack.json`. Pure, no Android.
+ * the player picked: `game.sav` and `states/slotN.ss`. Pure, no Android.
  *
  * The game always runs on the private copy (mGBA needs a file path). This copies
  * whichever side changed since the last sync to the other side:
@@ -19,7 +19,7 @@ import java.util.TimeZone
  * - Both changed: the newer one wins, and the other is kept next to it in the save
  *   folder as `<name>.conflict-<time>`, never overwritten silently.
  * - A file missing on one side is copied back, never deleted on the other: an emptied
- *   SD card can't wipe the saves. Only `pack.json` deletions travel (clearing a pack).
+ *   SD card can't wipe the saves.
  *
  * "Since the last sync" comes from a small record in the private game folder
  * ([BASE_FILE]): each file's hash and how both copies looked right after it was synced.
@@ -100,20 +100,6 @@ class SaveSync(
         val localHash = l?.let { hash(localDir!!, name) }
         val localChanged = l != null && (b == null || localHash != b.hash)
         val remoteChanged = r != null && (b == null || r.size != b.remoteSize || r.modified != b.remoteModified)
-
-        // pack.json is the one file whose deletion travels: clearing a pack must stick.
-        if (name == PACK && b != null) {
-            if (l == null && !remoteChanged) {
-                remoteDir!!.delete(name)
-                base.remove(path)
-                return Action.OUT
-            }
-            if (r == null && !localChanged && direction == Direction.BOTH) {
-                localDir!!.delete(name)
-                base.remove(path)
-                return Action.IN
-            }
-        }
 
         return when {
             // Also when it's gone from the save folder while unchanged here: it's put back.
@@ -242,7 +228,7 @@ class SaveSync(
             dir ?: return
             for (e in dir.entries()) {
                 if (e.isDir) continue
-                val tracked = if (prefix == null) e.name == SAVE || e.name == PACK else STATE_NAME.matches(e.name)
+                val tracked = if (prefix == null) e.name == SAVE else STATE_NAME.matches(e.name)
                 if (tracked) paths += if (prefix == null) e.name else "$prefix/${e.name}"
             }
         }
@@ -308,7 +294,6 @@ class SaveSync(
 
     companion object {
         const val SAVE = "game.sav"
-        const val PACK = "pack.json"
         const val STATES = "states"
         const val BASE_FILE = ".sync.json"
         private const val PARTIAL = ".partial"
@@ -319,7 +304,7 @@ class SaveSync(
         fun sameContents(a: SyncDir, b: SyncDir): Boolean {
             fun files(dir: SyncDir): Map<String, Long> {
                 val out = mutableMapOf<String, Long>()
-                for (e in dir.entries()) if (!e.isDir && (e.name == SAVE || e.name == PACK)) out[e.name] = e.size
+                for (e in dir.entries()) if (!e.isDir && (e.name == SAVE)) out[e.name] = e.size
                 dir.subdir(STATES, create = false)?.entries()?.forEach { e ->
                     if (!e.isDir && STATE_NAME.matches(e.name)) out["$STATES/${e.name}"] = e.size
                 }

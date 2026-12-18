@@ -1,6 +1,5 @@
 package com.khumam.gbaduo.emu
 
-import com.khumam.gbaduo.companion.WideMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,14 +48,6 @@ class WideViewTest {
         val s = WideView.extraSizeFor(1927, 1083, integer = true)
         assertEquals(0, s.width % 2)
         assertEquals(0, s.height % 2)
-    }
-
-    @Test
-    fun wantedSizeByMode() {
-        assertEquals(WideView.OFF, WideView.wantedSize(WideMode.OFF, true, 1920, 1080, true))
-        assertEquals(WideView.OFF, WideView.wantedSize(WideMode.EXTRA, false, 1920, 1080, true))
-        assertEquals(WideSize(320, 160), WideView.wantedSize(WideMode.WIDE, true, 1920, 1080, true))
-        assertEquals(WideSize(480, 270), WideView.wantedSize(WideMode.EXTRA, true, 1920, 1080, true))
     }
 
     @Test

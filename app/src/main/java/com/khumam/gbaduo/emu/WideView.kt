@@ -1,6 +1,5 @@
 package com.khumam.gbaduo.emu
 
-import com.khumam.gbaduo.companion.WideMode
 import kotlin.math.max
 
 /** The size of the picture the core draws, in game pixels. */
@@ -18,15 +17,6 @@ object WideView {
     const val EXTRA_MAX_HEIGHT = 320
 
     val OFF = WideSize(FRAME_WIDTH, FRAME_HEIGHT)
-
-    /** What [EmuThread] asks the core for: the game's own 240x160 unless Wide view is on and the pack can paint it. */
-    fun wantedSize(mode: WideMode, hasWideHook: Boolean, surfaceW: Int, surfaceH: Int, integer: Boolean): WideSize =
-        when {
-            !hasWideHook -> OFF
-            mode == WideMode.WIDE -> WideSize(widthFor(surfaceW, surfaceH, integer), FRAME_HEIGHT)
-            mode == WideMode.EXTRA -> extraSizeFor(surfaceW, surfaceH, integer)
-            else -> OFF
-        }
 
     /**
      * The picture width for a [surfaceW] x [surfaceH] screen: the game's 160 rows scaled to the screen's

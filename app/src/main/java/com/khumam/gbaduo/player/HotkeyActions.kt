@@ -30,7 +30,6 @@ class HotkeyActions(
                 if (hardcore) activity.runOnUiThread { notes.show(activity.getString(R.string.hardcore_blocked)) } else stateAction(action)
             HotkeyAction.EXIT -> confirmExit()
             HotkeyAction.FAST_FORWARD, HotkeyAction.REWIND -> Unit // held, read by the InputMapper
-            HotkeyAction.COMPANION -> Unit // there is no companion over the game any more: a stored binding does nothing
         }
     }
 

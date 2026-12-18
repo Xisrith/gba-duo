@@ -75,15 +75,6 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false"
             android:screenOrientation="landscape" />
-
-        <!-- The companion screen on the main display, when the game was opened on the second one. -->
-        <activity
-            android:name=".companion.CompanionActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleInstance"
-            android:taskAffinity="${applicationId}.companion" />
     </application>
 
 </manifest>

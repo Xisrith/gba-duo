@@ -43,14 +43,12 @@ class SaveSyncTest {
         val remote = tempDir("remote")
         write(local, "game.sav", "save-1")
         write(local, "states/slot1.ss", "state-1")
-        write(local, "pack.json", "{\"packId\":\"p\"}")
 
         val result = sync(local, remote)
 
         assertTrue(result.ok)
         assertEquals("save-1", read(remote, "game.sav"))
         assertEquals("state-1", read(remote, "states/slot1.ss"))
-        assertEquals("{\"packId\":\"p\"}", read(remote, "pack.json"))
         // The private record stays private.
         assertNull(read(remote, SaveSync.BASE_FILE))
         assertNotNull(read(local, SaveSync.BASE_FILE))
@@ -62,11 +60,13 @@ class SaveSyncTest {
         val remote = tempDir("remote")
         write(local, "game.sav", "save")
         write(local, "notes.txt", "private")
+        write(local, "pack.json", "{}")
         write(local, "states/thumb.png", "x")
 
         sync(local, remote)
 
         assertNull(read(remote, "notes.txt"))
+        assertNull(read(remote, "pack.json"))
         assertNull(read(remote, "states/thumb.png"))
     }
 
@@ -279,21 +279,6 @@ class SaveSyncTest {
 
         assertEquals("keep-me", read(local, "game.sav"))
         assertEquals("keep-me", read(remote, "game.sav"))
-    }
-
-    @Test
-    fun clearingThePackTravels() {
-        val local = tempDir("local")
-        val remote = tempDir("remote")
-        write(local, "game.sav", "s")
-        write(local, "pack.json", "{\"packId\":\"p\"}")
-        sync(local, remote)
-
-        File(local, "pack.json").delete()
-        sync(local, remote)
-
-        assertNull(read(remote, "pack.json"))
-        assertNull(read(local, "pack.json"))
     }
 
     @Test

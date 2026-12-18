@@ -66,6 +66,15 @@ class ControlSchemeJsonTest {
         assertEquals(0, s.actions.size)
     }
 
+    /** The companion hotkey is gone: a file saved with one still loads, without it. */
+    @Test
+    fun anOldCompanionBindingIsDropped() {
+        val s = ControlSchemeJson.decode(
+            json(goodButtons, """{"COMPANION":{"key":104,"hotkey":false},"EXIT":{"key":99,"hotkey":false}}"""),
+        )
+        assertEquals(mapOf(HotkeyAction.EXIT to Binding.Single(99)), s.actions)
+    }
+
     @Test
     fun actionClashingWithGameButtonIsDropped() {
         val s = ControlSchemeJson.decode(json(goodButtons, """{"EXIT":{"key":$KEYCODE_BUTTON_A,"hotkey":false}}"""))

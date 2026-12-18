@@ -10,9 +10,6 @@
     <string name="add_folder">Añadir carpeta…</string>
     <string name="remove_folder_question">¿Quitar «%s» de la biblioteca? Sus archivos no se borran.</string>
     <string name="remove">Quitar</string>
-    <string name="no_companion_pack">Sin pack companion</string>
-    <string name="companion_pack_unsupported">%1$s no es compatible con esta copia del juego (otra región, otra revisión o una ROM parcheada).</string>
-    <string name="companion_pack_unsupported_hint">Busca en Packs una versión hecha para esta ROM.</string>
     <string name="load_failed">No se pudo cargar %s</string>
     <string name="resume">Continuar</string>
     <string name="save_state">Guardar estado</string>
@@ -90,8 +87,6 @@
     <string name="cheats_unsupported">Se omitieron %1$d entradas no compatibles.</string>
     <string name="cheats_rejected">Algunos trucos activados no se pudieron aplicar.</string>
     <string name="hotkey_quick_menu">Abrir menú rápido</string>
-    <string name="hotkey_companion">Mostrar u ocultar companion</string>
-    <string name="companion_show">Pantalla companion</string>
     <string name="hotkey_fast_forward">Avance rápido</string>
     <string name="hotkey_quick_save">Guardado rápido de estado</string>
     <string name="hotkey_quick_load">Carga rápida de estado</string>
@@ -153,14 +148,12 @@
     <string name="settings_group_saves">Partidas</string>
     <string name="settings_group_controls">Controles</string>
     <string name="settings_group_picture">Imagen</string>
-    <string name="settings_group_companion">Companion</string>
     <string name="language_title">Idioma</string>
-    <string name="language_summary">Textos de la app y de los companions</string>
+    <string name="language_summary">Textos de la app</string>
     <string name="language_system">Predeterminado del sistema</string>
     <string name="language_english">English</string>
     <string name="language_spanish">Español</string>
     <string name="settings_group_more">Más</string>
-    <string name="picker_option_detail">%1$s · %2$s</string>
     <string name="scale_on">Sí: píxeles exactos, imagen más pequeña</string>
     <string name="scale_off">No: imagen a tamaño completo</string>
     <string name="shader_follow_default">Por defecto (%1$s)</string>
@@ -193,11 +186,10 @@
     <string name="ra_privacy">GBADuo guarda el token de acceso que le da RetroAchievements, nunca tu contraseña. Solo se conecta mientras tienes la sesión iniciada, para identificar cada juego que abres y enviar tus logros.</string>
     <string name="ra_softcore">Por ahora los logros cuentan como softcore: RetroAchievements tiene que aprobar GBADuo antes de registrar puntos hardcore.</string>
     <string name="hardcore_title">Modo Hardcore</string>
-    <string name="hardcore_off">No: se permiten trucos, estados guardados, rebobinado, avance rápido y escrituras de packs</string>
-    <string name="hardcore_on">Sí: trucos, estados guardados, rebobinado, avance rápido y packs que cambian el juego, bloqueados</string>
-    <string name="hardcore_rules">Activar Hardcore desactiva los trucos de inmediato y borra su estado de activación en todos los juegos. Las restricciones de guardar y cargar estados, rebobinado, avance rápido y packs que pueden cambiar el juego se aplican desde la siguiente partida que inicies.</string>
+    <string name="hardcore_off">No: se permiten trucos, estados guardados, rebobinado y avance rápido</string>
+    <string name="hardcore_on">Sí: trucos, estados guardados, rebobinado y avance rápido, bloqueados</string>
+    <string name="hardcore_rules">Activar Hardcore desactiva los trucos de inmediato y borra su estado de activación en todos los juegos. Las restricciones de guardar y cargar estados, rebobinado y avance rápido se aplican desde la siguiente partida que inicies.</string>
     <string name="hardcore_blocked">No disponible en modo hardcore</string>
-    <string name="pack_writes_hardcore">No: el modo hardcore está activo</string>
     <string name="ra_unlocked">Logro desbloqueado</string>
     <string name="ra_mastered">Set completado</string>
     <string name="ra_game_summary">%1$d de %2$d logros desbloqueados</string>
@@ -211,17 +203,7 @@
         <item quantity="many">%d ptos.</item>
         <item quantity="other">%d ptos.</item>
     </plurals>
-    <string name="companion_title">Pantalla companion</string>
-    <string name="companion_summary">Lo que muestra la segunda pantalla</string>
-    <string name="companion_intro">Elige qué hace la segunda pantalla mientras se ejecuta un juego. Lo usará el próximo juego que inicies.</string>
-    <string name="companion_active">Activa</string>
-    <string name="companion_active_summary">El pack companion del juego, como siempre</string>
-    <string name="companion_blank">En blanco con imagen</string>
-    <string name="companion_blank_summary">Negra, con el cartucho del juego difuminado en el centro. Sin táctil</string>
-    <string name="companion_off">Desactivada</string>
-    <string name="companion_off_summary">Deja la segunda pantalla para otras apps, como YouTube</string>
     <string name="companion_selected">✓ %1$s</string>
-    <string name="companion_note">Con una sola pantalla, el companion se sigue abriendo sobre el juego desde el menú rápido. Desactivada y En blanco también apagan las funciones de los packs que dependen del companion, como la vista ampliada.</string>
     <string name="scraping_title">Carátulas</string>
     <string name="scraping_summary">Busca portadas para tus juegos</string>
     <plurals name="scraping_summary_count">
@@ -305,7 +287,7 @@
     <string name="back">Atrás</string>
     <string name="remove_short">Quitar</string>
     <string name="remove_confirm">¿Seguro? Pulsa de nuevo</string>
-    <string name="about_tagline">Juega a juegos de GBA, GBC y GB con una pantalla companion en una portátil de doble pantalla.</string>
+    <string name="about_tagline">Juega a juegos de GBA, GBC y GB en una portátil de doble pantalla.</string>
     <string name="about_disclaimer">Hecho por fans, sin relación con Nintendo. Usa tus propias ROMs volcadas legalmente.</string>
     <string name="about_source">Código fuente en GitHub</string>
     <string name="about_support">Apoyar en Ko-fi</string>
@@ -335,29 +317,16 @@
     <string name="save_folder_move_failed">No se pudieron copiar todas las partidas, así que no ha cambiado nada. Fallaron: %s</string>
     <string name="save_folder_no_access">GBADuo no puede escribir en esa carpeta. Elige otra.</string>
     <string name="save_folder_what_title">Qué se guarda</string>
-    <string name="save_folder_what">Una carpeta por juego (plataforma y checksum de la ROM) con game.sav, states/ y pack.json. Los juegos siempre se ejecutan desde la copia del dispositivo, que se copia aquí tras cada guardado, al pausar y al salir. Los packs companion y la lista de ROMs no se copian. Elige una carpeta vacía o una que ya tenga partidas de GBADuo.\n\nPara traer una partida de otro emulador, ponla en esta carpeta (o en una carpeta gba / gbc / gb dentro de ella) con el mismo nombre que la ROM, por ejemplo Pokemon Emerald.sav. Se usará la próxima vez que juegues a ese juego, pero solo si todavía no tiene partida de GBADuo. El archivo en sí no se modifica.</string>
+    <string name="save_folder_what">Una carpeta por juego (plataforma y checksum de la ROM) con game.sav y states/. Los juegos siempre se ejecutan desde la copia del dispositivo, que se copia aquí tras cada guardado, al pausar y al salir. La lista de ROMs no se copia. Elige una carpeta vacía o una que ya tenga partidas de GBADuo.\n\nPara traer una partida de otro emulador, ponla en esta carpeta (o en una carpeta gba / gbc / gb dentro de ella) con el mismo nombre que la ROM, por ejemplo Pokemon Emerald.sav. Se usará la próxima vez que juegues a ese juego, pero solo si todavía no tiene partida de GBADuo. El archivo en sí no se modifica.</string>
     <string name="save_folder_conflicts">Si una partida cambió en los dos sitios, se conserva la más reciente y la otra se guarda al lado como game.sav.conflict-&lt;hora&gt;. No se pierde nada.</string>
     <string name="save_folder_unavailable">Carpeta de partidas no disponible. Se juega desde la copia del dispositivo; las partidas se copiarán cuando vuelva a estar disponible.</string>
     <string name="state_auto">Auto — %s</string>
-    <string name="state_before_pack">Antes de cambios del pack — %s</string>
-    <string name="pack_write_title">¿Permitir que este pack cambie el juego?</string>
-    <string name="pack_write_message">«%1$s» quiere cambiar la memoria de %2$s al tocarlo, por ejemplo para equipar un objeto.\n\nUn cambio erróneo puede bloquear el juego o estropear tu partida. Antes se crea un estado guardado: Cargar estado > Antes de cambios del pack te devuelve atrás.\n\nTu respuesta se recuerda para este pack y este juego.</string>
-    <string name="pack_write_allow">Permitir</string>
-    <string name="pack_write_deny">No permitir</string>
     <string name="auto_save_title">Guardado automático</string>
     <string name="auto_save_on">Sí: al salir de un juego se guarda su estado</string>
     <string name="auto_save_off">No</string>
     <string name="auto_load_title">Carga automática</string>
     <string name="auto_load_on">Sí: al abrir un juego se carga su estado automático, si existe</string>
     <string name="auto_load_off">No</string>
-    <string name="pack_writes_title">Los packs pueden cambiar los juegos</string>
-    <string name="pack_writes_off">No: los packs solo leen el juego</string>
-    <string name="pack_writes_on">Sí: cada pack pregunta antes, juego a juego</string>
-    <string name="pack_writes_confirm_title">¿Permitir que los packs cambien los juegos?</string>
-    <string name="pack_writes_confirm">Algunos packs companion pueden cambiar la memoria de un juego al tocarlos, por ejemplo para equipar un objeto.\n\nCada pack sigue preguntando antes de su primer cambio en cada juego, y solo actúa cuando lo tocas. Un cambio erróneo puede bloquear un juego o estropear una partida.</string>
-    <string name="pack_writes_turn_on">Activar</string>
-    <string name="pack_permission_off">No: Ajustes > Companion impide que cualquier pack cambie los juegos</string>
-    <string name="pack_permission_hardcore">No en modo hardcore</string>
 
     <!-- Shader page -->
     <string name="shader_in_use">En uso</string>
@@ -396,7 +365,6 @@
     <string name="achievements_summary">%1$d de %2$d desbloqueados · %3$d de %4$d puntos</string>
     <string name="achievements_title">Logros</string>
     <string name="achievements_unlocked">Desbloqueados</string>
-    <string name="companion_pack_hardcore">%1$s puede cambiar el juego, así que está bloqueado en modo hardcore. Elige un pack de solo lectura, o desactiva el modo hardcore y vuelve a iniciar el juego.</string>
     <string name="hint_scroll">Desplazar</string>
     <string name="hotkey_rewind">Rebobinar (mantener)</string>
     <string name="ra_mode_hardcore">Hardcore</string>

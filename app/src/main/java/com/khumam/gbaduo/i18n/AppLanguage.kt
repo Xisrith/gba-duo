@@ -20,7 +20,7 @@ enum class AppLanguage(val id: String, val tag: String?) {
     }
 }
 
-/** App-wide language choice. It covers the app's own screens and the texts of companion packs. */
+/** App-wide language choice for the app's own screens. */
 object Language {
     private const val PREFS = "language"
     private const val KEY = "app_language"

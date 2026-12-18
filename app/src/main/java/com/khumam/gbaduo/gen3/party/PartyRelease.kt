@@ -148,13 +148,3 @@ data class PartyRelease(
         }
     }
 }
-
-/** OVERWORLD PARTY, for the emu thread: whether the idle party covers the bottom screen (see PartyScreen.renderIdle). */
-object PartyIdle {
-    /** [read8] live memory: a release with the rebuilt party menu, and the player has 1..6 Pokémon. */
-    fun covers(battle: com.khumam.gbaduo.gen3.Gen3Battle, read8: (Long) -> Int): Boolean {
-        if (battle.game.ui == null || battle.assets == null) return false
-        val release = PartyRelease.of(battle.game.name) ?: return false
-        return read8(release.partyCount) in 1..6
-    }
-}
