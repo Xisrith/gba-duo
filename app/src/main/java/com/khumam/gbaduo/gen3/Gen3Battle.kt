@@ -149,7 +149,7 @@ class Gen3Battle private constructor(
         val opening = (fromBattle || fromStartMenu) && !settled
         val home = callback2 == game.battleMainCb2 || callback2 == menus.overworldCb2
         val popup = inBattle && levelUpPopup(read32)
-        mirror.step(callback2 in screens.callbacks, opening, home, settled, popup)
+        mirror.step(callback2 in screens.callbacks, opening, home, settled, popup, callback2 in menus.scenes)
     }
 
     /** Render thread: the padding colour's palette RAM index for the mirrored screen in [snapshot], or -1 on another. */

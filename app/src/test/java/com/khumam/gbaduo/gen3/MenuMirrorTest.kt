@@ -14,6 +14,26 @@ class MenuMirrorTest {
     private fun menu(n: Int = 1) = repeat(n) { m.step(menu = true, opening = false, home = false, settled = true) }
     private fun between(n: Int = 1) = repeat(n) { m.step(menu = false, opening = false, home = false, settled = false) }
 
+    private fun scene(n: Int = 1) = repeat(n) { m.step(menu = false, opening = false, home = false, settled = true, scene = true) }
+
+    @Test fun aSceneAMenuLeadsToIsTheTopScreensPictureAndTheMenuAfterItHoldsAgain() {
+        home(5)
+        menu(5)
+        between(10) // the Bag fading out to the item-use animation
+        assertTrue(m.mirror && m.hold)
+        scene()
+        assertTrue("one loop of it is not yet the scene", m.mirror && m.hold)
+        scene()
+        assertFalse(m.mirror)
+        assertFalse(m.hold)
+        scene(20)
+        assertFalse(m.mirror || m.hold || m.keep)
+        between(5) // fading back to the Bag
+        assertFalse(m.mirror)
+        menu(2)
+        assertTrue(m.mirror && m.hold)
+    }
+
     @Test fun aMenuMustHoldForTwoLoopsBeforeItIsMirrored() {
         home(5)
         menu()

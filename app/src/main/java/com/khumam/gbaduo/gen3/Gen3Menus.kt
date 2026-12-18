@@ -14,6 +14,12 @@ class Gen3Menus(
     val startMenuCallback: Long,
     /** The mirrored screens, and what leads to them. */
     val screens: MenuScreens,
+    /**
+     * gMain.callback2 of the scenes the menus lead to (the item-use animation, an evolution, the Fly / Town Map, the
+     * Fame Checker, Teachy TV, a letter, Easy Chat, a berry's tag): shown on the top screen as the game's picture,
+     * not mirrored ([MenuMirror]).
+     */
+    val scenes: Set<Long> = emptySet(),
 ) {
     companion object {
         /**
@@ -75,19 +81,41 @@ class Gen3Menus(
             startMenuCallbacks = setOf(0x0809FBF1L),
         )
 
+        // ---- Scenes the menus lead to (the top screen shows them) ----------------------------------------------------
+
+        // FR / LG: CB2_DoUseItemAnim and CB2_PSA (a medicine used from the field: the Pokémon on its own screen),
+        // CB2_BeginEvolutionScene / CB2_EvolutionSceneLoadGraphics / CB2_EvolutionSceneUpdate, CB2_OpenRegionMap /
+        // CB2_RegionMap (the Town Map and the Fly map), MainCB2_LoadFameChecker / MainCB2_FameCheckerMain,
+        // TeachyTvMainCallback / TeachyTvCallback, CB2_InitMailView / CB2_RunShowMailCB, CB2_EasyChatScreen.
+        private val FIRERED_11_SCENES = setOf(
+            0x08124E59L, 0x0811C775L, 0x080CDD2DL, 0x080CE0FDL, 0x080CE725L, 0x080C0115L, 0x080C08C9L, 0x0812C471L,
+            0x0812C40DL, 0x0815ACA5L, 0x0815AC0DL, 0x080BF125L, 0x080BF37DL, 0x080FEC85L,
+        )
+        private val LEAFGREEN_11_SCENES = setOf(
+            0x08124E31L, 0x0811C74DL, 0x080CDD01L, 0x080CE0D1L, 0x080CE6F9L, 0x080C00E9L, 0x080C089DL, 0x0812C449L,
+            0x0812C3E5L, 0x0815AC81L, 0x0815ABE9L, 0x080BF0F9L, 0x080BF351L, 0x080FEC5DL,
+        )
+        // Emerald: the evolution's three, CB2_OpenFlyMap / CB2_FlyMap, MCB2_InitRegionMapRegisters /
+        // MCB2_FieldUpdateRegionMap, CB2_InitBerryTagScreen / CB2_BerryTagScreen, CB2_InitMailRead / CB2_MailRead,
+        // CB2_EasyChatScreen.
+        private val EMERALD_SCENES = setOf(
+            0x0813D9B1L, 0x0813DD7DL, 0x0813E3A5L, 0x08124691L, 0x081248D5L, 0x081701C5L, 0x08170275L, 0x08177C85L,
+            0x08177C55L, 0x081219F1L, 0x08121C65L, 0x0811A279L,
+        )
+
         // ---- Per release --------------------------------------------------------------------------------------------
 
         val FIRERED_11 = Gen3Menus(
             paletteFade = 0x02037AB8, overworldCb2 = 0x080565C9, startMenuCallback = 0x020370F0,
-            screens = FIRERED_11_BAG + FIRERED_11_PARTY,
+            screens = FIRERED_11_BAG + FIRERED_11_PARTY, scenes = FIRERED_11_SCENES,
         )
         val LEAFGREEN_11 = Gen3Menus(
             paletteFade = 0x02037AB8, overworldCb2 = 0x080565C9, startMenuCallback = 0x020370F0,
-            screens = LEAFGREEN_11_BAG + LEAFGREEN_11_PARTY,
+            screens = LEAFGREEN_11_BAG + LEAFGREEN_11_PARTY, scenes = LEAFGREEN_11_SCENES,
         )
         val EMERALD = Gen3Menus(
             paletteFade = 0x02037FD4, overworldCb2 = 0x08085E5D, startMenuCallback = 0x03005DF4,
-            screens = EMERALD_BAG + EMERALD_PARTY,
+            screens = EMERALD_BAG + EMERALD_PARTY, scenes = EMERALD_SCENES,
         )
     }
 }
@@ -115,7 +143,9 @@ class MenuScreens(
  * game's whole frame and the top keeps holding, so the top never shows the black between the menu and home.
  * A battle command that leads to a menu holds the top at once, before its fade to black shows. A popup the top screen
  * shouldn't show (the level-up stat window) holds it the same way, from the first loop it is coming until it has been
- * gone for [OFF_LOOPS] loops. Pure logic.
+ * gone for [OFF_LOOPS] loops. A scene a menu leads to (the item-use animation, an evolution, a map) is the game's
+ * picture on the top screen: once it has held for [ON_LOOPS] loops neither mirror nor hold is on (the top screen's kept
+ * picture comes back when the next menu holds it). Pure logic.
  */
 class MenuMirror {
 
@@ -134,14 +164,16 @@ class MenuMirror {
     private var settledStreak = 0
     private var mirrored = false
     private var popupGone = OFF_LOOPS
+    private var sceneStreak = 0
 
     /**
      * One loop: [menu] the game is on a mirrored screen, [opening] a way in (a battle command, a start menu choice) is
      * fading out to one, [home] the game is on the battle scene or the overworld, [settled] its palette fade is done and
-     * clear, [popup] a popup the top shouldn't show is coming or up.
+     * clear, [popup] a popup the top shouldn't show is coming or up, [scene] the game is on a scene a menu led to.
      */
-    fun step(menu: Boolean, opening: Boolean, home: Boolean, settled: Boolean, popup: Boolean = false) {
+    fun step(menu: Boolean, opening: Boolean, home: Boolean, settled: Boolean, popup: Boolean = false, scene: Boolean = false) {
         popupGone = if (popup) 0 else minOf(popupGone + 1, OFF_LOOPS)
+        sceneStreak = if (scene) sceneStreak + 1 else 0
         menuStreak = if (menu) menuStreak + 1 else 0
         // On the way back the way in can still read as set (the battle command ends after the fade back in): once a
         // menu has been mirrored it no longer keeps the game from being home.
@@ -155,6 +187,10 @@ class MenuMirror {
             hold = true
         }
         if (homeStreak >= OFF_LOOPS) mirror = false
+        if (sceneStreak >= ON_LOOPS) {
+            mirror = false
+            hold = false
+        }
         if (settledStreak >= OFF_LOOPS && popupGone >= OFF_LOOPS) {
             hold = false
             mirrored = false
@@ -171,6 +207,7 @@ class MenuMirror {
         settledStreak = 0
         mirrored = false
         popupGone = OFF_LOOPS
+        sceneStreak = 0
     }
 
     companion object {
