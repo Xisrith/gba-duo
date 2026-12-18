@@ -5,30 +5,68 @@ import com.khumam.gbaduo.gen3.Gen3BattleLayout.WIDTH
 
 /**
  * The bottom screen's battle picture, composed in GBA pixels ([Gen3BattleLayout.WIDTH] x [Gen3BattleLayout.HEIGHT])
- * and shown whole at the bottom scale: every frame, glyph and cursor at the top screen's own pixel size.
- * The windows wear the game's frames from the band (corners as they are, edges repeated tile by tile along the new
- * sides); their insides are the bottom screen's own layout in the game's fonts and colours ([BattleBandBuilder]).
+ * and shown whole at the bottom scale: every frame, glyph and button at the top screen's own pixel size.
+ * The text box wears the game's frame from the band (corners as they are, edges repeated tile by tile along the new
+ * sides) around two lines in the game's font ([BattleBandBuilder.topText]); the buttons below are [BattleButtons].
  */
 class BattleScreen(private val windows: BattleWindows) {
 
     /** ARGB, [Gen3BattleLayout.WIDTH] x [Gen3BattleLayout.HEIGHT] (a shared buffer: valid until the next call). */
     val pixels = IntArray(WIDTH * HEIGHT)
 
+    private val top = Gen3BattleLayout.topBox(windows)
+    private val lower = Gen3BattleLayout.lowerArea(windows)
+    private val cells = Gen3BattleLayout.cells(windows)
+
     /**
-     * The picture for [mode]. [band]: the current screen's band (240 x 48, ARGB); [commands]: the command screen's band
-     * (the dimmed commands while the battle talks, the level-up stats' frame), null when there is none (that window is
-     * left out). With [builder] and [state] the insides are laid out anew; without (the games whose art isn't mapped)
-     * each inside is the game's own, as it drew it.
+     * The picture for [state] from the game's art: [band] the current screen's band (240 x 48, ARGB), [commands] the
+     * command screen's band (the text box's frame on the move screen, the level-up stats' frame). [prompt]: what the
+     * text box shows on the move screen (the command screen's state: the game's prompt).
      */
-    fun compose(mode: BattleMode, backdrop: Int, band: IntArray, commands: IntArray?,
-                builder: BattleBandBuilder?, state: BandState?): IntArray {
+    fun compose(state: BandState, backdrop: Int, band: IntArray, commands: IntArray, builder: BattleBandBuilder,
+                prompt: BandState?): IntArray {
         pixels.fill(backdrop)
-        for (d in Gen3BattleLayout.layout(mode, windows)) {
+        val (src, win) = when (state.mode) {
+            BattleMode.ACTION -> band to windows.messageBeside
+            BattleMode.MOVES -> commands to windows.messageBeside
+            BattleMode.MESSAGE, BattleMode.LEVEL_UP -> band to windows.messageAlone
+        }
+        val box = WindowDraw(win, top.left, top.top, top.right, top.bottom)
+        frame(src, box)
+        val text = builder.topText(if (state.mode == BattleMode.MOVES) prompt ?: state else state,
+            box.insideRight - box.insideLeft, box.insideBottom - box.insideTop)
+        put(text.pixels, text.width, 0, 0, text.width, text.height, box.insideLeft, box.insideTop, box)
+        val buttons = builder.buttons
+        when (state.mode) {
+            BattleMode.ACTION -> for (i in 0 until 4) buttons.command(pixels, WIDTH, cells[i], i, i == state.actionCursor)
+            BattleMode.MOVES -> for (i in 0 until 4) buttons.move(pixels, WIDTH, cells[i], state, i, i == state.moveCursor)
+            // The commands stay in place, dimmed, while the battle talks: the screen doesn't jump between turns.
+            BattleMode.MESSAGE -> {
+                for (i in 0 until 4) buttons.command(pixels, WIDTH, cells[i], i, false)
+                dim(lower, backdrop)
+            }
+            // The level-up stats over the whole grid, in the command box's frame.
+            BattleMode.LEVEL_UP -> {
+                val d = WindowDraw(windows.actions, lower.left, lower.top, lower.right, lower.bottom)
+                frame(commands, d)
+                val panel = builder.levelUpPanel(state, d.insideRight - d.insideLeft, d.insideBottom - d.insideTop)
+                put(panel.pixels, panel.width, 0, 0, panel.width, panel.height, d.insideLeft, d.insideTop, d)
+            }
+        }
+        return pixels
+    }
+
+    /**
+     * Ruby / Sapphire: the game's own windows from [band] ([commands]: the command screen's band as the game last drew
+     * it, null when there is none: that window is left out), each inside as the game drew it.
+     */
+    fun composeLive(mode: BattleMode, backdrop: Int, band: IntArray, commands: IntArray?): IntArray {
+        pixels.fill(backdrop)
+        for (d in Gen3BattleLayout.live(mode, windows)) {
             val src = if (d.fromCommands) commands ?: continue else band
             frame(src, d)
-            val own = if (builder != null && state != null) inside(builder, state, src, d) else false
-            if (!own) bandInside(src, d)
-            if (d.dimmed) dim(d, backdrop)
+            bandInside(src, d)
+            if (d.dimmed) dim(Box(d.left, d.top, d.right, d.bottom), backdrop)
         }
         return pixels
     }
@@ -64,38 +102,6 @@ class BattleScreen(private val windows: BattleWindows) {
             src[(w.interiorTop + 1) * BattleBandBuilder.WIDTH + (w.interiorLeft + w.interiorRight) / 2])
     }
 
-    /** The bottom screen's own inside for [d]; false where there is none (the game's own is drawn instead). */
-    private fun inside(builder: BattleBandBuilder, state: BandState, src: IntArray, d: WindowDraw): Boolean {
-        val iw = d.insideRight - d.insideLeft
-        val ih = d.insideBottom - d.insideTop
-        val block = when (d.content) {
-            WindowContent.TOP_TEXT -> builder.topText(state, iw, ih)
-            WindowContent.MOVES -> builder.moves(state, iw, ih)
-            WindowContent.LEVEL_UP -> builder.levelUpPanel(state, iw, ih)
-            WindowContent.COMMANDS -> {
-                commands(src, d)
-                return true
-            }
-        }
-        put(block.pixels, block.width, 0, 0, block.width, block.height, d.insideLeft, d.insideTop, d)
-        return true
-    }
-
-    /**
-     * FIGHT / BAG / POKéMON / RUN as the game drew them (each with the game's cursor when it is on it), spread over
-     * the box: the inside split in two columns and two rows, each command in the middle of its quarter.
-     */
-    private fun commands(src: IntArray, d: WindowDraw) {
-        val colW = (d.insideRight - d.insideLeft) / 2
-        val rowH = (d.insideBottom - d.insideTop) / 2
-        for (c in 0 until 4) {
-            val (l, t, r, b) = BattleBandBuilder.commandCell(c)
-            val x = d.insideLeft + (c and 1) * colW + (colW - BattleBandBuilder.COMMAND_CELL_WIDTH) / 2
-            val y = d.insideTop + (c shr 1) * rowH + (rowH - (b - t)) / 2
-            put(src, BattleBandBuilder.WIDTH, l, t, r, b, x, y, d)
-        }
-    }
-
     /** The game's own inside of [d]'s window, left-aligned and vertically centred, cut to the box. */
     private fun bandInside(src: IntArray, d: WindowDraw) {
         val w = d.source
@@ -120,19 +126,31 @@ class BattleScreen(private val windows: BattleWindows) {
         for (y in t until b) java.util.Arrays.fill(pixels, y * WIDTH + l, y * WIDTH + r, color)
     }
 
-    /** [d] under the backdrop at [DIM_ALPHA]. */
-    private fun dim(d: WindowDraw, backdrop: Int) {
-        for (y in d.top until d.bottom) for (x in d.left until d.right) {
-            val c = pixels[y * WIDTH + x]
-            fun mix(s: Int) = (((c shr s) and 255) * (255 - DIM_ALPHA) + ((backdrop shr s) and 255) * DIM_ALPHA) / 255
-            pixels[y * WIDTH + x] = (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    /** [box] faded toward the backdrop the way the game's BlendPalette fades a colour: [DIM_COEFF] / 16 of the way. */
+    private fun dim(box: Box, backdrop: Int) {
+        for (y in box.top until box.bottom) for (x in box.left until box.right) {
+            pixels[y * WIDTH + x] = blend(pixels[y * WIDTH + x], backdrop, DIM_COEFF)
         }
     }
 
     companion object {
         private const val TILE = 8
 
-        /** How much of the backdrop goes over the dimmed command menu (0..255). */
-        const val DIM_ALPHA = 150
+        /** How far the waiting commands fade toward the backdrop (0..16, BlendPalette's coefficient). */
+        const val DIM_COEFF = 9
+
+        /**
+         * BlendPalette on one colour: each 5-bit channel of [c] moved [coeff] / 16 of the way to [target]'s (both ARGB
+         * as mGBA shows the game's colours), the result a GBA colour again.
+         */
+        fun blend(c: Int, target: Int, coeff: Int): Int {
+            fun ch(shift: Int): Int {
+                val v = (c shr (shift + 3)) and 31
+                val t = (target shr (shift + 3)) and 31
+                val r = v + (((t - v) * coeff) shr 4)
+                return (r shl 3) or (r shr 2)
+            }
+            return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        }
     }
 }

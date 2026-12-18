@@ -103,13 +103,9 @@ class Gen3AssetsRomTest {
         // The game breaks "What will / BULBASAUR do?" over two lines; across the bottom screen it is one.
         val prompt = BandState(BattleMode.ACTION, frameType = 0, text = enc("What will") + 0xFE + enc("BULBASAUR do?"))
         assertEquals(1, builder.topLineCount(prompt, 193))
-        // TACKLE's description (four lines in the game's summary) fits the move screen's three across the screen.
-        val moves = BandState(BattleMode.MOVES, frameType = 0, moves = listOf(33, 45, 0, 0), moveCursor = 0,
-            pps = listOf(35, 40, 0, 0), maxPps = listOf(35, 40, 0, 0))
-        assertTrue(builder.topLineCount(moves, 197) <= BattleBandBuilder.DESCRIPTION_LINES)
-        val (w, h) = builder.movesSize(moves)
-        assertTrue("the move grid is $w x $h", w in 60..197 && h in 32..94)
-        builder.moves(moves, 197, 94) // draws without trouble
+        // the battle menu's string, cut into its four commands
+        assertEquals(listOf(enc("FIGHT"), enc("BAG"), listOf(0xCA, 0xC9, 0xC5, 0x1B, 0xC7, 0xC9, 0xC8), enc("RUN")),
+            builder.buttons.labels)
     }
 
     @Test

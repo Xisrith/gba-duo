@@ -47,6 +47,9 @@ class BattleBandBuilder(
     private var tilesFrame = -1
     private var tiles = assets.tiles
 
+    /** The command and move buttons, from the same art. */
+    val buttons = BattleButtons(assets, moveNames, moveType)
+
     /** The battle's backdrop behind the windows (the text box palette's darkest colour). */
     val backdrop: Int = rgb(assets.textboxPalette[9])
 
@@ -195,46 +198,26 @@ class BattleBandBuilder(
         }
     }
 
-    private fun drawTileInto(block: IntArray, bw: Int, bh: Int, entry: Int, px: Int, py: Int, palette: IntArray) {
-        val tile = entry and 0x3FF
-        val bank = (entry shr 12) and 0xF
-        for (y in 0 until 8) for (x in 0 until 8) {
-            val o = tile * 32 + y * 4 + x / 2
-            val index = if (o < tiles.size) (tiles[o].toInt() shr (4 * (x and 1))) and 0xF else 0
-            val xx = px + x
-            val yy = py + y
-            if (index != 0 && xx in 0 until bw && yy in 0 until bh) block[yy * bw + xx] = rgb(palette[bank * 16 + index])
-        }
-    }
+    /** The top box's text for [state] and how much of it the game has printed. */
+    private fun topSource(state: BandState): Pair<List<Int>, Int> = state.text to state.printed.coerceIn(0, state.text.size)
 
-    /** The top box's text for [state]: what [topText] shows, before it is fitted. */
-    private fun topSource(state: BandState): Pair<List<Int>, Int> = when (state.mode) {
-        BattleMode.MOVES -> assets.moveDescriptions.getOrElse(state.moves.getOrElse(state.moveCursor) { 0 }) { emptyList() }
-            // A word the game hyphenated over two of its lines ("whip-/like") is one word across the bottom screen.
-            .let { d -> d.filterIndexed { i, b -> !(b == NEWLINE && i > 0 && d[i - 1] == HYPHEN) } }
-            .let { it to it.size }
-        else -> state.text to state.printed.coerceIn(0, state.text.size)
-    }
+    private fun topInk(palette: IntArray): Ink = ink(WIN_MSG, WIN_MSG, palette)
 
-    private fun topInk(state: BandState, palette: IntArray): Ink =
-        if (state.mode == BattleMode.MOVES) ink(WIN_MSG, WIN_MOVE_NAME_1, palette) else ink(WIN_MSG, WIN_MSG, palette)
-
-    /** How many lines the top box's whole text takes at [width] game pixels (to pick a scale that fits two). */
+    /** How many lines the top box's whole text takes at [width] game pixels. */
     fun topLineCount(state: BandState, width: Int): Int {
         val palette = palette(useFrame(state), state)
         val (text, _) = topSource(state)
-        return wrap(text, 0, text.size, topInk(state, palette), width - 2 * TEXT_PAD).size
+        return wrap(text, 0, text.size, topInk(palette), width - 2 * TEXT_PAD).size
     }
 
     /**
-     * The top box's inside, [width] x [height] game pixels: two lines in the game's font (a move's description: three),
-     * word-wrapped to the full width. A message is wrapped whole and revealed as far as the game has printed it (so a
+     * The top box's inside, [width] x [height] game pixels: two lines in the game's font, word-wrapped to the full width. A message is wrapped whole and revealed as far as the game has printed it (so a
      * word never jumps to the next line while it is typed), showing the two lines the game has reached; a new paragraph
      * starts over.
      */
     fun topText(state: BandState, width: Int, height: Int): TextBlock {
         val palette = palette(useFrame(state), state)
-        val ink = topInk(state, palette)
+        val ink = topInk(palette)
         val block = IntArray(width * height) { ink.fill }
         val (text, printed) = topSource(state)
         if (printed > 0) {
@@ -244,7 +227,7 @@ class BattleBandBuilder(
             val start = (0 until last).lastOrNull { text[it] == PARAGRAPH }?.plus(1) ?: 0
             val end = (start until text.size).firstOrNull { text[it] == PARAGRAPH } ?: text.size
             val lines = wrap(text, start, end, ink, width - 2 * TEXT_PAD)
-            val shown = if (state.mode == BattleMode.MOVES) DESCRIPTION_LINES else TOP_LINES
+            val shown = TOP_LINES
             val reached = lines.indexOfLast { line -> line.any { it.index <= last } }.coerceAtLeast(0)
             val first = if (reached >= shown) reached - (shown - 1) else 0
             val y0 = (height - shown * ink.lineHeight) / 2
@@ -252,64 +235,6 @@ class BattleBandBuilder(
                 val line = lines.getOrNull(first + k) ?: break
                 for (p in line) if (p.index < printed) drawGlyph(block, width, height, ink, p, TEXT_PAD, y0 + k * ink.lineHeight)
             }
-        }
-        return TextBlock(width, height, block)
-    }
-
-    /** The move grid's natural size in game pixels (the widest entry decides the columns). */
-    fun movesSize(state: BandState): Pair<Int, Int> {
-        val palette = palette(useFrame(state), state)
-        val ink = ink(WIN_MOVE_NAME_1, WIN_MOVE_NAME_1, palette)
-        val cell = (0 until 4).maxOf { cellWidth(state, it, ink) }
-        return (2 * cell + COLUMN_GAP) to (2 * CELL_LINES * ink.lineHeight + ROW_GAP)
-    }
-
-    /** The move's type name, as the game's move menu writes it after "TYPE/". */
-    private fun typeName(id: Int): List<Int> = assets.typeNames.getOrElse(moveType(id)) { emptyList() }
-
-    /** "PP" and the PP left and maximum, as the game's move menu writes them ("PP 35/35"). */
-    private fun ppLine(state: BandState, i: Int): List<Int> =
-        assets.ppLabel + listOf(0x00) + number2(state.pps.getOrElse(i) { 0 }) + listOf(SLASH) + number2(state.maxPps.getOrElse(i) { 0 })
-
-    private fun textWidth(text: List<Int>, ink: Ink): Int = text.sumOf { ink.font.width(it) + ink.letterSpacing }
-
-    /** A move's cell: the cursor, then the name, or under it the PP and, a gap on, the type. */
-    private fun cellWidth(state: BandState, i: Int, ink: Ink): Int {
-        val id = state.moves.getOrElse(i) { 0 }
-        val name = textWidth(moveNames(id), ink)
-        if (id == 0) return CURSOR_WIDTH + name
-        return CURSOR_WIDTH + maxOf(name, textWidth(ppLine(state, i), ink) + TYPE_GAP + textWidth(typeName(id), ink))
-    }
-
-    /**
-     * The move list as the DS games lay it out, in the game's own font and colours: the four moves in the game's 2x2
-     * order with its cursor, each in the middle of its quarter of [width] x [height] game pixels, two lines a move: the
-     * name, and under it its PP (in the game's PP colours for how much is left) and its type ending at the column's
-     * right edge.
-     */
-    fun moves(state: BandState, width: Int, height: Int): TextBlock {
-        val palette = palette(useFrame(state), state)
-        val ink = ink(WIN_MOVE_NAME_1, WIN_MOVE_NAME_1, palette)
-        val block = IntArray(width * height) { ink.fill }
-        val cell = (0 until 4).maxOf { cellWidth(state, it, ink) }
-        val colW = width / 2
-        val rowH = height / 2
-        for (i in 0 until 4) {
-            val id = state.moves.getOrElse(i) { 0 }
-            val x0 = (i and 1) * colW + (colW - cell) / 2
-            val y = (i shr 1) * rowH + (rowH - CELL_LINES * ink.lineHeight) / 2
-            if (i == state.moveCursor) {
-                for ((k, t) in CURSOR_TILES.withIndex()) drawTileInto(block, width, height, t, x0, y + k * 8, palette)
-            }
-            placeRun(block, width, height, ink, moveNames(id), x0 + CURSOR_WIDTH, y, ink.bank[ink.fg], ink.bank[ink.shadow])
-            if (id == 0) continue
-            val s = ppState(state.pps.getOrElse(i) { 0 }, state.maxPps.getOrElse(i) { 0 })
-            val ppFg = rgb(assets.ppPalette[s * 2])
-            val ppShadow = rgb(assets.ppPalette[s * 2 + 1])
-            val line2 = y + ink.lineHeight
-            placeRun(block, width, height, ink, ppLine(state, i), x0 + CURSOR_WIDTH, line2, ppFg, ppShadow)
-            val type = typeName(id)
-            placeRun(block, width, height, ink, type, x0 + cell - textWidth(type, ink), line2, ink.bank[ink.fg], ink.bank[ink.shadow])
         }
         return TextBlock(width, height, block)
     }
@@ -441,15 +366,6 @@ class BattleBandBuilder(
         return TextBlock(width, height, block)
     }
 
-    private fun placeRun(block: IntArray, bw: Int, bh: Int, ink: Ink, text: List<Int>, x0: Int, y0: Int, fg: Int, shadow: Int) {
-        var x = 0
-        for (b in text) {
-            if (b == CONTROL || b == PLACEHOLDER) continue
-            drawGlyph(block, bw, bh, ink, Placed(0, b, x, ink.fg, ink.shadow), x0, y0, fg, shadow)
-            x += ink.font.width(b) + ink.letterSpacing
-        }
-    }
-
     /** Banks 0 (text box), 1 (the player's frame), 5 (the menus' text, with the PP colours for the chosen move). */
     private fun palette(frame: Int, state: BandState): IntArray {
         val p = IntArray(16 * 16)
@@ -550,30 +466,12 @@ class BattleBandBuilder(
         private const val FIRST_ROW = 14 // the band is tile rows 14..19 of each 20-row screen of the text box map
         private val USER_FRAME_TILES = intArrayOf(0x12, 0x22)
         private val CURSOR_TILES = intArrayOf(1, 2) // ActionSelectionCreateCursorAt: tiles 1, 2, palette 0
-        /** The command menu: each command 7 tiles wide (the cursor and its name), 2 tiles tall. */
-        const val COMMAND_CELL_WIDTH = 56
-
-        /**
-         * Command [c]'s cell in the command screen's band, [left, top, right, bottom): where the game puts its cursor
-         * (ActionSelectionCreateCursorAt: tile 16 + 7 * (c & 1), 35 + (c & 2)) and the name after it, cut at the frame.
-         */
-        fun commandCell(c: Int): IntArray {
-            val x = (16 + 7 * (c and 1)) * 8
-            val y = (35 + (c and 2) - (20 + FIRST_ROW)) * 8
-            return intArrayOf(x, y, minOf(x + COMMAND_CELL_WIDTH, WIDTH - 6), y + 16)
-        }
 
         /** The top box always holds two lines: all a battle message ever needs. */
         const val TOP_LINES = 2
-        /** A move's description needs three lines across the bottom screen (FireRed's longest, in the game's font). */
-        const val DESCRIPTION_LINES = 3
         private const val LINE_HEIGHT = 16
         private const val TEXT_PAD = 3
-        private const val CURSOR_WIDTH = 8
-        private const val CELL_LINES = 2 // a move: its name, then its PP and type
-        private const val TYPE_GAP = 6
         private const val COLUMN_GAP = 8
-        private const val ROW_GAP = 4
         private const val WIN_MSG = 0
         private const val WIN_ACTION_PROMPT = 1
         private const val WIN_ACTION_MENU = 2
@@ -587,7 +485,6 @@ class BattleBandBuilder(
         private const val SCROLL = 0xFA
         private const val EXTRA_SYMBOL = 0xF9
         private const val SLASH = 0xBA
-        private const val HYPHEN = 0xAE
         /** B_WIN_LEVEL_UP_BOX: 10 x 11 tiles; a row every 15 pixels, the values from 56. */
         const val LEVEL_UP_WIDTH = 80
         const val LEVEL_UP_HEIGHT = 88
@@ -597,7 +494,8 @@ class BattleBandBuilder(
         private const val LVLUP_FG = 13
         private const val LVLUP_SHADOW = 15
         private const val SPACER = 0x77
-        private val CONTROL_ARGS = mapOf(0x04 to 3, 0x07 to 0, 0x09 to 0, 0x0A to 0, 0x0B to 2, 0x0F to 0, 0x10 to 2,
+        /** How many bytes follow each control code (FC n ...); 1 when not listed. */
+        internal val CONTROL_ARGS = mapOf(0x04 to 3, 0x07 to 0, 0x09 to 0, 0x0A to 0, 0x0B to 2, 0x0F to 0, 0x10 to 2,
             0x15 to 0, 0x16 to 0, 0x17 to 0, 0x18 to 0)
 
         /** BGR555 to ARGB, as mGBA expands it. */

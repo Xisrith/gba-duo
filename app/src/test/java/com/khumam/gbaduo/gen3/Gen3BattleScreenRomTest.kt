@@ -1,6 +1,7 @@
 package com.khumam.gbaduo.gen3
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -19,11 +20,16 @@ class Gen3BattleScreenRomTest {
     private val captures = File(System.getenv("GEN3_CAPTURES") ?: "missing")
     private val mockups = System.getenv("GEN3_MOCKUPS")?.let(::File)
 
-    private class Release(val file: String, val code: String, val revision: Int, val tag: String, val mon: String)
+    private class Release(val file: String, val code: String, val revision: Int, val tag: String, val mon: String,
+                          val moves: List<Int>, val pps: List<Int>, val maxPps: List<Int>)
 
     private val releases = listOf(
-        Release("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1, "firered", "BULBASAUR"),
-        Release("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0, "emerald", "TORCHIC"),
+        // FLAMETHROWER, WING ATTACK, DRAGON CLAW (low on PP), EARTHQUAKE
+        Release("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1, "firered", "CHARIZARD",
+            listOf(53, 17, 337, 89), listOf(15, 35, 3, 10), listOf(15, 35, 15, 10)),
+        // SURF, ICE BEAM, THUNDERBOLT, PSYCHIC (one PP left)
+        Release("Pokemon - Emerald Version (USA, Europe).gba", "BPEE", 0, "emerald", "SWAMPERT",
+            listOf(57, 58, 85, 94), listOf(15, 10, 15, 1), listOf(15, 10, 15, 10)),
     )
 
     private fun battle(r: Release): Gen3Battle? {
@@ -53,31 +59,35 @@ class Gen3BattleScreenRomTest {
         }
     }
 
-    /** Gen3Bottom.drawState on a plain picture: the screen at 6x on the 1280 x 960 bottom screen. */
-    private fun picture(battle: Gen3Battle, builder: BattleBandBuilder, state: BandState, commands: BandState? = null): TestImage {
+    private fun prompt(r: Release, frame: Int = 0, cursor: Int = 0) =
+        BandState(BattleMode.ACTION, frame, text = enc("What will") + 0xFE + enc("${r.mon} do?"), actionCursor = cursor)
+
+    private fun moves(r: Release, cursor: Int, frame: Int = 0) = BandState(BattleMode.MOVES, frameType = frame,
+        moves = r.moves, moveCursor = cursor, pps = r.pps, maxPps = r.maxPps)
+
+    /** Gen3Bottom.drawState: the picture for [state], [commands] the command screen as the game last showed it. */
+    private fun compose(battle: Gen3Battle, builder: BattleBandBuilder, state: BandState, commands: BandState): IntArray {
         val band = builder.build(state).copyOf()
-        val menu = builder.build(commands ?: BandState(BattleMode.ACTION, state.frameType)).copyOf()
-        val screen = BattleScreen(battle.game.windows).compose(state.mode, builder.backdrop, band, menu, builder, state)
+        val menu = builder.build(commands).copyOf()
+        return BattleScreen(battle.game.windows).compose(state, builder.backdrop, band, menu, builder, commands).copyOf()
+    }
+
+    private fun write(battle: Gen3Battle, builder: BattleBandBuilder, picture: IntArray, name: String) {
+        val dir = mockups ?: return
+        dir.mkdirs()
         val s = 6 // the Retroid Pocket Duo Lite's bottom scale
         val img = TestImage(1280, 960)
         img.pixels.fill(builder.backdrop)
         val x0 = (1280 - Gen3BattleLayout.WIDTH * s) / 2
         val y0 = (960 - Gen3BattleLayout.HEIGHT * s) / 2
         for (y in 0 until Gen3BattleLayout.HEIGHT * s) for (x in 0 until Gen3BattleLayout.WIDTH * s) {
-            img.setRGB(x0 + x, y0 + y, screen[(y / s) * Gen3BattleLayout.WIDTH + x / s])
+            img.setRGB(x0 + x, y0 + y, picture[(y / s) * Gen3BattleLayout.WIDTH + x / s])
         }
-        return img
-    }
-
-    private fun write(img: TestImage, name: String) {
-        val dir = mockups ?: return
-        dir.mkdirs()
         img.write(File(dir, "$name.png"))
     }
 
-    private fun moves(cursor: Int, frame: Int = 0) = BandState(BattleMode.MOVES, frameType = frame,
-        moves = listOf(33, 45, 22, 73), moveCursor = cursor,
-        pps = listOf(35, 40, 3, 10), maxPps = listOf(35, 40, 10, 10))
+    private fun region(picture: IntArray, b: Box): List<Int> =
+        (b.top until b.bottom).flatMap { y -> (b.left until b.right).map { x -> picture[y * Gen3BattleLayout.WIDTH + x] } }
 
     @Test
     fun theScreensAtOnePixelSize() {
@@ -85,20 +95,17 @@ class Gen3BattleScreenRomTest {
         for (r in releases) {
             val battle = battle(r) ?: continue
             val builder = battle.newBandBuilder()!!
-            val prompt = enc("What will") + 0xFE + enc("${r.mon} do?")
-            for (c in 0 until 4) {
-                write(picture(battle, builder, BandState(BattleMode.ACTION, 0, text = prompt, actionCursor = c)), "${r.tag}_commands_$c")
-            }
-            for (c in 0 until 4) write(picture(battle, builder, moves(c)), "${r.tag}_moves_$c")
+            for (c in 0 until 4) write(battle, builder, compose(battle, builder, prompt(r, cursor = c), prompt(r, cursor = c)), "${r.tag}_commands_$c")
+            for (c in 0 until 4) write(battle, builder, compose(battle, builder, moves(r, c), prompt(r)), "${r.tag}_moves_$c")
             val message = enc("Wild POOCHYENA appeared!") + 0xFB + enc("Go! ${r.mon}!")
-            write(picture(battle, builder, BandState(BattleMode.MESSAGE, 0, text = message, printed = 24),
-                BandState(BattleMode.ACTION, 0, text = prompt, actionCursor = 1)), "${r.tag}_message")
+            write(battle, builder, compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = message, printed = 24),
+                prompt(r, cursor = 1)), "${r.tag}_message")
             for (page in 1..2) {
                 val snap = snapshot("lvup_${r.tag}_pg$page") ?: continue
-                write(picture(battle, builder, battle.bandState(snap)!!), "${r.tag}_levelup_pg$page")
+                write(battle, builder, compose(battle, builder, battle.bandState(snap)!!, prompt(r)), "${r.tag}_levelup_pg$page")
             }
             for (frame in listOf(3, 9)) {
-                write(picture(battle, builder, moves(0, frame)), "${r.tag}_frame${frame}_moves")
+                write(battle, builder, compose(battle, builder, prompt(r, frame), prompt(r, frame)), "${r.tag}_frame${frame}_commands")
             }
             checked++
         }
@@ -106,37 +113,75 @@ class Gen3BattleScreenRomTest {
     }
 
     @Test
-    fun everyMoveDescriptionFitsItsBox() {
+    fun theTextBoxStaysPutAndKeepsThePromptOnTheMoveScreen() {
         var checked = 0
         for (r in releases) {
             val battle = battle(r) ?: continue
             val builder = battle.newBandBuilder()!!
-            val box = Gen3BattleLayout.layout(BattleMode.MOVES, battle.game.windows)[0]
-            val width = box.insideRight - box.insideLeft
-            val over = (1 until 355).filter { id ->
-                builder.topLineCount(BandState(BattleMode.MOVES, 0, moves = listOf(id, 0, 0, 0)), width) > BattleBandBuilder.DESCRIPTION_LINES
+            val top = Gen3BattleLayout.topBox(battle.game.windows)
+            val commands = compose(battle, builder, prompt(r), prompt(r))
+            for (c in 0 until 4) {
+                assertEquals("${r.tag}: move $c", region(commands, top), region(compose(battle, builder, moves(r, c), prompt(r)), top))
             }
-            assertEquals("${r.tag}: descriptions over three lines at $width", emptyList<Int>(), over)
+            // a message: the same box (its frame, its inside) with other words
+            val message = compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = enc("Go!")), prompt(r))
+            val left = Box(top.left, top.top, top.left + 8, top.bottom)
+            assertEquals(region(commands, left), region(message, left))
             checked++
         }
         assumeTrue("ROMs not here", checked > 0)
     }
 
     @Test
-    fun theMoveGridFitsItsBox() {
+    fun theButtonUnderTheGamesCursorIsHighlighted() {
         var checked = 0
         for (r in releases) {
             val battle = battle(r) ?: continue
             val builder = battle.newBandBuilder()!!
-            val box = Gen3BattleLayout.layout(BattleMode.MOVES, battle.game.windows)[1]
-            // the widest names and types the game has, in one grid
-            val ids = (1 until 355)
-            val state = BandState(BattleMode.MOVES, 0, moves = listOf(ids.maxByOrNull { id ->
-                builder.movesSize(BandState(BattleMode.MOVES, 0, moves = listOf(id), pps = listOf(40), maxPps = listOf(40))).first
-            }!!, 1, 2, 3), pps = listOf(40, 40, 40, 40), maxPps = listOf(40, 40, 40, 40))
-            val (w, h) = builder.movesSize(state)
-            assertTrue("${r.tag}: grid $w x $h in ${box.insideRight - box.insideLeft} x ${box.insideBottom - box.insideTop}",
-                w <= box.insideRight - box.insideLeft && h <= box.insideBottom - box.insideTop)
+            val cells = Gen3BattleLayout.cells(battle.game.windows)
+            // the box's edge, half way down its left side: the current-selection colour on the cursor's button only
+            fun edge(picture: IntArray, cell: Box) = picture[(cell.top + cell.height / 2) * Gen3BattleLayout.WIDTH + cell.left]
+            for (c in 0 until 4) {
+                for (picture in listOf(compose(battle, builder, prompt(r, cursor = c), prompt(r, cursor = c)), compose(battle, builder, moves(r, c), prompt(r)))) {
+                    val chosen = edge(picture, cells[c])
+                    for (i in 0 until 4) if (i != c) assertNotEquals("${r.tag}: cursor $c, button $i", chosen, edge(picture, cells[i]))
+                    assertEquals(1, cells.count { edge(picture, it) == chosen })
+                }
+            }
+            // while the battle talks no button is chosen, all four dimmed alike
+            val message = compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = enc("Go!")), prompt(r))
+            assertEquals(1, cells.map { edge(message, it) }.toSet().size)
+            checked++
+        }
+        assumeTrue("ROMs not here", checked > 0)
+    }
+
+    @Test
+    fun everyMoveAndCommandFitsItsButton() {
+        var checked = 0
+        for (r in releases) {
+            val battle = battle(r) ?: continue
+            val builder = battle.newBandBuilder()!!
+            val cell = Gen3BattleLayout.cells(battle.game.windows)[0]
+            val over = (1 until 355).filter { builder.buttons.moveWidth(it) > cell.width }
+            assertEquals("${r.tag}: moves wider than ${cell.width}", emptyList<Int>(), over)
+            assertEquals(4, builder.buttons.labels.size)
+            for (c in 0 until 4) assertTrue(builder.buttons.labelWidth(c) + 16 <= cell.width)
+            checked++
+        }
+        assumeTrue("ROMs not here", checked > 0)
+    }
+
+    @Test
+    fun theLevelUpStatsFitTheGrid() {
+        var checked = 0
+        for (r in releases) {
+            val battle = battle(r) ?: continue
+            val builder = battle.newBandBuilder()!!
+            val area = Gen3BattleLayout.lowerArea(battle.game.windows)
+            val w = battle.game.windows.actions
+            val (pw, ph) = builder.levelUpSize()
+            assertTrue("${r.tag}: $pw x $ph", pw <= area.width - 2 * w.borderX && ph <= area.height - w.borderTop - w.borderBottom)
             checked++
         }
         assumeTrue("ROMs not here", checked > 0)

@@ -58,9 +58,15 @@ data class BattleWindows(
     }
 }
 
+/** A rectangle on the bottom screen's canvas, in GBA pixels: [left]..[right) x [top]..[bottom). */
+data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+}
+
 /**
  * One window on the bottom screen, in GBA pixels of the bottom screen's canvas: [source]'s frame redrawn around
- * [left]..[right) x [top]..[bottom), [content] inside.
+ * [left]..[right) x [top]..[bottom).
  */
 data class WindowDraw(
     val source: BandWindow,
@@ -68,10 +74,9 @@ data class WindowDraw(
     val top: Int,
     val right: Int,
     val bottom: Int,
-    val content: WindowContent,
     /** The frame and contents come from the command screen's band (not the current screen's). */
     val fromCommands: Boolean = false,
-    /** Dimmed under the backdrop: the commands waiting while the battle talks. */
+    /** Dimmed toward the backdrop: the commands waiting while the battle talks. */
     val dimmed: Boolean = false,
 ) {
     val insideLeft: Int get() = left + source.borderX
@@ -80,53 +85,61 @@ data class WindowDraw(
     val insideBottom: Int get() = bottom - source.borderBottom
 }
 
-enum class WindowContent {
-    /** Two lines, word-wrapped to the full width: the message, the prompt, or the chosen move's description. */
-    TOP_TEXT,
-    /** FIGHT / BAG / POKéMON / RUN as the game drew them, spread over the box in the game's 2x2 order. */
-    COMMANDS,
-    /** The moves, DS style: a 2x2 grid in the game's order, each its name and under it its PP and type. */
-    MOVES,
-    /** The level-up window's stats (the gains, then the new stats), in the command box's frame. */
-    LEVEL_UP,
-}
-
 /**
  * The bottom screen's battle layout, in GBA pixels at the top screen's own size, on a canvas of [WIDTH] x [HEIGHT]:
  * the Retroid Pocket Duo Lite's bottom canvas (ScreenProfile: 1280x960 at 6 bottom pixels per GBA pixel). Another
- * canvas gets this one centred or scaled down (BottomFit). A two-line box across the top (the message, the prompt, or
- * the chosen move's description), as tall as the game's own text box, and the choices below it (FIGHT / BAG /
- * POKéMON / RUN, the moves, or the level-up stats), each in the game's frame.
+ * canvas gets this one centred or scaled down (BottomFit).
+ *
+ * Every screen of a battle has the same two parts in the same places: across the top the game's text box, exactly two
+ * lines of its font inside its frame (the message, or the prompt on the command and move screens), and below it one
+ * 2x2 grid in the game's cursor order (FIGHT BAG / POKéMON RUN, the moves 1 2 / 3 4), the command buttons and the move
+ * buttons the same cells. The level-up stats take the whole grid in the command box's frame. [MARGIN] around the edge,
+ * [GAP] between the parts.
  */
 object Gen3BattleLayout {
     const val WIDTH = 213
     const val HEIGHT = 160
     const val MARGIN = 2
-    const val GAP = 2
+    const val GAP = 3
 
-    /** The top box ends here: the game's text box, [BandWindow.BAND_ROWS] tall (two lines inside). */
-    const val TOP_BOTTOM = MARGIN + BandWindow.BAND_ROWS
+    /** Two lines of the game's font. */
+    const val TEXT_ROWS = 32
+
+    /** The text box: the message window's frame around [TEXT_ROWS], the canvas wide. */
+    fun topBox(windows: BattleWindows): Box {
+        val w = windows.messageAlone
+        return Box(MARGIN, MARGIN, WIDTH - MARGIN, MARGIN + w.borderTop + TEXT_ROWS + w.borderBottom)
+    }
+
+    /** Everything below the text box: the buttons' grid, the level-up stats. */
+    fun lowerArea(windows: BattleWindows): Box =
+        Box(MARGIN, topBox(windows).bottom + GAP, WIDTH - MARGIN, HEIGHT - MARGIN)
+
+    /** The four buttons in the game's cursor order: 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
+    fun cells(windows: BattleWindows): List<Box> {
+        val area = lowerArea(windows)
+        val w = (area.width - GAP) / 2
+        val h = (area.height - GAP) / 2
+        return List(4) { i ->
+            val x = area.left + (i and 1) * (w + GAP)
+            val y = area.top + (i shr 1) * (h + GAP)
+            Box(x, y, x + w, y + h)
+        }
+    }
 
     /**
-     * On the move screen the top box is a line taller: a move's description takes three lines across the bottom
-     * screen in the game's font (most of FireRed's do), and the text never shrinks to fit.
+     * Ruby / Sapphire (their art isn't mapped): the game's own windows as it drew them, in their frames, the text box
+     * as tall as the game's across the top and the menu below it (the commands dimmed while the battle talks).
      */
-    const val DESCRIPTION_BOTTOM = TOP_BOTTOM + 16
-
-    fun layout(mode: BattleMode, windows: BattleWindows): List<WindowDraw> {
-        val split = if (mode == BattleMode.MOVES) DESCRIPTION_BOTTOM else TOP_BOTTOM
-        fun top(w: BandWindow) = WindowDraw(w, MARGIN, MARGIN, WIDTH - MARGIN, split, WindowContent.TOP_TEXT)
-        fun bottom(w: BandWindow, content: WindowContent) =
-            WindowDraw(w, MARGIN, split + GAP, WIDTH - MARGIN, HEIGHT - MARGIN, content)
+    fun live(mode: BattleMode, windows: BattleWindows): List<WindowDraw> {
+        val split = MARGIN + BandWindow.BAND_ROWS
+        fun top(w: BandWindow) = WindowDraw(w, MARGIN, MARGIN, WIDTH - MARGIN, split)
+        fun bottom(w: BandWindow) = WindowDraw(w, MARGIN, split + GAP, WIDTH - MARGIN, HEIGHT - MARGIN)
         return when (mode) {
-            BattleMode.ACTION -> listOf(top(windows.messageBeside), bottom(windows.actions, WindowContent.COMMANDS))
-            BattleMode.MOVES -> listOf(top(windows.moveInfo), bottom(windows.moves, WindowContent.MOVES))
-            // The commands stay in place, dimmed, while the battle talks: the screen doesn't jump between turns.
-            BattleMode.MESSAGE -> listOf(top(windows.messageAlone),
-                bottom(windows.actions, WindowContent.COMMANDS).copy(fromCommands = true, dimmed = true))
-            // The level-up stats take the commands' place, in the same frame, while the message stays above.
-            BattleMode.LEVEL_UP -> listOf(top(windows.messageAlone),
-                bottom(windows.actions, WindowContent.LEVEL_UP).copy(fromCommands = true))
+            BattleMode.ACTION -> listOf(top(windows.messageBeside), bottom(windows.actions))
+            BattleMode.MOVES -> listOf(top(windows.moveInfo), bottom(windows.moves))
+            BattleMode.MESSAGE, BattleMode.LEVEL_UP -> listOf(top(windows.messageAlone),
+                bottom(windows.actions).copy(fromCommands = true, dimmed = true))
         }
     }
 }

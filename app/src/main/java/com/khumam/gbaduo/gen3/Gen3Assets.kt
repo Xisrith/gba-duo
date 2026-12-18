@@ -38,8 +38,6 @@ data class Gen3UiAddresses(
     val saveBlock2Ptr: Long,
     /** The window the move's type is printed in (B_WIN_MOVE_TYPE: 8 in FR/LG, 10 in Emerald). */
     val typeWindow: Int,
-    /** gMoveDescriptionPointers: one pointer per move from move 1 (354 of them). */
-    val moveDescriptions: Long,
     /**
      * The level-up window's stat names (FR / LG sLevelUpWindowStatNames, Emerald sLvlUpStatStrings: six pointers in the
      * window's order, MAX. HP .. SPEED) and its plus and minus signs.
@@ -51,10 +49,21 @@ data class Gen3UiAddresses(
     val normalFont: Int,
     /** FR / LG print a gain as " n" from 12 after the sign (6 for two digits), Emerald as "n" from 18 (12). */
     val levelUpGainSpaced: Boolean,
+    /**
+     * The battle buttons' art: the party menu's slot boxes (gPartyMenuBg_Gfx / _Pal, LZ77, and sSlotTilemap_WideNoHP,
+     * 18x3 tile numbers) and the summary screen's type icons (gMenuInfoElements_Gfx, a 128-pixel-wide sheet of 4bpp
+     * tiles; gMenuInfoElements2_Pal; sMenuInfoIcons: width, height and first tile per icon, a type's at type + 1).
+     */
+    val partyBgTiles: Long,
+    val partyBgPalette: Long,
+    val slotWideNoHp: Long,
+    val menuInfoTiles: Long,
+    val menuInfoPalette: Long,
+    val menuInfoIcons: Long,
 ) {
     companion object {
-        private fun frlg(fontsAt: Long, menu: Long, typeNames: Long, frames: Long, templates: Long, texts: Long, fontInfos: Long, descriptions: Long,
-                         statNames: Long, plus: Long) =
+        private fun frlg(fontsAt: Long, menu: Long, typeNames: Long, frames: Long, templates: Long, texts: Long, fontInfos: Long,
+                         statNames: Long, plus: Long, partyBg: Long, slots: Long, menuInfo: Long, menuInfoIcons: Long) =
             Gen3UiAddresses(
                 textboxTiles = 0x08D00000, textboxPalette = 0x08D004D8, textboxTilemap = 0x08D0051C,
                 windowTemplates = templates, windowTexts = texts, fontInfos = fontInfos, fontInfoCount = 8,
@@ -66,16 +75,19 @@ data class Gen3UiAddresses(
                 battleMenuText = menu, ppText = menu + 0x41, typeText = menu + 0x45, dynamicColorsText = menu + 0x4B,
                 typeNames = typeNames, ppPalette = 0x08D2FBB4, userFrames = frames, userFrameCount = 10,
                 windowTextPalette = null, textPrinters = 0x02020034, saveBlock2Ptr = 0x0300500C, typeWindow = 8,
-                moveDescriptions = descriptions,
                 levelUpStatNames = statNames, levelUpPlus = plus, levelUpMinus = plus + 9, normalFont = 2, levelUpGainSpaced = true,
+                partyBgTiles = partyBg, partyBgPalette = partyBg + 0x2C8, slotWideNoHp = slots,
+                menuInfoTiles = menuInfo, menuInfoPalette = menuInfo - 0x20, menuInfoIcons = menuInfoIcons,
             )
 
         val FIRERED_11 = frlg(0x081EAF70, menu = 0x083FE795, typeNames = 0x0824F210, frames = 0x08471EEC,
-            templates = 0x082483A0, texts = 0x083FEBD4, fontInfos = 0x0841F4B4, descriptions = 0x08488748,
-            statNames = 0x08459BA8, plus = 0x0841B34C)
+            templates = 0x082483A0, texts = 0x083FEBD4, fontInfos = 0x0841F4B4,
+            statNames = 0x08459BA8, plus = 0x0841B34C,
+            partyBg = 0x08E82700, slots = 0x0845A2A2, menuInfo = 0x08E95DDC, menuInfoIcons = 0x08452CF4)
         val LEAFGREEN_11 = frlg(0x081EAF4C, menu = 0x083FE5D1, typeNames = 0x0824F1EC, frames = 0x084717D8,
-            templates = 0x0824837C, texts = 0x083FEA10, fontInfos = 0x0841F2F0, descriptions = 0x08488034,
-            statNames = 0x084595D8, plus = 0x0841B188)
+            templates = 0x0824837C, texts = 0x083FEA10, fontInfos = 0x0841F2F0,
+            statNames = 0x084595D8, plus = 0x0841B188,
+            partyBg = 0x08E82780, slots = 0x08459CD2, menuInfo = 0x08E95E5C, menuInfoIcons = 0x08452724)
 
         val EMERALD = Gen3UiAddresses(
             textboxTiles = 0x08C00000, textboxPalette = 0x08C004E0, textboxTilemap = 0x08C00524,
@@ -88,9 +100,10 @@ data class Gen3UiAddresses(
             battleMenuText = 0x085CCA3A, ppText = 0x085CCA6F, typeText = 0x085CCA73, dynamicColorsText = 0x085CCA8A,
             typeNames = 0x0831AE38, ppPalette = 0x08D85620, userFrames = 0x0851021C, userFrameCount = 20,
             windowTextPalette = 0x08D85600, textPrinters = 0x020201B0, saveBlock2Ptr = 0x03005D90, typeWindow = 10,
-            moveDescriptions = 0x0861C524,
             levelUpStatNames = 0x08625B54, levelUpPlus = 0x085EEA73, levelUpMinus = 0x085EEA76, normalFont = 1,
             levelUpGainSpaced = false,
+            partyBgTiles = 0x08D967EC, partyBgPalette = 0x08D96AB4, slotWideNoHp = 0x08615A4A,
+            menuInfoTiles = 0x08DC4378, menuInfoPalette = 0x08DC4338, menuInfoIcons = 0x0860F0D4,
         )
     }
 }
@@ -140,20 +153,31 @@ class Gen3Assets private constructor(
     val framePalettes: List<IntArray>,
     val windowTextPalette: IntArray,
     val typeWindow: Int,
-    /** Every move's description (index = move id; 0 is empty), the game's encoded bytes. */
-    val moveDescriptions: List<List<Int>>,
     /** The level-up window's six stat names in its order (MAX. HP, ATTACK, DEFENSE, SP. ATK, SP. DEF, SPEED), its signs. */
     val levelUpStatNames: List<List<Int>>,
     val levelUpPlus: List<Int>,
     val levelUpMinus: List<Int>,
     val normalFont: Int,
     val levelUpGainSpaced: Boolean,
+    /** The party menu's background tiles (4bpp) and its 11 palettes (BGR555): the slot boxes' art and colours. */
+    val partyBgTiles: ByteArray,
+    val partyBgPalette: IntArray,
+    /** The wide slot box without an HP bar: 18 x 3 tile numbers into [partyBgTiles]. */
+    val slotWideNoHp: IntArray,
+    /** The summary screen's icon sheet (4bpp tiles, 16 a row), its palette, and each icon's width, height and first tile. */
+    val menuInfoTiles: ByteArray,
+    val menuInfoPalette: IntArray,
+    val menuInfoIcons: List<IntArray>,
 ) {
     companion object {
         private const val TEXTBOX_TILE_BYTES = 0x2000
         private const val FRAME_TILE_BYTES = 0x120
         private const val WINDOWS = 24
-        private const val MOVE_DESCRIPTIONS = 354
+        private const val PARTY_PALETTES = 11
+        private const val SLOT_TILES = 18 * 3
+        private const val MENU_INFO_BYTES = 0x2000
+        /** sMenuInfoIcons' first 24 entries: a ball, the 18 types, TYPE, POWER, ACCURACY, PP, EFFECT (FR, LG, Emerald alike). */
+        private const val MENU_INFO_ICONS = 24
 
         /** Reads everything from the ROM through [rom] (bus address, length); null if any piece is missing or bad. */
         fun load(a: Gen3UiAddresses, rom: (Long, Int) -> ByteArray?): Gen3Assets? {
@@ -212,9 +236,6 @@ class Gen3Assets private constructor(
                 framePalettes = framePalettes,
                 windowTextPalette = windowTextPalette,
                 typeWindow = a.typeWindow,
-                moveDescriptions = rom(a.moveDescriptions, MOVE_DESCRIPTIONS * 4)?.let { pointers ->
-                    listOf(emptyList<Int>()) + List(MOVE_DESCRIPTIONS) { m -> string(u32(pointers, m * 4), 200) ?: return null }
-                } ?: return null,
                 levelUpStatNames = rom(a.levelUpStatNames, 6 * 4)?.let { pointers ->
                     List(6) { i -> string(u32(pointers, i * 4), 32) ?: return null }
                 } ?: return null,
@@ -222,6 +243,16 @@ class Gen3Assets private constructor(
                 levelUpMinus = string(a.levelUpMinus) ?: return null,
                 normalFont = a.normalFont,
                 levelUpGainSpaced = a.levelUpGainSpaced,
+                partyBgTiles = lz(a.partyBgTiles, 0x400) ?: return null,
+                partyBgPalette = lz(a.partyBgPalette, 0x200)?.takeIf { it.size >= PARTY_PALETTES * 32 }
+                    ?.let { colors(it, PARTY_PALETTES * 16) } ?: return null,
+                slotWideNoHp = rom(a.slotWideNoHp, SLOT_TILES)?.let { b -> IntArray(SLOT_TILES) { b[it].toInt() and 0xFF } } ?: return null,
+                menuInfoTiles = rom(a.menuInfoTiles, MENU_INFO_BYTES) ?: return null,
+                menuInfoPalette = rom(a.menuInfoPalette, 32)?.let { colors(it, 16) } ?: return null,
+                menuInfoIcons = rom(a.menuInfoIcons, MENU_INFO_ICONS * 4)?.let { b ->
+                    List(MENU_INFO_ICONS) { i -> intArrayOf(b[i * 4].toInt() and 0xFF, b[i * 4 + 1].toInt() and 0xFF,
+                        (b[i * 4 + 2].toInt() and 0xFF) or ((b[i * 4 + 3].toInt() and 0xFF) shl 8)) }
+                } ?: return null,
             )
         }
     }

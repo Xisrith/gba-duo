@@ -269,11 +269,12 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
         if (state != null) {
             builder.build(state).copyInto(stateBand)
             if (state.mode == BattleMode.ACTION) lastCommands = state
-            // The commands as the game last showed them (the cursor where the player left it); before the first
-            // command screen of the battle, as it will show them.
+            // The commands as the game last showed them (the prompt the move screen keeps in the text box: the game
+            // has written the move's type over it by then); before the first command screen of the battle, as it will
+            // show them (an empty text box).
             val commands = lastCommands?.takeIf { it.frameType == state.frameType } ?: BandState(BattleMode.ACTION, state.frameType)
             builder.build(commands).copyInto(commandsBand)
-            val picture = screenFor(game.windows).compose(state.mode, builder.backdrop, stateBand, commandsBand, builder, state)
+            val picture = screenFor(game.windows).compose(state, builder.backdrop, stateBand, commandsBand, builder, commands)
             screenBitmap.setPixels(picture, 0, Gen3BattleLayout.WIDTH, 0, 0, Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT)
             backdrop = builder.backdrop
         } else {
@@ -327,7 +328,7 @@ class Gen3Bottom(private val battle: Gen3Battle) : BottomPainter {
         if (showing) {
             b!!.getPixels(liveBand, 0, BattleBandBuilder.WIDTH, 0, 0, BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS)
             backdrop = liveBand[0] // the band's own backdrop
-            val picture = screenFor(game.windows).compose(m!!, backdrop, liveBand, menuCopy, null, null)
+            val picture = screenFor(game.windows).composeLive(m!!, backdrop, liveBand, menuCopy)
             screenBitmap.setPixels(picture, 0, Gen3BattleLayout.WIDTH, 0, 0, Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT)
         }
         present(backdrop)
