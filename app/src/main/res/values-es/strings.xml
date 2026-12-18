@@ -7,7 +7,6 @@
     </plurals>
     <string name="scanning">Analizando tus carpetas…</string>
     <string name="manage_folders">Carpetas de ROMs</string>
-    <string name="add_folder">Añadir carpeta…</string>
     <string name="remove_folder_question">¿Quitar «%s» de la biblioteca? Sus archivos no se borran.</string>
     <string name="remove">Quitar</string>
     <string name="load_failed">No se pudo cargar %s</string>
@@ -236,7 +235,6 @@
     <string name="scraping_folder_stop">Dejar de usar la carpeta</string>
     <string name="scraping_folder_none">Ninguna</string>
     <string name="scraping_folder_note">Solo lectura. Las imágenes se asocian por nombre de ROM, título, código del juego o checksum. Se ignoran capturas y logotipos.</string>
-    <string name="scraping_sgdb_label">SteamGridDB</string>
     <string name="scraping_sgdb_key">Clave de API</string>
     <string name="scraping_sgdb_note">Clave gratuita: steamgriddb.com › Profile › Preferences › API. Solo se envían los títulos de los juegos.</string>
     <string name="scraping_test_key">Probar clave</string>

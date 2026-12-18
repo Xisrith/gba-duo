@@ -6,7 +6,6 @@
     </plurals>
     <string name="scanning">Scanning your folders…</string>
     <string name="manage_folders">ROM folders</string>
-    <string name="add_folder">Add folder…</string>
     <string name="remove_folder_question">Remove “%s” from the library? Its files are not deleted.</string>
     <string name="remove">Remove</string>
     <string name="load_failed">Could not load %s</string>
@@ -246,7 +245,6 @@
     <string name="scraping_folder_stop">Stop using folder</string>
     <string name="scraping_folder_none">None</string>
     <string name="scraping_folder_note">Read only. Images are matched by ROM name, title, game code or checksum. Screenshots and logos are skipped.</string>
-    <string name="scraping_sgdb_label">SteamGridDB</string>
     <string name="scraping_sgdb_key">API key</string>
     <string name="scraping_sgdb_note">Free key: steamgriddb.com › Profile › Preferences › API. Only game titles are sent.</string>
     <string name="scraping_test_key">Test key</string>
