@@ -1,0 +1,22 @@
+# Every state fixture of GAME (written by mGBA 0.10.5's mCoreSaveStateNamed, outside this core) loads through
+# retro_unserialize of the file's bytes and runs on. Later steps start from these states.
+include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
+need_rom()
+need_saves()
+
+file(GLOB states "${SAVES}/*.ss")
+list(LENGTH states count)
+if(count EQUAL 0)
+    message("SKIP: no *.ss in ${SAVES}")
+    return()
+endif()
+foreach(state IN LISTS states)
+    get_filename_component(name "${state}" NAME_WE)
+    file(COPY "${state}" DESTINATION "${SCRATCH}")
+    duo_run(--rom "${ROM}" --state "${SCRATCH}/${name}.ss" --frames 120 --shot "120:${SCRATCH}/${name}.png")
+    frame_crc(120 crc)
+    if(crc_COLORS LESS 8)
+        message(FATAL_ERROR "${name}: ${crc_COLORS} colours 120 frames after loading: a blank screen?")
+    endif()
+endforeach()
+message("${count} states loaded")

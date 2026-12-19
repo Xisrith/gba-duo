@@ -120,7 +120,7 @@ if(MINGW)
     target_link_options(duoboy_libretro PRIVATE -static)
 endif()
 
-# ---- duo-run: on the build machine only ----
+# ---- duo-run and the tests: on the build machine only ----
 
 if(NOT CMAKE_CROSSCOMPILING)
     add_executable(duo-run tools/duo-run/duo_run.c)
@@ -133,4 +133,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         target_link_options(duo-run PRIVATE -static)
     endif()
     add_dependencies(duo-run duoboy_libretro)
+
+    enable_testing()
+    add_subdirectory(tests)
 endif()

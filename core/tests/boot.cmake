@@ -1,0 +1,25 @@
+# GAME boots from power-on and keeps drawing new pictures for 3,600 frames while A is pressed once a second (through
+# the title screen and into the new-game talk: there is no save). Pictures are left in SCRATCH to look at.
+include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
+need_rom()
+
+set(frames 300 600 900 1200 1500 1800 2100 2400 2700 3000 3300 3600)
+set(shots "")
+foreach(frame IN LISTS frames)
+    list(APPEND shots --shot "${frame}:${SCRATCH}/${frame}.png")
+endforeach()
+duo_run(--rom "${ROM}" --frames 3600 --crc-every 300 --keys "500-3600/60:A" ${shots})
+
+set(seen "")
+foreach(frame IN LISTS frames)
+    frame_crc(${frame} crc)
+    list(APPEND seen ${crc})
+endforeach()
+list(REMOVE_DUPLICATES seen)
+list(LENGTH seen different)
+if(different LESS 6)
+    message(FATAL_ERROR "only ${different} different pictures in 12 samples: the game is not moving on")
+endif()
+if(crc_COLORS LESS 8)
+    message(FATAL_ERROR "the last picture has ${crc_COLORS} colours: a blank screen?")
+endif()
