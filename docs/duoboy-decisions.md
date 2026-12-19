@@ -47,3 +47,70 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
 - **Chose:** (b), same pin (0.10.5, `26b7884`). No download, and it only reads the main
   checkout's objects.
 - **Undo:** `git submodule deinit engine/mgba` in the `duoboy` worktree.
+
+## D5. 2026-12-19: Kotlin reference tests confirmed before any code
+
+- **Question:** can the old app's Gen III tests run on this machine (they are the oracle)?
+- **Result:** yes. `gradlew testDebugUnitTest --tests '*gen3*' --tests '*SplitGate*'` in the
+  `duoboy` worktree: 100 tests, 0 failures, 1 skipped (in `BagScreenRomTest`). Log:
+  `D:\projects\gba-duo-research\coord\duoboy-kotlin-baseline.log`.
+- **Note for M2:** that filter leaves out `TopScreenControllerTest`, `ScreenProfileTest` and
+  `BottomFitTest` (packages `frontend` and `screens`), which step A translates. M2a adds
+  them to the reference run.
+
+## D6. 2026-12-19 (M0): C toolchain
+
+- **Options:** MSYS2 UCRT64 gcc 16.2.0, or the MinGW in the user profile (`.local\mingw64`).
+- **Chose:** UCRT64, linked `-static`, forced first on `PATH` by `core/CMakePresets.json`.
+  It is the setup rg-sp documents; the other MinGW first on `PATH` makes gcc fail silently.
+  Both give the same frame CRC for the same script.
+- **Undo:** change the `PATH` line in `core/CMakePresets.json`.
+
+## D7. 2026-12-19 (M0): where the in-game save lives
+
+- **Question:** spec 6.3 says the frontend gives a save path and the core reads and writes
+  the save there. Standard libretro frontends instead read `retro_get_memory_data`.
+- **Chose:** the core writes `<save directory>/<ROM name>.sav` itself (mGBA's format, the
+  old app's too) and `retro_get_memory_data` returns nothing. This follows the spec's
+  wording and decision 15. Cost: rg-sp's launcher, which writes `.srm` from
+  `retro_get_memory_data`, will not save for this core until one side changes.
+- **Undo:** return the save RAM from `retro_get_memory_data` in `core/libretro/libretro.c`
+  (mGBA's own libretro port shows how). Recommend deciding this with rg-sp before
+  milestone 6.
+
+## D8. 2026-12-19 (M0): `retro_duo_set_screens` signature
+
+- **Question:** the spec names the call but `duo.h` (shared verbatim with rg-sp) does not
+  declare it.
+- **Chose:** a second header, `core/include/duo_screens.h`:
+  `void retro_duo_set_screens(unsigned top_w, unsigned top_h, unsigned bottom_w, unsigned bottom_h)`
+  in game pixels; bottom 0x0 means no bottom screen. `duo.h` stays verbatim.
+- **Undo:** edit the one header and its one caller (the APK).
+
+## D9. 2026-12-19 (M0): loading a state leaves the save file alone
+
+- **Question:** the old app's state load overwrote the `.sav` file at once with the save
+  held in the state.
+- **Chose:** `retro_unserialize` does not touch the file; the game sees the state's save in
+  memory and the file gets it when the game next saves. This is the safer side (a state
+  load can never destroy a newer save file by itself) and is what mGBA's libretro port
+  does.
+- **Undo:** flush the save after `retro_unserialize` in `core/emu/emu.c`.
+
+## D10. 2026-12-19 (M0): smaller choices
+
+- The ROM is mapped from its path (`need_fullpath` true); a frontend passing only bytes is
+  refused. Keeps resident memory down.
+- New test variable `GEN3_SAVES` names the save and state fixtures
+  (`D:\projects\gba-duo-research\saves`). Fixtures are always copied before use.
+- The research `.ss` files were written by the research harness (`SAVESTATE_SAVEDATA`
+  only), not by the old app. All 25 FireRed and Emerald files load. No state written by the
+  old app itself has been tried yet; that needs a file from the device and is on the M4
+  list.
+- **Spec 6.1 does not hold exactly:** the Android `.so` also needs `libdl` (mGBA), and the
+  Windows DLL imports four system DLLs through mGBA.
+- **Spec 6.5 does not hold exactly:** `core/` code allocates nothing after
+  `retro_load_game`, but mGBA allocates in serialize / unserialize, and copies FireRed's
+  ROM into a 32 MB private block when the game writes the AGBPrint register at boot
+  (peak 55 MB, still under the 64 MB target). Avoiding it needs a patch to `engine/mgba`,
+  which the rules forbid. Recommend revisiting after the ship gate for the 1 GB device.
