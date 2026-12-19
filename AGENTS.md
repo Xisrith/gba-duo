@@ -2,8 +2,11 @@
 
 ## Git workflow
 
-- Commit and push are reserved for the user. Only run `git commit` or `git push` when the user explicitly asks.
-- Work on isolated feature branches/worktrees (one idea or bug per thread) rather than piling unrelated changes into one long thread.
+- **Every agent works on its own branch in its own git worktree** (one idea, bug or task per thread), branched from the current integration branch. Never edit files in the user's main checkout or in another agent's worktree.
+- **Commit freely on your own branch.** Do not wait for the user: commit each verified step (it builds and its tests pass), with a message that says what changed and why.
+- **Never commit to `main`, to an integration branch, or to another agent's branch.** Never rewrite history that is not yours (no force push, no rebase or reset of shared branches).
+- **Merging and pushing stay with the user.** Only merge into an integration branch or run `git push` when the user explicitly asks.
+- An orchestrating agent may let its own sub-agents commit to its branch in its worktree, one at a time.
 
 ## Hard safety rules
 

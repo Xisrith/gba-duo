@@ -34,5 +34,5 @@ If the user is playing or hasn't cleared the device yet:
 ## 4. Device test & wrap up
 
 - Once the user says the device is free, follow `retroid-device-test` (lock → install → FireRed & Emerald screenshots → release lock).
-- Only `git commit` or `git push` when the user explicitly asks (see repo `AGENTS.md`).
+- Commit verified steps to your own branch without waiting for the user. Only merge or `git push` when the user explicitly asks (see repo `AGENTS.md`).
 - After the user confirms on the device, merge into the main working branch and remove the temporary worktree/branch.
