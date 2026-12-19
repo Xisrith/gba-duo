@@ -35,6 +35,39 @@ Steps and the model for each sub-agent:
 | M3-F | Translation step F (shell, fade, placeholder, Ruby / Sapphire band) | opus |
 | M4 | The duoboy APK in `android/` | fable |
 
+## You are working unattended
+
+The user is away for several hours after starting you and expects you to keep working the
+whole time. **Do not stop to ask a question. Nobody will answer.**
+
+- **When you need a decision, make the best one you can and log it.** Keep
+  `docs/duoboy-decisions.md` on the `duoboy` branch: one entry per decision with the date
+  and time, the question, the options you saw, what you chose and why, and how to undo it.
+  Commit it as you go. The user reviews this file at the end.
+- **Prefer the reversible choice** when two options are close, and say so in the log.
+- **Unstick yourself.** When something fails, diagnose it, try another approach, write a
+  script, read the source, search the web. A failed build, a missing tool or a flaky test
+  is yours to solve.
+- **You have standing permission** to run PowerShell and Node.js scripts that do not need
+  administrator rights, to install tools at user level (for example MSYS2 packages, npm
+  packages in a project folder), and to use `adb` in full, inside the limits below. Check
+  what is installed before assuming (`node --version`, `adb devices`).
+- **Never do anything that needs administrator rights.** If a route needs them, pick
+  another route and log it.
+- **If a step is truly blocked,** log why, park it, and carry on with every other step that
+  does not depend on it. Stop only when nothing is left that you can move forward.
+
+Limits that no decision of yours may cross, because they cannot be undone:
+
+1. LeafGreen and the old app's packages and saves (see "The Retroid is available").
+2. No merge into `gen3-bottom-base` or `main`, no push, no history rewriting.
+3. On the device: no factory reset, no wipe, no flashing, no bootloader or recovery, no
+   uninstalling or clearing data of any app other than duoboy's, no changes to system
+   partitions or system settings beyond what a test needs and restores afterwards.
+4. On this PC: nothing outside this repo's worktrees, `D:\projects\gba-duo-research` and
+   your own temporary folders is modified or deleted.
+5. Never write to game memory.
+
 ## Git
 
 - Create a branch named `duoboy` from the current `gen3-bottom-base` head, in its own git
@@ -50,7 +83,7 @@ The user confirmed on 2026-12-19 that the Retroid Pocket Duo Lite is plugged in 
 free for duoboy testing. It is booted into **regular Android on GammaOS**, not GammaOS Nano,
 so it matches the environment of all earlier device testing. `adb` is installed on this PC.
 
-You may use it without asking each time, inside these limits:
+You have full `adb` access and use it without asking, inside these limits:
 
 - **One agent on the device at a time.** Take the device lock before any `adb` command that
   changes the device and release it when done, as `.agents/skills/retroid-device-test`
@@ -61,10 +94,13 @@ You may use it without asking each time, inside these limits:
   `com.khumam.gbaduo` or `com.khumam.gbaduo.dev`. The skill's release command force-stops
   the old dev app: do not run that line; stop duoboy's package instead.
 - **Look before launching.** Check what is in the foreground first. If the old GBADuo app is
-  running a game, the user is playing: stop and ask.
+  there, never stop it (it may hold unsaved progress): launch duoboy on top of it, leave the
+  old app alone, and log that you found it running.
 - **FireRed and Emerald only.** LeafGreen is never launched, copied or touched.
-- **If `adb devices` shows nothing or "unauthorized",** stop and tell the user; do not try
-  to work around it.
+- **If `adb devices` shows nothing or "unauthorized",** try the harmless fixes
+  (`adb kill-server`, `adb start-server`, wait and retry). If it still fails, the device
+  needs the user's hands: log it, carry on with all work that needs no device, and list the
+  device checks you could not run in the final report.
 - Screenshots of both displays go under `D:\projects\gba-duo-research\shots-duoboy\`,
   outside the repo.
 
@@ -81,13 +117,13 @@ the app launches a game from GammaOS Nano's custom system (that needs a reboot i
 4. When a sub-agent reports, do not trust the report. Run the build and the tests yourself
    and read the diff. A step is done only when you have seen it pass and it is committed.
 5. If a step fails your check, send the same sub-agent the failing output and let it fix
-   it. After three failed rounds on the same problem, stop iterating: for an opus step,
-   start a fresh fable sub-agent on that step with what was tried; for a fable step, stop
-   and ask the user.
-6. After each milestone (M0, M1, M2, M3, M4), report to the user and carry on with the next
-   one without waiting. Stop and wait only for: a question the spec cannot answer, a fable
-   step that failed three rounds, a device problem (see above), and the end of your part
-   of M5.
+   it. After three failed rounds on the same problem, stop iterating on that approach: for
+   an opus step, start a fresh fable sub-agent on that step with what was tried; for a
+   fable step, start a fresh fable sub-agent with a different approach. If that also fails,
+   park the step as "truly blocked" (see "You are working unattended").
+6. After each milestone (M0, M1, M2, M3, M4), write a short report in the thread and carry
+   on with the next one without waiting. You finish at the end of your part of M5, or when
+   nothing is left that you can move forward.
 
 ## Rules for you and every sub-agent
 
@@ -112,7 +148,8 @@ the app launches a game from GammaOS Nano's custom system (that needs a reboot i
 - This machine is Windows. Check which C toolchain, CMake and Android NDK are installed
   before choosing a build setup; `D:\Projects\rg-sp\README.md` documents a working MSYS2
   UCRT64 setup. Python is not available in Git Bash.
-- If the spec is wrong or silent, ask one question instead of guessing.
+- If the spec is wrong or silent, sub-agents report it to the orchestrator instead of
+  guessing; the orchestrator decides and logs it in `docs/duoboy-decisions.md`.
 
 ## What to report at each milestone
 
@@ -126,5 +163,12 @@ the app launches a game from GammaOS Nano's custom system (that needs a reboot i
 ## Before you start
 
 Create the `duoboy` worktree and confirm the old app's Gen III tests can run on this machine
-(the command is in the gba-duo-dev skill). If they cannot, stop and tell the user, because
-they are the reference for every translation step.
+(the command is in the gba-duo-dev skill). They are the reference for every translation
+step, so if they cannot run, getting them running is your first task.
+
+## Final report
+
+When you finish, end with one report for the user's review: what works and how to run it,
+every commit by hash, the measurements, the device checks done and not done, every parked
+step with its reason, and a pointer to `docs/duoboy-decisions.md` with the three decisions
+you are least sure of named first.
