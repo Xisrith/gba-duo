@@ -233,8 +233,12 @@ paths are both tested.
 
 - Every change: both desktop presets build; all C tests pass on both.
 - Before device testing: the Android `.so` and APK build.
-- Device testing follows `retroid-device-test` (device lock, ask first, FireRed and Emerald
-  only).
+- Device testing: the Retroid Pocket Duo Lite, booted into regular Android on GammaOS (the
+  environment of all earlier testing), is available for duoboy testing as of 2026-12-19.
+  One agent uses it at a time, holding the device lock from `retroid-device-test`. Only
+  duoboy's own packages are installed, launched or stopped; FireRed and Emerald only.
+- Launching a game from GammaOS Nano's custom system is checked once, by the user, as part
+  of the ship gate's hands-on checklist.
 
 ## 9. The duoboy APK
 

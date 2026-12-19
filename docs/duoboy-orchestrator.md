@@ -15,8 +15,10 @@ write the code.
 
 ## Your job
 
-Deliver milestones 0 to 4 of the spec (section 10), one step at a time, then stop before
-milestone 5 (device parity), which needs the user and the Retroid.
+Deliver milestones 0 to 4 of the spec (section 10), one step at a time, including device
+verification of milestone 4 on the Retroid. Then do the parts of milestone 5 you can measure
+yourself (full speed, 2x fast-forward, memory, both screens correct for FireRed and Emerald)
+and stop: the hands-on checklist is the user's.
 
 Steps and the model for each sub-agent:
 
@@ -42,6 +44,33 @@ Steps and the model for each sub-agent:
   each builds.
 - Never merge into `gen3-bottom-base` or `main`, and never push. Those are the user's.
 
+## The Retroid is available
+
+The user confirmed on 2026-12-19 that the Retroid Pocket Duo Lite is plugged in over USB and
+free for duoboy testing. It is booted into **regular Android on GammaOS**, not GammaOS Nano,
+so it matches the environment of all earlier device testing. `adb` is installed on this PC.
+
+You may use it without asking each time, inside these limits:
+
+- **One agent on the device at a time.** Take the device lock before any `adb` command that
+  changes the device and release it when done, as `.agents/skills/retroid-device-test`
+  describes (`D:\projects\gba-duo-research\coord\device.lock`). Never run two device steps
+  at once, and never hand the device to a sub-agent while another holds the lock.
+- **Only duoboy's packages.** Install, launch and stop `com.xisrith.duoboy` and
+  `com.xisrith.duoboy.dev` only. Never install over, force-stop, clear or read the saves of
+  `com.khumam.gbaduo` or `com.khumam.gbaduo.dev`. The skill's release command force-stops
+  the old dev app: do not run that line; stop duoboy's package instead.
+- **Look before launching.** Check what is in the foreground first. If the old GBADuo app is
+  running a game, the user is playing: stop and ask.
+- **FireRed and Emerald only.** LeafGreen is never launched, copied or touched.
+- **If `adb devices` shows nothing or "unauthorized",** stop and tell the user; do not try
+  to work around it.
+- Screenshots of both displays go under `D:\projects\gba-duo-research\shots-duoboy\`,
+  outside the repo.
+
+What stays with the user: the hands-on checklist of the ship gate, and a final check that
+the app launches a game from GammaOS Nano's custom system (that needs a reboot into Nano).
+
 ## How to run each step
 
 1. Run steps one at a time, in order. They share one worktree and build on each other.
@@ -57,7 +86,8 @@ Steps and the model for each sub-agent:
    and ask the user.
 6. After each milestone (M0, M1, M2, M3, M4), report to the user and carry on with the next
    one without waiting. Stop and wait only for: a question the spec cannot answer, a fable
-   step that failed three rounds, anything that needs the Retroid, and the end of M4.
+   step that failed three rounds, a device problem (see above), and the end of your part
+   of M5.
 
 ## Rules for you and every sub-agent
 
@@ -73,9 +103,10 @@ Steps and the model for each sub-agent:
 - A translation step is done when every picture for its screens matches the Kotlin
   reference pixel for pixel. "Close" is a failure.
 - Never write to game memory.
-- Never touch the Retroid without asking the user first. Never touch LeafGreen. Device
-  tests use FireRed and Emerald only. Never install over `com.khumam.gbaduo` or
-  `com.khumam.gbaduo.dev`; the new app is `com.xisrith.duoboy`.
+- The Retroid is used only by the agent holding the device lock, within the limits in "The
+  Retroid is available". A sub-agent touches it only if its brief says it holds the lock.
+  Never touch LeafGreen. Device tests use FireRed and Emerald only. Never install over
+  `com.khumam.gbaduo` or `com.khumam.gbaduo.dev`; the new app is `com.xisrith.duoboy`.
 - ROMs are in the folder named by `GEN3_ROMS` and captures in `GEN3_CAPTURES` (see the
   gba-duo-dev skill). No ROM, save, capture or ROM-derived picture is ever committed.
 - This machine is Windows. Check which C toolchain, CMake and Android NDK are installed
