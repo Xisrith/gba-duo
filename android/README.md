@@ -191,6 +191,9 @@ On the Retroid Pocket Duo Lite (GammaOS, Android 14), FireRed and Emerald, debug
 - The menu, fast-forward by a held `BUTTON_R2` (3.00x, 4.00x), Home and back, screen off and on, Quit.
 - A minute of play: 59.72 frames a second, no audio underruns; the same with the top smoothed, and 4.00x at `ff 4`.
 
-Not verified: the sound itself (nobody listened); the buttons under a hand (keys were injected by `adb`); a launch from
-the GammaOS shell itself; a device with one screen, or the second display unplugged while playing; a save state written
-by the old app; a 240x112 top frame (Ruby and Sapphire) on the device; an APK installed without `adb` (whether All files access must then be switched on by hand); LeafGreen.
+- By the user, by hand, 2026-12-20: started from the app list and played on the device; the picture, the sound and the
+  physical buttons were reported good.
+
+Not verified: a launch from the GammaOS shell itself; a device with one screen, or the second display unplugged while
+playing; a save state written by the old app; a 240x112 top frame (Ruby and Sapphire) on the device; an APK installed
+without `adb` (whether All files access must then be switched on by hand); LeafGreen.
