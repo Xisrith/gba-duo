@@ -240,3 +240,20 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
   checked through `duo-run` pictures of the running game and by eye on the device instead.
   This is the weakest part of the "every picture matches" gate and is said so in the final
   report.
+
+## D21. 2026-12-19 (M2b): step A choices
+
+- Conventions for the translation are in `core/gen3/README.md` (names, null, lists,
+  memory); steps B to F follow them.
+- Pieces pulled forward so step A compiles and its tests run: `BattleWindows` from
+  `Gen3BattleLayout`, `TopRequest` from `Frontend`, `TopRequests` from `Gen3Frontend`, the
+  `viewport` function of `emu/ScreenFit`, and part of `emu/AspectRatio`. The last two are
+  dropped features kept only so the oracle's tests match (D20).
+- `NativeTopScreenCore` (the controller's link to the real `emu_*` calls) waits for
+  step F.
+- `Gen3Assets`, `Lz77` and the font have no committed test until step B's pictures. The
+  sub-agent compared them byte for byte with the Kotlin on all three ROMs through a
+  throwaway test (about 12,000 compressed blocks, every loaded field, every glyph), which
+  I did not repeat.
+- Kotlin oddities kept as they are: `theBagFromABattleAndBack` has an assertion that can
+  never fail; `Gen3Text` reads one byte past a control code at the end of a string.
