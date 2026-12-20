@@ -189,15 +189,24 @@ static void mirrorBlock(void* context, const struct Canvas* canvas) {
 	/* C: val scale = minOf(surfaceWidth / BAND_WIDTH, surfaceHeight / BAND_MAX_ROWS) as Floats, w = round(BAND_WIDTH
 	 * * scale), h = round(BAND_MAX_ROWS * scale): the core never scales (the frontend does, at one scale for the whole
 	 * canvas), so the frame is copied at one canvas pixel a game pixel: w and h are the frame's own 240 x 160, centred
-	 * as the Kotlin centres it. On a canvas narrower than 240 (213 on the Retroid) the middle 213 columns show; the
-	 * Kotlin fitted the whole frame's width in (5.33 screen pixels a game pixel on the Retroid, where the canvas is at
-	 * 6). */
+	 * as the Kotlin centres it. A canvas smaller than the frame gets it through drawFitted instead, scaled by the
+	 * frontend as the Kotlin scaled it; only a target without that (the stacked test output) shows the middle columns
+	 * here. */
 	int32_t w = Snapshot_BAND_WIDTH;
 	int32_t h = Snapshot_BAND_MAX_ROWS;
 	int32_t x = (p->surfaceWidth - w) / 2;
 	int32_t y = (p->surfaceHeight - h) / 2;
 	blit(canvas, p->mirrorFrame, Snapshot_BAND_WIDTH, Snapshot_BAND_MAX_ROWS, 0, 0, Snapshot_BAND_WIDTH,
 	     Snapshot_BAND_MAX_ROWS, x, y, x + w, y + h);
+}
+
+/* renderMirror's block on drawFitted's surface (C only): the frame is the whole surface, so of the Kotlin's block only
+ * the blit is left; the padding colour it filled around the frame (above and below it on the Retroid: 53 and 54 of 960
+ * screen rows) lies outside the surface, where the frontend's border is. */
+static void fittedBlock(void* context, const struct Canvas* canvas) {
+	struct Gen3Bottom* p = context;
+	Canvas_drawBitmap(canvas, p->mirrorFrame, Snapshot_BAND_WIDTH, Snapshot_BAND_MAX_ROWS, 0, 0, Snapshot_BAND_WIDTH,
+	                  Snapshot_BAND_MAX_ROWS, 0, 0);
 }
 
 /* C: Bitmap.copyPixelsFromBuffer of `rows` rows of the slot's band (bytes R, G, B, A, as mGBA's 0xAABBGGRR lies in
@@ -253,7 +262,10 @@ static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, 
 	} else if (!p->redraw) {
 		return;
 	}
-	bool drawn = p->target->draw(p->target->self, mirrorBlock, p);
+	/* C: where the canvas is smaller than the frame, the frame whole on a surface of its own size, which the frontend
+	 * scales to fit as the Kotlin's blit did (drawFitted); else on the canvas, unscaled and centred (mirrorBlock). */
+	bool drawn = (p->target->drawFitted && p->target->drawFitted(p->target->self, fittedBlock, p)) ||
+	             p->target->draw(p->target->self, mirrorBlock, p);
 	if (!drawn) {
 		return;
 	}

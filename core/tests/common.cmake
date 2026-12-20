@@ -203,17 +203,25 @@ endmacro()
 # From OUTPUT's "run <frame> top <W>x<H> bottom <kind>" lines (duo-run --frames-log), RUN_TOP and RUN_BOTTOM: lists
 # whose item <frame> - 1 is that frame's top frame size and bottom frame ("new", "null", "none"; "-" from a stacked
 # core).
+# RUN_BOTTOM_SIZE: the size the bottom frame came at ("-" when there was none).
 function(frames_log)
-    string(REGEX MATCHALL "run [0-9]+ top [0-9]+x[0-9]+ bottom [a-z-]+" lines "${OUTPUT}")
+    string(REGEX MATCHALL "run [0-9]+ top [0-9]+x[0-9]+ bottom [a-z-]+( [0-9]+x[0-9]+)?" lines "${OUTPUT}")
     set(tops "")
     set(bottoms "")
+    set(sizes "")
     foreach(line IN LISTS lines)
-        string(REGEX MATCH "top ([0-9]+x[0-9]+) bottom ([a-z-]+)" _ "${line}")
+        string(REGEX MATCH "top ([0-9]+x[0-9]+) bottom ([a-z-]+)( ([0-9]+x[0-9]+))?" _ "${line}")
         list(APPEND tops "${CMAKE_MATCH_1}")
         list(APPEND bottoms "${CMAKE_MATCH_2}")
+        if(CMAKE_MATCH_4)
+            list(APPEND sizes "${CMAKE_MATCH_4}")
+        else()
+            list(APPEND sizes "-")
+        endif()
     endforeach()
     set(RUN_TOP "${tops}" PARENT_SCOPE)
     set(RUN_BOTTOM "${bottoms}" PARENT_SCOPE)
+    set(RUN_BOTTOM_SIZE "${sizes}" PARENT_SCOPE)
 endfunction()
 
 # The value of RUN_TOP or RUN_BOTTOM (list) for frame into <variable>.

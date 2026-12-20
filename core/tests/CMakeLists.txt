@@ -95,6 +95,8 @@ foreach(game firered emerald)
         # No bottom screen; the canvases changing while the game runs.
         duo_test(${game}_no_bottom no_bottom.cmake -DGAME=${game})
         duo_test(${game}_screens_change screens_change.cmake -DGAME=${game})
+        # A mirrored menu goes out whole (240x160) on a smaller canvas, centred on a larger one.
+        duo_test(${game}_mirror_frames mirror_frames.cmake -DGAME=${game})
     endif()
 endforeach()
 

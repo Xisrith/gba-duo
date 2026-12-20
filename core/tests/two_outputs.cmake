@@ -3,6 +3,10 @@
 # frame; duo-run lays the two-frame core's top and bottom frames out the same way (the top frame centred on the top
 # canvas, above the bottom canvas, each centred in the wider of the two). A bottom frame wrongly left NULL, or a top
 # frame of another size, would show here: duo-run keeps the last bottom frame that was not NULL.
+# While a menu is mirrored on a canvas smaller than 240x160 the builds differ by design: the two-frame core sends the
+# game's whole 240x160 frame, the stacked core can only cut it to its canvas. duo-run lays that frame out cut the same
+# way, so what is compared there is the canvas's middle 213 columns; the 27 columns only the two-frame core sends are
+# checked against the game's frame by mirror_frames.cmake.
 include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/walks.cmake")
 need_rom()
@@ -21,7 +25,7 @@ function(stacked_frames variable)
     set(${variable} "${frames}" PARENT_SCOPE)
 endfunction()
 
-foreach(WALK battle intro battle_bag battle_party bag party)
+foreach(WALK battle intro battle_bag battle_party bag party summary)
     set(walk "W_${GAME}_${WALK}")
     need_state(state ${${walk}_STATE})
     set(arguments --rom "${ROM}" --state "${state}" --frames ${${walk}_FRAMES})

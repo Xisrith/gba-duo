@@ -218,6 +218,7 @@ static unsigned g_bottomSame;  /* of those, pictures that were the one before, p
 static unsigned g_bottomNull;  /* bottom frames that were NULL */
 static unsigned g_bottomNone;  /* retro_run calls without a bottom frame */
 static const char* g_bottomKind; /* this retro_run's bottom frame: "new", "null", or "none" */
+static unsigned g_bottomKindW, g_bottomKindH; /* and the size it was given at */
 
 /* --frames-log: one line a frame. --screens-at: new canvases for a core that takes them at run time, between frames. */
 static bool g_framesLog;
@@ -328,9 +329,15 @@ static void bottom_refresh(const void* data, unsigned width, unsigned height, si
 	if (g_bottomCalls++) {
 		fail("two bottom frames in one retro_run");
 	}
-	if (g_screens && (width != g_bottomW || height != g_bottomH)) {
-		fail("a %ux%u bottom frame; the bottom canvas is %ux%u", width, height, g_bottomW, g_bottomH);
+	/* The canvas, or the game's whole 240x160 frame (a mirrored menu) when the canvas is smaller than that. */
+	bool canvas = width == g_bottomW && height == g_bottomH;
+	bool frame = width == 240 && height == 160 && (g_bottomW < 240 || g_bottomH < 160);
+	if (g_screens && !canvas && !frame) {
+		fail("a %ux%u bottom frame; the bottom canvas is %ux%u (and a 240x160 one only while it is smaller)", width,
+		     height, g_bottomW, g_bottomH);
 	}
+	g_bottomKindW = width;
+	g_bottomKindH = height;
 	bool sameSize = g_bottomFrame.have && width == g_bottomFrame.w && height == g_bottomFrame.h;
 	if (!data) {
 		if (!sameSize) {
@@ -661,9 +668,17 @@ static void canvases_make(void) {
 			if (!g_bottomFrame.have) {
 				fail("the core gave no bottom frame");
 			}
-			picture_size(&g_bottom, g_bottomW, g_bottomH);
-			picture_paste(&g_bottom, 0, 0, &g_bottomFrame, 0, 0, g_bottomW, g_bottomH);
-			picture_paste(&g_stacked, bottomX, g_topH, &g_bottom, 0, 0, g_bottomW, g_bottomH);
+			/* The bottom frame at its own size: the canvas, or the 240x160 frame of a mirrored menu. In the stacked
+			 * layout it lies centred on the canvas, cut to it, as the stacked core cuts that frame (the one place the
+			 * two builds differ: what is cut off shows only here, in "bottom"). */
+			unsigned w = g_bottomFrame.w, h = g_bottomFrame.h;
+			picture_size(&g_bottom, w, h);
+			picture_paste(&g_bottom, 0, 0, &g_bottomFrame, 0, 0, w, h);
+			unsigned cutX = w > g_bottomW ? (w - g_bottomW) / 2 : 0, cutY = h > g_bottomH ? (h - g_bottomH) / 2 : 0;
+			unsigned atX = w < g_bottomW ? (g_bottomW - w) / 2 : 0, atY = h < g_bottomH ? (g_bottomH - h) / 2 : 0;
+			unsigned pasteW = w - 2 * cutX < g_bottomW ? w - 2 * cutX : g_bottomW;
+			unsigned pasteH = h - 2 * cutY < g_bottomH ? h - 2 * cutY : g_bottomH;
+			picture_paste(&g_stacked, bottomX + atX, g_topH + atY, &g_bottom, cutX, cutY, pasteW, pasteH);
 		}
 	} else {
 		if (g_frame.w != stackedW || g_frame.h != stackedH) {
@@ -889,7 +904,12 @@ static void frame_run(unsigned frame) {
 	}
 
 	if (g_framesLog) {
-		printf("run %u top %ux%u bottom %s\n", frame, g_frame.w, g_frame.h, g_twoFrame ? g_bottomKind : "-");
+		if (g_twoFrame && g_bottomCalls) {
+			printf("run %u top %ux%u bottom %s %ux%u\n", frame, g_frame.w, g_frame.h, g_bottomKind, g_bottomKindW,
+			       g_bottomKindH);
+		} else {
+			printf("run %u top %ux%u bottom %s\n", frame, g_frame.w, g_frame.h, g_twoFrame ? g_bottomKind : "-");
+		}
 	}
 
 	bool print = g_crcEvery && frame % g_crcEvery == 0;
@@ -968,7 +988,8 @@ static void usage(void) {
 	        "  --screens-at FRAME:TWxTH,BWxBH  a two-frame core that takes sizes at run time: new canvases before FRAME\n"
 	        "                       is run (a second display coming or going); may repeat\n"
 	        "  --frames-log         print a line a frame: the top frame's size, and a two-frame core's bottom frame\n"
-	        "                       (new, null, none)\n"
+	        "                       (new, null, none) and the size it came at (the bottom canvas, or 240x160 while a\n"
+	        "                       mirrored menu goes out whole on a smaller canvas)\n"
 	        "  --no-bottom-frames   a two-frame core: do not take its bottom frames, as a frontend that knows nothing of\n"
 	        "                       duo.h; the game must then stay whole on the top\n"
 	        "  --shot FRAME:FILE    write the standard video frame after FRAME frames, as .bmp, .png or .pix (the Gen III\n"

@@ -68,6 +68,13 @@ foreach(game firered emerald)
         CHECKS 1-450:size=240x160 30:picture 150:picture 150:top=90 210:bottomdiff=150 250:bottomdiff=210 450:picture
         CRC_FRAMES 30 100 150 210 250 310 350 450)
 
+    # The summary screen from the party menu, which the frontend does not rebuild: the game's whole frame mirrored (on a
+    # two-frame core with a canvas smaller than 240x160 it goes out whole at 240x160, mirror_frames.cmake; the stacked
+    # picture recorded here has it cut to the canvas, as the stacked core shows it); back to the party menu.
+    walk(${game} summary STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A 330:B"
+        CHECKS 1-450:size=240x160 320:picture 420:picture
+        CRC_FRAMES 300 320 360 420)
+
     # The idle party, standing still.
     walk(${game} idle STATE party3_grass FRAMES 120 CHECKS 1-120:size=240x160 30:picture 10-120:still
         CRC_FRAMES 30)
