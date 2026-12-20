@@ -205,8 +205,10 @@ order, as the slot held it; `Gen3Bottom` converts it as `Bitmap.copyPixelsFromBu
 
 **Android drawing in Gen3Bottom.** As in D and E: `drawColor` (SRC, or an opaque colour) is `Canvas_drawColor`,
 `MenuFade.paint` blends, `drawBitmap` copies unscaled at the place `BottomFit` gives at scale 1. The mirrored frame,
-which the Kotlin scaled to the screen's width (5.33 screen pixels a game pixel on the Retroid), is copied at one canvas
-pixel a game pixel, centred: on a 213-wide canvas its middle 213 columns show.
+which the Kotlin scaled to fit the screen (5.33 screen pixels a game pixel on the Retroid), goes where the target can
+take it whole (`BottomTarget.drawFitted`, C only: a 240x160 surface the frontend scales, the coordinator's decision), and
+else on the canvas, unscaled and centred (a canvas of 240x160 or more; the stacked test output cuts it). The padding
+colour the Kotlin filled around it then lies outside the 240x160 surface: the frontend's border.
 
 **A deliberate departure** (decision D11): `Gen3Frontend_widenFor` has no width test; the line says so.
 

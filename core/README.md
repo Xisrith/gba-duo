@@ -69,9 +69,10 @@ it on the files it writes.
 | `<game>_<walk>` (`walks.cmake`) | the frontend in the running game: a state fixture, keys through its screens, then per frame the top frame's size and whether the bottom frame is new or `NULL` (two-frame cores), black or a picture, held tops, and the stacked picture's CRC32 at chosen frames as recorded after the pictures were looked at ([tests/README.md](tests/README.md)) |
 | `<game>_<walk>_256x192` (`desktop-two`) | four of the walks on the RG DS Plus's canvases: the widened picture capped to 256, the 213x160 pictures centred |
 | `cross_check`, `cross_check_256x192` | 14 bottom canvases of the running core (battle, Bag list, item menu, toss box, party menu, a Pokémon's menu, idle party; FireRed and Emerald) equal, pixel for pixel, the picture the verified painters build from the same frame's memory |
-| `*_two_outputs` | six walks give the same stacked frame after every frame from both desktop cores |
+| `*_two_outputs` | seven walks give the same stacked frame after every frame from both desktop cores (while a menu is mirrored, its middle 213 columns: the stacked core cuts it) |
 | `*_split_state_roundtrip` | a state round-trips with the frontend running and a split on |
 | `*_no_bottom`, `*_screens_change` (`desktop-two`) | no bottom screen (a 0x0 canvas or no callback): whole on the top, no bottom frames; the canvases changing while the game runs |
+| `*_mirror_frames` (`desktop-two`) | the summary screen mirrored: a 240x160 bottom frame on 213x160 equal to the game's frame, never `NULL` at a switch of size, canvas frames with the frame centred on 256x192 |
 | `gen3_*` | the Gen III tests, which link `core/gen3` without the core: the Kotlin tests translated, their pictures against the Kotlin reference ([tests/README.md](tests/README.md)) |
 
 ## What happens in `retro_run`
@@ -93,8 +94,9 @@ mGBA header; `core/gen3` and `core/gfx` include neither either). The order is th
    (`Gen3Native`), and `TopScreenController.step(frontend.afterFrames())` steadies what the top shows from the next
    frame on; its `keepTop` copies the picture composed in step 3.
 5. With a bottom screen, `paint_bottom`: the painter's `frame` (`Gen3Bottom` through `LateBottom`; none for the plain
-   frontend) draws on the bottom canvas when what it shows changed; the canvas is a new bottom picture only when the
-   painter drew and some pixel differs from the one out there.
+   frontend) draws on the bottom canvas when what it shows changed (a mirrored menu on a canvas smaller than 240x160:
+   on a 240x160 frame of its own instead, two-frame cores); it is a new bottom picture only when the painter drew and
+   some pixel differs from the one out there, or its size differs from the last one's.
 6. `TWO_FRAME`: the bottom frame (the canvas, or `NULL`), then the top frame. `STACKED`: one frame, the top canvas above
    the bottom canvas.
 
@@ -154,8 +156,9 @@ Ruby and Sapphire (`Pokemon - Ruby Version (USA, Europe) (Rev 2).gba`): `wild_ac
 (`.png`, `.bmp`, or `.pix`, the Gen III tests' format with every pixel's 32 bits) and prints CRC32s, the time per
 `retro_run`, and a two-frame core's bottom frames counted (new, `NULL`). It fails a run in which a two-frame core breaks
 a rule of `duo.h`: a bottom frame after the top frame of the same `retro_run`, two in one `retro_run`, one of another
-size than the bottom canvas, a `NULL` one with no picture of that size before it, or a top frame larger than the top
-canvas. Run it without arguments for the full text.
+size than the bottom canvas (or 240x160 while the canvas is smaller: a mirrored menu, kept at its size as `bottom`,
+cut to the canvas in `stacked`), a `NULL` one with no picture of that size before it, or a top frame larger than the
+top canvas. Run it without arguments for the full text.
 
 | Option | Does |
 |---|---|
@@ -167,7 +170,7 @@ canvas. Run it without arguments for the full text.
 | `--screens TWxTH,BWxBH` | the top and bottom canvas in game pixels; bottom `0x0`: no bottom screen. Given to a core that takes them at run time (`desktop-two`, `android`); must be the compiled ones for any other. Makes the pictures `top`, `bottom` and `stacked` |
 | `--screens-at FRAME:TWxTH,BWxBH` | a two-frame `RUNTIME` core: new canvases before FRAME is run (the APK's second display coming or going) |
 | `--no-bottom-frames` | a two-frame core: set no bottom callback, as a frontend that knows nothing of `duo.h` |
-| `--frames-log` | a line a frame: the top frame's size, and a two-frame core's bottom frame (`new`, `null`, `none`) |
+| `--frames-log` | a line a frame: the top frame's size, and a two-frame core's bottom frame (`new`, `null`, `none`) with its size |
 | `--shot FRAME:FILE` | write the standard video frame as the core gave it |
 | `--shot-top FRAME:FILE`, `--shot-bottom FRAME:FILE` | write the top canvas, the bottom canvas (need `--screens`) |
 | `--crc FRAME`, `--crc-every N` | print size, CRC32 and colours of the standard frame, and with `--screens` of `top`, `bottom` and `stacked` |
@@ -225,18 +228,25 @@ The top picture, made in `core/emu` as the frontend asks:
 | held (a menu on its way in or out, the level-up window), or mirrored (the Bag, the party) | as it was | the picture as it was when the hold began, or the kept picture from before the fade |
 
 The bottom canvas: the frontend's picture, in game pixels. The Gen III layouts are 213x160, centred on a larger canvas
-(the rest the picture's own backdrop, edge colour or edge columns, as the old app drew it); a full-screen menu the
-frontend does not rebuild (the summary, the Pokédex) is the game's whole frame, its middle 213 columns on a 213-wide
-canvas (the old app scaled the frame to the screen's width there; the core never scales). Black for a game without a
+(the rest the picture's own backdrop, edge colour or edge columns, as the old app drew it). Black for a game without a
 frontend of its own, and before the frontend's first picture.
 
+A full-screen menu the frontend does not rebuild (the summary, the Pokédex, a setup frame between two screens) is
+mirrored: the game's whole frame. On a canvas at least 240x160 (the RG DS Plus's 256x192) it lies centred, unscaled,
+in the canvas, the rest in the menu's own padding colour from the game's palette, as the old app filled it. On a
+smaller canvas (the Retroid's 213x160) the two-frame core sends that frame whole as a 240x160 bottom frame instead, for
+the frontend to scale to its screen as the old app did (decided by the coordinator: the core never scales, and 213
+columns would lose 27 of the menu's).
+
 `STACKED` (`desktop`): one standard frame, 284x320. The top canvas (284x160) with the top picture centred on it, above
-the bottom canvas (213x160) centred under it; black elsewhere.
+the bottom canvas (213x160) centred under it; black elsewhere. A limit of this test-only output: its frame has one size,
+so a mirrored menu shows only its middle 213 columns there (columns 13 to 225 of 240).
 
 `TWO_FRAME` (`desktop-two`, `android`): the standard video frame is the top picture alone, at its own size, which
 changes from frame to frame with no `SET_GEOMETRY`; the frontend centres it. The bottom canvas goes to the callback
 of `retro_duo_set_bottom_refresh`, once per `retro_run` and before the standard video callback: the canvas when it
-changed, `NULL` when it did not (most frames). Without a bottom screen (no call of `retro_duo_set_screens` yet, a `0x0`
+changed, `NULL` when it did not (most frames); while a menu is mirrored on a canvas smaller than 240x160, the 240x160
+frame (pitch 960 bytes) in its place. A bottom frame of another size than the last one is never `NULL`. Without a bottom screen (no call of `retro_duo_set_screens` yet, a `0x0`
 bottom canvas, or no callback set) the game is whole on the top, nothing is cut and the callback is not called.
 
 ## What a frontend must know
@@ -258,6 +268,23 @@ bottom canvas, or no callback set) the game is whole on the top, nothing is cut 
   going away, or switched off: bottom 0x0), between two `retro_run` calls. The first bottom frame after a change is
   never `NULL`. A bottom screen that goes away ends the split, the mirror and the hold at once; one that comes back gets
   its first picture within three frames, the split within three.
+- The bottom frame (two-frame cores) is the bottom canvas's size, or 240x160 while a full-screen menu is mirrored on a
+  canvas smaller than that. Both may come in one session, any number of times; the first of each run of one size is a
+  picture. The APK shows a canvas-sized frame at its whole-number scale, centred (6x on the Retroid), and scales a
+  240x160 frame to fit the bottom screen, centred, nearest-neighbour, black around it: this is how the old app drew
+  that frame (`gen3/Gen3Bottom.kt` `renderMirror`, `screens/BottomSurface.kt`):
+  - the surface is the whole bottom display (1280x960 on the Retroid; `BottomScreen` fills it, no bars), RGBX_8888,
+    drawn with `lockHardwareCanvas`;
+  - scale `min(width / 240, height / 160)` as a fraction, not a whole number: limited by the width on a 4:3 screen
+    (1280 / 240 = 5.333 on the Retroid, against 6 for the rebuilt screens), so the frame is `round(240 * scale)` x
+    `round(160 * scale)` = 1280x853 there;
+  - centred both ways: x = (1280 - 1280) / 2 = 0, y = (960 - 853) / 2 = 53 (integer division), so 53 screen rows above
+    and 54 below;
+  - no filtering (`Paint.isFilterBitmap = false`): nearest-neighbour;
+  - the rows above and below were filled with the menu's padding colour (one colour of the game's palette RAM, the menu
+    screen's own `MenuScreens.callbacks` entry, fading with the game; black before one is known). That colour does not
+    leave the core with the 240x160 frame: drawn black by the APK, those 107 rows are what is visibly lost (the menus'
+    edges are mostly that colour or near it). Nothing was laid over the frame (no fade overlay on the mirror).
 - `retro_get_system_av_info` of a two-frame core: base 240x160, maximum 284x160 (the top canvas's width instead
   of 284 when it is compiled in and narrower). Audio: 32768 Hz, interleaved stereo, about 549 sample pairs a frame;
   59.7275 frames a second.

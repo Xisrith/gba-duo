@@ -161,6 +161,13 @@ pixel. Under its own name (`gen3_CrossCheckTest`, with the research captures) ev
 
 ### The rest
 
+`mirror_frames.cmake` (`desktop-two`): a mirrored menu (the summary screen) on the Retroid's 213x160 canvas goes out
+as a 240x160 bottom frame, compared pixel for pixel with the game's frame of the same emulated frame, which a run
+without a bottom screen gives as its top frame (the frontend only reads the game, so both runs emulate the same
+frames); every switch between the two bottom sizes is a picture; on 256x192 the frames are the canvas with the game's
+frame whole in their middle. The stacked core cannot send that frame: `two_outputs` compares the middle 213 columns
+there, and the summary walk's recorded CRCs are of the cut picture.
+
 `two_outputs.cmake` (the same walks on both desktop cores, the stacked frame after every frame), `split_state.cmake`
 (a state round-trip with a split on), `no_bottom.cmake` and `screens_change.cmake` (`desktop-two`: no bottom screen,
 and the canvases changing while the game runs, with `duo-run --screens-at`). They replace milestone 1's tests, which
