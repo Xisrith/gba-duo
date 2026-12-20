@@ -122,6 +122,12 @@ void BagPanel_drawTo(struct BagPanel* p, const struct BottomTarget* target, int3
  */
 void BagPanel_prepare(struct BagPanel* p, const struct Gen3Battle* battle);
 
+/* C only (step F): a new BagPanel() in the place of this one, on the same storage: every field at the constructor's
+ * value, the arrays zeroed as new ones are, and the art prepare loaded kept (a new panel's prepare loads the same for
+ * the same battle, and its first update takes it). Gen3Bottom_restart calls it for a new bottom screen (the Kotlin's
+ * new Gen3Bottom makes a new BagPanel); nothing is allocated. */
+void BagPanel_restart(struct BagPanel* p);
+
 /* ---- companion object ---- */
 
 /**

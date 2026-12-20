@@ -23,12 +23,6 @@
 #error "DUO_BATTLE_WIDE must be 0 or 1"
 #endif
 
-/* DUO_TEST_DRIVER 1: the core exports the test entry of tests/duo_test.h. For duo-run's tests; never in a core that
- * ships. */
-#if !defined(DUO_TEST_DRIVER) || (DUO_TEST_DRIVER != 0 && DUO_TEST_DRIVER != 1)
-#error "DUO_TEST_DRIVER must be 0 or 1"
-#endif
-
 #if DUO_SCREENS == DUO_SCREENS_FIXED
 #if !defined(DUO_TOP_W) || !defined(DUO_TOP_H) || !defined(DUO_BOTTOM_W) || !defined(DUO_BOTTOM_H)
 #error "a FIXED target sets DUO_TOP_W, DUO_TOP_H, DUO_BOTTOM_W and DUO_BOTTOM_H"

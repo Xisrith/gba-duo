@@ -405,3 +405,25 @@ static struct PartyReader* readerFor(struct PartyScreen* p, const struct Gen3Bat
 void PartyScreen_prepare(struct PartyScreen* p, const struct Gen3Battle* battle) {
 	readerFor(p, battle);
 }
+
+void PartyScreen_restart(struct PartyScreen* p) {
+	memset(p->bitmap, 0, PIXELS * sizeof(uint32_t));
+	memset(p->base, 0, PIXELS * sizeof(uint32_t));
+	memset(p->composed, 0, PIXELS * sizeof(uint32_t));
+	p->hasShown = false;
+	p->shownPopups = NULL;
+	Steady_init(&p->steady, 2);
+	p->showing = false;
+	p->involved = false;
+	p->lastFrame = -1;
+	p->shownFade = MenuFade_CLEAR;
+	p->hasFillShown = false;
+	p->filled = false;
+	p->torn = 0;
+	p->edge = 0;
+	p->hasIdleView = false;
+	p->idleTorn = 0;
+	GameLoaded_init(&p->loaded);
+	p->placeholderShown = false;
+	p->scale = 1;
+}

@@ -13,7 +13,6 @@ set(DUO_DEFINITIONS
     DUO_OUTPUT=DUO_OUTPUT_${DUO_OUTPUT}
     DUO_SCREENS=DUO_SCREENS_${DUO_SCREENS}
     DUO_BATTLE_WIDE=${DUO_BATTLE_WIDE}
-    DUO_TEST_DRIVER=${DUO_TEST_DRIVER}
     DUO_VERSION="${PROJECT_VERSION}")
 if(DUO_SCREENS STREQUAL "FIXED")
     list(APPEND DUO_DEFINITIONS
@@ -98,6 +97,7 @@ get_target_property(MGBA_TARGET_DEFINITIONS mgba COMPILE_DEFINITIONS)
 add_library(duoboy_libretro SHARED
     emu/emu.c
     emu/picture.c
+    libretro/frontend_run.c
     libretro/libretro.c)
 if(DUO_BATTLE_WIDE)
     # Kept from the old app as it is (app/src/main/cpp/battle_top.c): its own style, its own comments.
@@ -115,16 +115,13 @@ target_compile_definitions(duoboy_libretro PRIVATE
     ${MGBA_DIRECTORY_DEFINITIONS}
     ${MGBA_TARGET_DEFINITIONS})
 target_include_directories(duoboy_libretro PRIVATE include targets emu)
-if(DUO_TEST_DRIVER)
-    # The test entry's header: for duo-run and the tests alone.
-    target_include_directories(duoboy_libretro PRIVATE tests)
-endif()
 # libretro.h is mGBA's copy. SYSTEM: no warnings from engine/ headers.
 target_include_directories(duoboy_libretro SYSTEM PRIVATE
     "${MGBA_DIR}/include"
     "${MGBA_DIR}/src/platform/libretro"
     "${CMAKE_CURRENT_BINARY_DIR}/mgba/include")
-target_link_libraries(duoboy_libretro PRIVATE mgba)
+# The Gen III frontend (below), and its include path (gen3, gfx, emu).
+target_link_libraries(duoboy_libretro PRIVATE duo_gen3 mgba)
 if(NOT WIN32)
     target_link_libraries(duoboy_libretro PRIVATE m)
 endif()
@@ -136,8 +133,8 @@ endif()
 # ---- the Gen III frontend (spec 7): core/gen3 and core/gfx, the old app's Kotlin translated file by file ----
 # A library of its own, so that the tests (tests/gen3) link the very objects the core does, without the emulator.
 # A translated file is added to this list (core/gen3/README.md). It also takes the files of core/emu that the
-# frontend uses and that include no mGBA (SplitGate.c): emu/ is on its include path for their headers. Nothing
-# links it into duoboy_libretro yet: that is milestone 3, step F.
+# frontend uses and that include no mGBA (SplitGate.c): emu/ is on its include path for their headers. It is linked into
+# duoboy_libretro for every target (milestone 3, step F); libretro/frontend_run.c is the seam between the two.
 
 set(DUO_GEN3_SOURCES
     # step A
@@ -178,9 +175,13 @@ set(DUO_GEN3_SOURCES
     gen3/party/PartyState.c
     gen3/party/PartyScreenBuilder.c
     gen3/party/PartyScreen.c
-    # the parts of later steps' files that steps A and B need (core/gen3/README.md)
-    gen3/Gen3Frontend.c
+    # step F (Gen3Frontend.c and Snapshot.c started in steps A and B)
     gen3/Snapshot.c
+    gen3/Gen3Native.c
+    gen3/Gen3Bottom.c
+    gen3/Gen3Frontend.c
+    gen3/Frontends.c
+    gen3/plain/PlainFrontend.c
     )
 add_library(duo_gen3 STATIC ${DUO_GEN3_SOURCES})
 set_target_properties(duo_gen3 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -197,7 +198,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_executable(duo-run tools/duo-run/duo_run.c tools/common/png.c)
     set_target_properties(duo-run PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_compile_options(duo-run PRIVATE -Wall -Wextra)
-    target_include_directories(duo-run PRIVATE include tests tools/common)
+    target_include_directories(duo-run PRIVATE include tools/common)
     target_include_directories(duo-run SYSTEM PRIVATE "${MGBA_DIR}/src/platform/libretro")
     target_link_libraries(duo-run PRIVATE ${CMAKE_DL_LIBS})
     if(MINGW)

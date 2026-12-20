@@ -124,4 +124,10 @@ bool PartyScreen_renderIdle(struct PartyScreen* p, const struct Gen3Battle* batt
  * loads (they allocate) and render and renderIdle find them made. The Kotlin makes them on the first render. */
 void PartyScreen_prepare(struct PartyScreen* p, const struct Gen3Battle* battle);
 
+/* C only (step F): a new PartyScreen() in the place of this one, on the same storage: every field at the constructor's
+ * value, the arrays zeroed as new ones are, and what readerFor made kept (a new screen's first render makes the same
+ * from the same battle, and resets showing and shown, which are reset here). Gen3Bottom_restart calls it for a new
+ * bottom screen (the Kotlin's new Gen3Bottom makes a new PartyScreen); nothing is allocated. */
+void PartyScreen_restart(struct PartyScreen* p);
+
 #endif

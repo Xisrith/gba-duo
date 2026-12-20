@@ -70,9 +70,8 @@ bool emu_state_load(const void* data, size_t size);
 
 /* ---- the picture paths (picture.c): the old app's NativeCore calls of the same names ----
  *
- * "Between frames" below: any time but inside emu_run and emu_compose. The Gen III frontend makes these calls from
- * inside retro_run (spec 6.5, steps 2 and 3); nothing in the core makes them before it exists but the test entry
- * (tests/duo_test.h). */
+ * "Between frames" below: any time but inside emu_run and emu_compose. The Gen III frontend's TopScreenController
+ * makes them from inside retro_run, through NativeTopScreenCore (libretro/frontend_run.c). */
 
 /* After emu_run (spec 6.5, step 4): the frame in the stage buffer into the picture and the band. Split: the frame's
  * rows above the split (or the widened battle picture) into the picture, the band's rows into the band. Mirrored:
@@ -88,10 +87,14 @@ const uint32_t* emu_picture(void);
 unsigned emu_video_width(void);
 unsigned emu_video_height(void);
 
-/* The band, for the bottom screen: FRAME_W pixels a row, XRGB8888, opaque (top byte 0xFF). While split: the rows cut
- * off the bottom of the frame (*rows of them). While mirrored: the whole frame (*rows is FRAME_H). Else NULL and
- * *rows 0. */
-const uint32_t* emu_band(unsigned* rows);
+/* After emu_compose: the game's memory as the Gen III frontend reads it (gen3_mem.h), into mem: IWRAM, EWRAM, VRAM,
+ * palette RAM and OAM where mGBA keeps them (live: they change as the next frame runs), the ROM (a read-only mapping
+ * of the ROM file of its own, which stays where it is from emu_load to emu_unload: mGBA moves its own copy of the ROM
+ * when a game writes to the cartridge, FireRed's AGBPrint at boot), the band with its rows (while split the rows cut
+ * off the bottom of the frame, while mirrored the whole frame, in mGBA's order and opaque, as the old app's snapshot
+ * held it; else NULL and 0), the snapshot's flags (1 mirrored, 2 held) and mGBA's frame counter. */
+struct Gen3Mem;
+void emu_memory(struct Gen3Mem* mem);
 
 /* Between frames: split the picture: the top screen gets the frame's rows [0, y), the band [y, y + h) goes to the
  * bottom screen. y = 0 ends the split. Refused while mirrored or held, and when y is under SPLIT_MIN_Y, h under

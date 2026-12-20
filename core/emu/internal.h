@@ -14,4 +14,8 @@ extern uint32_t g_stage[FRAME_W * FRAME_H];
  * frame's size, black. */
 void picture_reset(void);
 
+/* After emu_compose: the band the frontend reads (mGBA's order, opaque; NULL when nothing is cut), its rows, and the
+ * snapshot flags of gen3_mem.h (1 mirrored, 2 held). */
+void picture_band(const uint32_t** band, unsigned* rows, uint32_t* flags);
+
 #endif

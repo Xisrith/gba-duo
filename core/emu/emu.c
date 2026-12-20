@@ -15,7 +15,10 @@
 #include <mgba/core/log.h>
 #include <mgba/core/serialize.h>
 #include <mgba/gba/core.h>
+#include <mgba/internal/gba/gba.h>
 #include <mgba-util/vfs.h>
+
+#include "gen3_mem.h"
 
 #include <fcntl.h>
 #include <stdarg.h>
@@ -30,6 +33,13 @@ _Static_assert(sizeof(color_t) == sizeof(uint32_t), "mGBA draws 32-bit pixels");
 static struct mCore* g_core;
 uint32_t g_stage[FRAME_W * FRAME_H];
 static float g_samplesPerFrame;
+
+/* The ROM file mapped once more, read-only, for the Gen III frontend (emu_memory): mGBA unmaps its own mapping when a
+ * game writes to the cartridge (FireRed's AGBPrint register at boot) and runs from a copy, which would leave the
+ * frontend's pointers into the ROM (kept from the load on) pointing at nothing. */
+static struct VFile* g_romFile;
+static const uint8_t* g_rom;
+static size_t g_romSize;
 
 static emu_log_t g_log;
 static struct mLogger g_logger;
@@ -103,6 +113,26 @@ bool emu_load(const char* romPath, const char* savePath) {
 		core->deinit(core);
 		return false;
 	}
+	/* The frontend's own read-only view of the ROM (g_rom), as big as the part mGBA maps (at most the 32 MB the bus
+	 * reaches). Not touched until the frontend reads it, so it costs no memory before. */
+	g_romFile = VFileOpen(romPath, O_RDONLY);
+	g_romSize = g_romFile ? (size_t) g_romFile->size(g_romFile) : 0;
+	if (g_romSize > SIZE_CART0) {
+		g_romSize = SIZE_CART0;
+	}
+	g_rom = g_romSize ? g_romFile->map(g_romFile, g_romSize, MAP_READ) : NULL;
+	if (!g_rom) {
+		if (g_romFile) {
+			g_romFile->close(g_romFile);
+			g_romFile = NULL;
+		}
+		if (save) {
+			save->close(save);
+		}
+		mCoreConfigDeinit(&core->config);
+		core->deinit(core); /* closes the ROM */
+		return false;
+	}
 	if (save) {
 		core->loadSave(core, save);
 	}
@@ -133,7 +163,29 @@ void emu_unload(void) {
 	mCoreConfigDeinit(&g_core->config);
 	g_core->deinit(g_core); /* closes the ROM and the save */
 	g_core = NULL;
+	g_romFile->unmap(g_romFile, (void*) g_rom, g_romSize);
+	g_romFile->close(g_romFile);
+	g_romFile = NULL;
+	g_rom = NULL;
+	g_romSize = 0;
 	picture_reset();
+}
+
+void emu_memory(struct Gen3Mem* mem) {
+	struct GBA* gba = g_core->board;
+	mem->iwram = (const uint8_t*) gba->memory.iwram;
+	mem->ewram = (const uint8_t*) gba->memory.wram;
+	mem->vram = (const uint8_t*) gba->video.vram;
+	mem->palette = (const uint8_t*) gba->video.palette;
+	mem->oam = (const uint8_t*) gba->video.oam.raw;
+	mem->rom = g_rom;
+	mem->romSize = g_romSize;
+	const uint32_t* band;
+	unsigned rows;
+	picture_band(&band, &rows, &mem->flags);
+	mem->band = (const uint8_t*) band;
+	mem->bandRows = rows;
+	mem->frame = (uint64_t) g_core->frameCounter(g_core);
 }
 
 void emu_reset(void) {

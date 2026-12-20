@@ -11,7 +11,6 @@
 
 #include "duo.h"
 #include "duo_screens.h"
-#include "duo_test.h"
 #include "png.h"
 
 #include <stdarg.h>
@@ -592,6 +591,25 @@ static void picture_write_bmp(const struct Picture* picture, const char* path) {
 	free(file);
 }
 
+/* The Gen III tests' picture file (tests/README.md): "DPIX", version 1, width, height, then every pixel's 32 bits as
+ * the core gave them, all little-endian. */
+static void picture_write_pix(const struct Picture* picture, const char* path) {
+	size_t count = (size_t) picture->w * picture->h;
+	uint8_t* file = malloc(16 + count * 4);
+	if (!file) {
+		fail("out of memory");
+	}
+	memcpy(file, "DPIX", 4);
+	put32le(file + 4, 1);
+	put32le(file + 8, picture->w);
+	put32le(file + 12, picture->h);
+	for (size_t i = 0; i < count; ++i) {
+		put32le(file + 16 + i * 4, picture->pixels[i]);
+	}
+	file_write(path, file, 16 + count * 4);
+	free(file);
+}
+
 static void picture_write(const struct Picture* picture, const char* path) {
 	const char* extension = strrchr(path, '.');
 	if (extension && strcmp(extension, ".bmp") == 0) {
@@ -600,8 +618,10 @@ static void picture_write(const struct Picture* picture, const char* path) {
 		if (!duo_png_write(path, picture->pixels, picture->w, picture->h)) {
 			fail("cannot write %s", path);
 		}
+	} else if (extension && strcmp(extension, ".pix") == 0) {
+		picture_write_pix(picture, path);
 	} else {
-		fail("%s: a picture is written as .bmp or .png", path);
+		fail("%s: a picture is written as .bmp, .png or .pix", path);
 	}
 }
 
@@ -668,94 +688,6 @@ static const struct Picture* picture_named(const char* name) {
 	return picture;
 }
 
-/* ---- the test entry's calls (tests/duo_test.h), by frame ---- */
-
-struct Op {
-	unsigned frame; /* made before this frame is run */
-	unsigned op;
-	int a, b, c;
-	char text[40];
-};
-
-#define OPS_MAX 256
-static struct Op g_ops[OPS_MAX];
-static unsigned g_opCount;
-static int (*g_test)(unsigned op, int a, int b, int c);
-
-/* One call: FRAME:NAME[=A[,B[,C]]]. */
-static void op_parse(const char* text, size_t length) {
-	static const struct {
-		const char* name;
-		unsigned op;
-		int least, most; /* how many numbers it takes */
-	} ops[] = {
-		{ "split", DUO_TEST_SET_SPLIT, 1, 2 },   { "battle", DUO_TEST_SET_BATTLE_TOP, 1, 3 },
-		{ "mirror", DUO_TEST_SET_MIRROR, 1, 1 }, { "hold", DUO_TEST_HOLD_TOP, 1, 1 },
-		{ "keep", DUO_TEST_KEEP_TOP, 0, 0 },
-	};
-	char call[64];
-	if (g_opCount == OPS_MAX) {
-		fail("more than %d --ops calls", OPS_MAX);
-	}
-	struct Op* to = &g_ops[g_opCount++];
-	memset(to, 0, sizeof(*to));
-	char name[16] = "";
-	int numbers = 0;
-	int end = 0;
-	bool good = length < sizeof(call);
-	if (good) {
-		memcpy(call, text, length);
-		call[length] = '\0';
-		good = sscanf(call, "%u:%39s", &to->frame, to->text) == 2 && to->frame &&
-		       sscanf(to->text, "%15[a-z]%n", name, &end) == 1;
-	}
-	if (good) {
-		const char* rest = to->text + end;
-		if (*rest == '=') {
-			end = 0;
-			numbers = sscanf(rest, "=%d%n,%d%n,%d%n", &to->a, &end, &to->b, &end, &to->c, &end);
-			rest += end;
-		}
-		good = !*rest;
-	}
-	for (size_t i = 0; good && i < sizeof(ops) / sizeof(*ops); ++i) {
-		if (strcmp(ops[i].name, name) == 0 && numbers >= ops[i].least && numbers <= ops[i].most) {
-			to->op = ops[i].op;
-			return;
-		}
-	}
-	fail("--ops \"%.*s\": want FRAME:split=Y,H  FRAME:split=0  FRAME:battle=PERIOD,DX,DY  FRAME:battle=0  "
-	     "FRAME:mirror=0|1  FRAME:hold=0|1  FRAME:keep", (int) length, text);
-}
-
-/* Calls separated by white space: "2:battle=4,108,-46 2:split=112,48 90:hold=1". */
-static void ops_parse(const char* script) {
-	const char* at = script;
-	while (*at) {
-		size_t length = strcspn(at, " \t\r\n");
-		if (length) {
-			op_parse(at, length);
-		}
-		at += length;
-		if (*at) {
-			++at;
-		}
-	}
-}
-
-/* The calls of this frame, in the order they were written, each with what the picture paths say after it. */
-static void ops_make(unsigned frame) {
-	for (unsigned i = 0; i < g_opCount; ++i) {
-		const struct Op* op = &g_ops[i];
-		if (op->frame != frame) {
-			continue;
-		}
-		g_test(op->op, op->a, op->b, op->c);
-		printf("op %u %s: split %s, picture %dx%d\n", frame, op->text, g_test(DUO_TEST_SPLIT_ON, 0, 0, 0) ? "on" : "off",
-		       g_test(DUO_TEST_VIDEO_WIDTH, 0, 0, 0), g_test(DUO_TEST_VIDEO_HEIGHT, 0, 0, 0));
-	}
-}
-
 /* ---- the run ---- */
 
 /* Something to do after a given frame: "FRAME:TEXT" (a picture or a state to write, a rectangle to print) or "FRAME"
@@ -776,6 +708,7 @@ static struct AtList g_shotsTop;    /* the top canvas */
 static struct AtList g_shotsBottom; /* the bottom canvas */
 static struct AtList g_rects;
 static struct AtList g_states;
+static struct AtList g_snaps;
 static struct AtList g_crcs;
 static unsigned g_crcEvery;
 
@@ -799,6 +732,45 @@ static void* state_take(size_t* size) {
 		fail("retro_serialize failed (size %zu)", *size);
 	}
 	return state;
+}
+
+/* The game's memory after this frame as the Gen III tests load it (a ".snap": the old app's snapshot slot, gen3/Snapshot.h
+ * and tests/gen3/t.h), taken from retro_serialize's bytes, an mGBA state: its first 0x61000 bytes are mGBA's
+ * GBASerializedState, whose layout engine/mgba/include/mgba/internal/gba/serialize.h fixes and documents (palette
+ * 0x800, OAM 0xC00, VRAM 0x1000, IWRAM 0x19000, EWRAM 0x21000). The slot's header (frame, band rows, flags) and its
+ * band are left zero: the screens checked from such a file (battle, Bag, party, idle party) do not read them. */
+#define STATE_PALETTE 0x800
+#define STATE_OAM 0xC00
+#define STATE_VRAM 0x1000
+#define STATE_IWRAM 0x19000
+#define STATE_EWRAM 0x21000
+#define STATE_GBA_SIZE 0x61000
+#define SNAP_IWRAM 16
+#define SNAP_EWRAM (SNAP_IWRAM + 0x8000)
+#define SNAP_BAND (SNAP_EWRAM + 0x40000)
+#define SNAP_VRAM (SNAP_BAND + 240 * 160 * 4)
+#define SNAP_PALETTE (SNAP_VRAM + 0x18000)
+#define SNAP_OAM (SNAP_PALETTE + 0x400)
+#define SNAP_BYTES (SNAP_OAM + 0x400)
+
+static void snap_write(const char* path) {
+	size_t size;
+	uint8_t* state = state_take(&size);
+	if (size < STATE_GBA_SIZE) {
+		fail("retro_serialize gave %zu bytes, less than an mGBA GBA state", size);
+	}
+	uint8_t* snap = calloc(1, SNAP_BYTES);
+	if (!snap) {
+		fail("out of memory");
+	}
+	memcpy(snap + SNAP_IWRAM, state + STATE_IWRAM, 0x8000);
+	memcpy(snap + SNAP_EWRAM, state + STATE_EWRAM, 0x40000);
+	memcpy(snap + SNAP_VRAM, state + STATE_VRAM, 0x18000);
+	memcpy(snap + SNAP_PALETTE, state + STATE_PALETTE, 0x400);
+	memcpy(snap + SNAP_OAM, state + STATE_OAM, 0x400);
+	file_write(path, snap, SNAP_BYTES);
+	free(snap);
+	free(state);
 }
 
 static void picture_print(const char* name, unsigned frame) {
@@ -859,10 +831,8 @@ static void shots_write(const struct AtList* list, const char* name, unsigned fr
 	}
 }
 
-/* Runs frame number `frame` (from 1): the test entry's calls of that frame, the script's keys, retro_run; then does
- * what was asked for after it. */
+/* Runs frame number `frame` (from 1): the script's keys, retro_run; then does what was asked for after it. */
 static void frame_run(unsigned frame) {
-	ops_make(frame);
 	g_keys = keys_at(frame);
 	g_videoCalls = 0;
 	g_bottomCalls = 0;
@@ -911,6 +881,12 @@ static void frame_run(unsigned frame) {
 			file_write(g_states.at[i].text, state, size);
 			free(state);
 			printf("state %u %s (%zu bytes)\n", frame, g_states.at[i].text, size);
+		}
+	}
+	for (unsigned i = 0; i < g_snaps.count; ++i) {
+		if (g_snaps.at[i].frame == frame) {
+			snap_write(g_snaps.at[i].text);
+			printf("snap %u %s\n", frame, g_snaps.at[i].text);
 		}
 	}
 }
@@ -965,11 +941,9 @@ static void usage(void) {
 	        "  --crc-every N        print them every N frames\n"
 	        "  --rect FRAME:PICTURE:X,Y,W,H  print the CRC32 of a rectangle of the picture \"frame\" (the standard\n"
 	        "                       video frame), \"top\", \"bottom\" or \"stacked\" after FRAME frames (may repeat)\n"
-	        "  --ops SCRIPT         TESTS ONLY, a core built with the test entry: the picture paths' calls, each made\n"
-	        "                       before its frame is run, separated by spaces: FRAME:CALL\n"
-	        "                       split=Y,H  split=0  battle=PERIOD,DX,DY  battle=0  mirror=0|1  hold=0|1  keep\n"
-	        "                       2:battle=4,108,-46 2:split=112,48   FireRed's widened battle picture from frame 2\n"
 	        "  --save-state FRAME:FILE  write retro_serialize's bytes after FRAME frames (may repeat)\n"
+	        "  --snap FRAME:FILE    write the game's memory after FRAME frames as a Gen III test capture (.snap: IWRAM,\n"
+	        "                       EWRAM, VRAM, palette RAM, OAM, from retro_serialize) (may repeat)\n"
 	        "  --roundtrip N:M      run N frames, retro_serialize, run M frames, retro_unserialize, run the same M\n"
 	        "                       frames again: fails unless both runs drew the same pictures (replaces --frames)\n"
 	        "  --mem                print the process's resident memory after loading and at the end\n"
@@ -1045,10 +1019,10 @@ int main(int argc, char** argv) {
 			g_crcEvery = (unsigned) strtoul(value, NULL, 10);
 		} else if (strcmp(option, "--rect") == 0) {
 			at_add(&g_rects, value, true);
-		} else if (strcmp(option, "--ops") == 0) {
-			ops_parse(value);
 		} else if (strcmp(option, "--save-state") == 0) {
 			at_add(&g_states, value, true);
+		} else if (strcmp(option, "--snap") == 0) {
+			at_add(&g_snaps, value, true);
 		} else if (strcmp(option, "--roundtrip") == 0) {
 			if (sscanf(value, "%u:%u", &roundtripAt, &roundtripFrames) != 2 || !roundtripAt || !roundtripFrames) {
 				fail("--roundtrip wants N:M, both above 0");
@@ -1078,7 +1052,6 @@ int main(int argc, char** argv) {
 	void (*set_screens)(unsigned, unsigned, unsigned, unsigned) = NULL;
 	memcpy(&set_bottom_refresh, &(symbol_t) { library_symbol("retro_duo_set_bottom_refresh") }, sizeof(symbol_t));
 	memcpy(&set_screens, &(symbol_t) { library_symbol("retro_duo_set_screens") }, sizeof(symbol_t));
-	memcpy(&g_test, &(symbol_t) { library_symbol("retro_duo_test") }, sizeof(symbol_t));
 	g_twoFrame = set_bottom_refresh != NULL;
 
 	struct retro_system_info system = { 0 };
@@ -1087,10 +1060,6 @@ int main(int argc, char** argv) {
 	       g_core.api_version(), system.valid_extensions, system.need_fullpath);
 	printf("duo: retro_duo_set_bottom_refresh %s, retro_duo_set_screens %s\n", set_bottom_refresh ? "yes" : "no",
 	       set_screens ? "yes" : "no");
-	printf("test entry: retro_duo_test %s\n", g_test ? "yes" : "no");
-	if (g_opCount && !g_test) {
-		fail("--ops needs a core built with the test entry (the desktop targets)");
-	}
 
 	bool ok = true;
 	if (romPath) {

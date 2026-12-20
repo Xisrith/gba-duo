@@ -318,6 +318,28 @@ static bool take(struct BagPanel* p, const struct Gen3Battle* battle) {
 	return true;
 }
 
+void BagPanel_restart(struct BagPanel* p) {
+	p->forBattle = NULL;
+	p->reader = NULL;
+	p->screen = NULL;
+	p->hasShownView = false;
+	p->popups = NULL;
+	p->windows = NULL;
+	p->parent = NULL;
+	p->shownPopups = NULL;
+	p->between = 0;
+	Steady_init(&p->steady, 2);
+	memset(p->bitmap, 0, PIXELS * sizeof(uint32_t));
+	BagShowing_init(&p->decision);
+	p->dirty = false;
+	memset(p->base, 0, PIXELS * sizeof(uint32_t));
+	memset(p->built, 0, PIXELS * sizeof(uint32_t));
+	memset(p->faded, 0, PIXELS * sizeof(uint32_t));
+	p->shownAmount = -1;
+	p->shownColor = 0;
+	p->lastColor = 0;
+}
+
 bool BagPanel_greyCursor(const struct WindowRelease* release, const struct PopupParent* parent,
                          const struct Gen3Mem* snapshot) {
 	struct GameWindows g;

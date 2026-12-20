@@ -3,13 +3,14 @@
  * Moved from the old app's app/src/main/cpp/core.c with the same behaviour: GbaDuoState's split, battle top, mirror,
  * hold and kept-picture fields, split_frame, mirror_frame, and the JNI functions setSplit, setBattleTop, splitOn,
  * setMirror, holdTop, keepTop, videoWidth and videoHeight (here emu_set_split and so on). What changed on the way:
- *   - no JNI, no Android log (the battle top's timing line went with it), no snapshot channel: the bottom screen's
- *     painter reads the band in place (emu_band);
+ *   - no JNI, no Android log (the battle top's timing line went with it), no snapshot channel: the Gen III frontend
+ *     reads the band in place, with the hold and mirror flags the snapshot carried (picture_band, for emu_memory);
  *   - mGBA always draws into the stage buffer (spec 6.5, step 1), so route_video is gone: where mGBA drew straight
  *     into the picture (nothing split, mirrored or held), emu_compose copies the whole frame (whole_frame);
- *   - the picture and the band are XRGB8888: a pixel is swapped from mGBA's order once, on its way out of the stage
- *     buffer. battle_top.c stays in mGBA's order (it compares the frame's pixels with colours it converts the way
- *     mGBA does), so the widened picture is swapped where it lies, after it is composed;
+ *   - the picture is XRGB8888: a pixel is swapped from mGBA's order once, on its way out of the stage buffer.
+ *     battle_top.c stays in mGBA's order (it compares the frame's pixels with colours it converts the way mGBA does),
+ *     so the widened picture is swapped where it lies, after it is composed. The band stays in mGBA's order, made
+ *     opaque, as the old app's snapshot slot held it (gen3_mem.h): the frontend reads it as the Kotlin read the slot;
  *   - GBA only: the checks of the platform are gone;
  *   - the buffers are static: nothing is allocated. */
 #include "emu.h"
@@ -53,7 +54,8 @@ struct GbaDuoState {
 
 static struct GbaDuoState g_state;
 
-/* While split: the band cut off the bottom of the frame, FRAME_W wide, opaque. While mirrored: the whole frame. */
+/* While split: the band cut off the bottom of the frame, FRAME_W wide, opaque, in mGBA's order (0xFFBBGGRR). While
+ * mirrored: the whole frame. */
 static uint32_t g_splitBand[FRAME_W * FRAME_H];
 
 /* A pixel from mGBA's order (0x00BBGGRR) to XRGB8888; the top byte stays. */
@@ -90,7 +92,7 @@ static void split_frame(bool top) {
 	const uint32_t* from = g_stage + (size_t) FRAME_W * g_state.splitY;
 	size_t n = (size_t) FRAME_W * g_state.splitH;
 	for (size_t i = 0; i < n; i++) {
-		g_splitBand[i] = xrgb(from[i]) | 0xFF000000u;
+		g_splitBand[i] = from[i] | 0xFF000000u;
 	}
 }
 
@@ -99,7 +101,7 @@ static void split_frame(bool top) {
 static void mirror_frame(void) {
 	size_t n = (size_t) FRAME_W * FRAME_H;
 	for (size_t i = 0; i < n; i++) {
-		g_splitBand[i] = xrgb(g_stage[i]) | 0xFF000000u;
+		g_splitBand[i] = g_stage[i] | 0xFF000000u;
 	}
 }
 
@@ -132,17 +134,22 @@ unsigned emu_video_height(void) {
 	return g_state.videoHeight;
 }
 
-const uint32_t* emu_band(unsigned* rows) {
+/* What the old app's runFrame published with each snapshot (gbaduo_snapshot_publish's band, rows and flags): while
+ * mirrored the whole frame (FRAME_H rows), while split the band, else none; the flags SNAP_FLAG_HOLD (2) while held and
+ * SNAP_FLAG_MIRROR (1) while mirrored. */
+void picture_band(const uint32_t** band, unsigned* rows, uint32_t* flags) {
+	*flags = g_state.hold ? 2u : 0u;
 	if (g_state.mirror) {
+		*band = g_splitBand;
 		*rows = FRAME_H;
-		return g_splitBand;
-	}
-	if (g_state.splitY > 0) {
+		*flags |= 1u;
+	} else if (g_state.splitY > 0) {
+		*band = g_splitBand;
 		*rows = g_state.splitH;
-		return g_splitBand;
+	} else {
+		*band = NULL;
+		*rows = 0;
 	}
-	*rows = 0;
-	return NULL;
 }
 
 /* Between frames: split the picture (only while it is the game's own 240x160): the game's screen gets the frame's
