@@ -425,3 +425,73 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
 - How the old app placed the mirror, for the APK: scale `min(width / 240, height / 160)`
   as a fraction (5.333 on the Retroid), size rounded (1280x853), centred with integer
   division (y = 53), no filtering.
+
+## D30. 2026-12-20 (M4): the APK's choices
+
+- The M4 sub-agent was stopped once by the account's 5-hour usage limit while holding the
+  device lock; nobody else used the device meanwhile and it resumed with the same lock.
+- **Layout:** `android/` is a Gradle project of its own (Gradle 8.10.2, AGP 8.7.3, both
+  already cached; nothing downloaded), so deleting `app/` at the ship gate leaves it
+  standing. 890 lines of Java, 1,404 of C, a 1.3 MB debug APK.
+- **Reading a ROM by path** needs Android's "All files access"
+  (`MANAGE_EXTERNAL_STORAGE`). A content link, which is what the GammaOS shell sends,
+  needs no permission: it is used as the file it stands for when readable, else copied
+  into the app's cache. Not a `/proc/self/fd/N` path, because the core names the save
+  after the ROM's file name and opens the path twice.
+  **For the user:** on an install without `adb`, opening the app on its own may ask for
+  "All files access" once; a launch from the shell should not. Neither was tried by hand.
+- **Colour correction on, both screens** (spec 9 and decision 14). The old app's default
+  was off, and it never corrected the bottom screen, so colours differ from what the old
+  app showed by default. **Undo:** one constant in `android/app/src/main/c/video.c`.
+- **Menu and buttons as the old app:** Back opens the menu; hold R2 fast-forwards at the
+  menu's speed (2x, 3x, 4x). One save state per game (the old app had nine slots).
+- **Fast-forward at N times runs N frames per frame time.** The sub-agent reads the old
+  loop as doing something else that looked wrong; the simple meaning was built.
+- **Debug-build test extras** (`state`, `keys`, `frames`, `ff`, `cc`), absent from the
+  release build, let a device run repeat a desktop `duo-run` run frame for frame. With
+  the colour correction off, 28 screenshots (7 screens, 2 games, 2 displays) equal the
+  desktop core's pictures in every pixel.
+- **Fixed:** ROM folder `/storage/emulated/0/ROMs/gba`; minSdk 30, targetSdk 35; the
+  release build is signed with the debug key (no release key exists).
+- **Audio:** about 100 ms of game sound is dropped at each start and resume so the stream
+  begins at its 50 ms target instead of 135 ms.
+- **Not done:** no JVM test for the launch-intent reader (adding JUnit to the new project
+  means a download onto a nearly full drive C:; the three launch forms were tested on the
+  device instead).
+
+## D31. 2026-12-20 (M4): smoothing the top screen as the old app did
+
+- **Question:** the top scale is 6.75x. Nearest-neighbour gives columns and rows of 6 or 7
+  screen pixels (seen in my own screenshot), and scrolling will shimmer. The old app drew
+  the frame to a whole-number prescale and scaled that down with linear filtering. The
+  spec says only "a small GLES2 blit at its own scale".
+- **Options:** (a) leave nearest-neighbour; (b) the old app's prescale and linear filter
+  on the top screen.
+- **Chose:** (b), sent back to the M4 sub-agent. "Same experience as today" is a spec
+  priority and this is what today's app shows. The bottom screen (6x, whole) and the
+  mirrored menu (the old app drew it unfiltered) stay nearest-neighbour.
+- **Undo:** one switch in `android/app/src/main/c/video.c`.
+
+## D32. 2026-12-20 (M4 and M5): what the orchestrator measured on the Retroid
+
+Debug APK built from clean by me, installed under the device lock, FireRed and Emerald
+started from research states. Before the D31 change:
+
+| Run | Frames a second (mean, min to max) | `retro_run` avg, longest | Late | Underruns |
+|---|---|---|---|---|
+| FireRed overworld, 60 s | 59.727, 59.45 to 60.02 | 5.83 ms, 9.06 ms | 0 | 0 |
+| Emerald overworld, 60 s | 59.728, 59.48 to 59.85 | 3.81 ms, 7.71 ms | 0 | 0 |
+| Emerald battle, 30 s | 59.726, 59.58 to 59.89 | 3.97 ms, 11.52 ms | 0 | 0 |
+| FireRed fast-forward 2x, 15 s | 119.45 (2.00x) | 2.92 ms, 3.69 ms | 0 | 0 |
+| FireRed battle fast-forward 4x, 15 s | 238.92 (4.00x) | 3.32 ms, 4.47 ms | 0 | 1 |
+| Emerald fast-forward 2x, 15 s | 119.41 (2.00x) | 3.32 ms, 7.31 ms | 0 | 0 |
+
+- No frame pushed `retro_run` past 16.7 ms (spec 6.4). The sub-agent measured the core's
+  bottom painting at 0.019 ms average, 1.09 ms longest in one Emerald session.
+- Memory of the app: total PSS 109 to 111 MB, of which about 58 MB is the two screens'
+  window buffers (graphics) and 16 MB the mapped ROM; native heap about 10 MB. The spec's
+  64 MB target (6.7) is for the core's resident memory on the 1 GB Linux handheld, where
+  there are no Android window buffers; on the desktop the core measures 45 MB resident,
+  60 MB peak for FireRed.
+- `retro_run` is slower at normal speed than under fast-forward (5.8 ms against 2.9 ms):
+  the CPU clocks down when the load is light. It is not a limit.
