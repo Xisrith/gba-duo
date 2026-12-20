@@ -1,18 +1,24 @@
-/* MenuMirrorTest.c: app/src/test/java/com/khumam/gbaduo/gen3/MenuMirrorTest.kt translated.
+/* MenuMirrorTest.c: app/src/test/java/com/khumam/gbaduo/gen3/MenuMirrorTest.kt translated (steps A and B).
  *
- * Ported in step A: 11 of its 14 tests. The three that drive Gen3Battle.stepMenus (stepMenusFollowsTheBagFromABattle,
- * aStartMenuChoiceHoldsOnlyWhileItsFadeRuns, theLevelUpWindowHoldsTheTopFromItsMessageUntilGone) and the fields they
- * use (game, battle, ram, read8, read32, fade, loops) are ported by step B, with Gen3Battle, in their places below. */
+ * The class's fields are made again for each test (setUp), as JUnit makes a new instance for each. The map `ram`
+ * (address to value; read8 its low byte, read32 the value, 0 where nothing is) is a zeroed slot here, each value
+ * written as four little-endian bytes at its address: read8 and read32 (gen3_read8, gen3_read32) then give what the
+ * map gives, as no two of the addresses the tests set are closer than four bytes. */
 #include "t.h"
 
+#include "Gen3Battle.h"
+#include "Gen3Game.h"
 #include "Gen3Menus.h"
 
 /** When a full-screen menu goes to the bottom screen and the top holds its picture. */
 
 static struct MenuMirror m;
 
+static void setUpBattle(void);
+
 static void setUp(void) {
 	MenuMirror_init(&m);
+	setUpBattle();
 }
 
 static void home(int n) {
@@ -162,9 +168,126 @@ TEST(fadeSettledReadsTheGamesFadeStruct) {
 	ASSERT_TRUE(Gen3Menus_fadeSettled(0x40000000LL)); // other flags only
 }
 
-/* Step B: the fields screen, startMenuBag, game, battle, ram, read8, read32, fade and loops, then
- * stepMenusFollowsTheBagFromABattle, aStartMenuChoiceHoldsOnlyWhileItsFadeRuns and
- * theLevelUpWindowHoldsTheTopFromItsMessageUntilGone (they need Gen3Battle.load and Gen3Battle.stepMenus). */
+#define screen 0x08000101LL
+#define startMenuBag 0x0806F495LL
+
+/* game = Gen3Game.detect("BPRE", 1)!!.copy(menus = Gen3Menus(...)) */
+static const struct MenuScreensEntry screenCallbacks[] = { { screen, 29 } };
+static const int32_t screenCommands[] = { 21 };
+static const int64_t screenStartMenu[] = { startMenuBag };
+static const struct Gen3Menus menus = {
+	.paletteFade = 0x02037AB8, .overworldCb2 = 0x080565C9, .startMenuCallback = 0x020370F0,
+	.screens = { screenCallbacks, 1, screenCommands, 1, screenStartMenu, 1 },
+	.scenes = NULL, .scenesSize = 0,
+};
+static struct Gen3Game gameCopy;
+static const struct Gen3Game* game;
+static struct Gen3Battle* battle;
+static struct T_Capture* ram;
+#define fade (0x02037AB8LL + 4)
+
+/* ram[address] = value */
+static void ramSet(int64_t address, int64_t value) {
+	uint8_t* at = address >= 0x03000000 ? ram->bytes + T_SNAPSHOT_OFF_IWRAM + (address - 0x03000000)
+	                                    : ram->bytes + T_SNAPSHOT_OFF_EWRAM + (address - 0x02000000);
+	for (int k = 0; k < 4; ++k) {
+		at[k] = (uint8_t) ((uint64_t) value >> (8 * k));
+	}
+}
+
+static void setUpBattle(void) {
+	const struct Gen3Game* fireRed = Gen3Game_detect("BPRE", 1);
+	ASSERT_NOT_NULL(fireRed);
+	gameCopy = *fireRed;
+	gameCopy.menus = &menus;
+	game = &gameCopy;
+	ram = t_capture_blank();
+	Gen3Battle_free(battle);
+	battle = Gen3Battle_load(game, &ram->mem, NULL); /* read8 = { 0 }: ram has no ROM */
+	ASSERT_NOT_NULL(battle);
+}
+
+static void loops(int n, struct MenuMirror* mirror) {
+	for (int it = 0; it < n; ++it) Gen3Battle_stepMenus(battle, mirror, &ram->mem);
+}
+
+static int64_t startMenuCallbackForTest(const struct Gen3Game* g);
+
+TEST(stepMenusFollowsTheBagFromABattle) {
+	setUp();
+	struct MenuMirror mirror;
+	MenuMirror_init(&mirror);
+	ramSet(game->gMain + 4, game->battleMainCb2);
+	ramSet(game->gMain + game->inBattleOffset, 2);
+	loops(2, &mirror);
+	ASSERT_TRUE(mirror.keep);
+
+	ramSet(game->bufferA, 21);
+	ramSet(game->execFlags, 1);
+	ramSet(fade, 0x80000000LL); // BAG chosen: the battle starts fading out
+	loops(1, &mirror);
+	ASSERT_TRUE(mirror.hold);
+	ASSERT_FALSE(mirror.mirror);
+
+	ramSet(game->gMain + 4, screen);
+	loops(2, &mirror);
+	ASSERT_TRUE(mirror.mirror);
+
+	ramSet(game->gMain + 4, game->battleMainCb2);
+	ramSet(fade, 0x80000400LL); // fading back in, CONTROLLER_OPENBAG still busy
+	loops(3, &mirror);
+	ASSERT_FALSE(mirror.mirror); // the battle's own screen is back on the bottom
+	ASSERT_TRUE(mirror.hold); // the top still holds the scene from before the fade
+	ramSet(game->execFlags, 0);
+	ramSet(fade, 0);
+	loops(3, &mirror);
+	ASSERT_EQ_INT(false, mirror.hold);
+
+	ramSet(game->execFlags, 1); // BAG again: the next way in holds again
+	ramSet(fade, 0x80000000LL);
+	loops(1, &mirror);
+	ASSERT_TRUE(mirror.hold);
+	ASSERT_FALSE(mirror.mirror);
+}
+
+TEST(aStartMenuChoiceHoldsOnlyWhileItsFadeRuns) {
+	setUp();
+	struct MenuMirror mirror;
+	MenuMirror_init(&mirror);
+	ramSet(game->gMain + 4, game->menus->overworldCb2);
+	ramSet(startMenuCallbackForTest(game), startMenuBag);
+	loops(5, &mirror); // still set once back home and settled (Emerald keeps it a moment): not a way in
+	ASSERT_FALSE(mirror.hold);
+	ramSet(fade, 0x80000200LL);
+	loops(1, &mirror);
+	ASSERT_TRUE(mirror.hold);
+}
+
+TEST(theLevelUpWindowHoldsTheTopFromItsMessageUntilGone) {
+	setUp();
+	struct MenuMirror mirror;
+	MenuMirror_init(&mirror);
+	const struct Gen3LevelUp* lu = game->levelUp;
+	ASSERT_NOT_NULL(lu);
+	ramSet(game->gMain + 4, game->battleMainCb2);
+	ramSet(game->gMain + game->inBattleOffset, 2);
+	loops(3, &mirror);
+	ASSERT_TRUE(mirror.keep);
+	ramSet(lu->scriptInstr, lu->script + 6); // "X grew to LV. n!" printing, then waiting for A
+	loops(1, &mirror);
+	ASSERT_TRUE(mirror.hold);
+	ASSERT_FALSE(mirror.keep);
+	ASSERT_FALSE(mirror.mirror);
+	ramSet(lu->scriptInstr, Gen3LevelUp_drawBox(lu)); // the window and its banner
+	loops(40, &mirror);
+	ASSERT_TRUE(mirror.hold);
+	ramSet(lu->scriptInstr, Gen3LevelUp_drawBox(lu) + 1); // gone: the next command
+	loops(2, &mirror);
+	ASSERT_TRUE(mirror.hold);
+	loops(1, &mirror);
+	ASSERT_FALSE(mirror.hold);
+	ASSERT_TRUE(mirror.keep);
+}
 
 TEST(aPopupOnlyHoldsWhileItIsThere) {
 	setUp();
@@ -178,4 +301,6 @@ TEST(aPopupOnlyHoldsWhileItIsThere) {
 	ASSERT_FALSE(m.mirror);
 }
 
-/* Step B: startMenuCallbackForTest. */
+static int64_t startMenuCallbackForTest(const struct Gen3Game* g) {
+	return g->menus->startMenuCallback;
+}
