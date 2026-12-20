@@ -150,8 +150,10 @@ set(DUO_GEN3_SOURCES
     gfx/ScreenProfile.c
     gfx/BottomFit.c
     gfx/ScreenFit.c
+    gen3/TopScreenController.c
     # step A, the parts of later steps' files it needs (core/gen3/README.md)
     gen3/Gen3BattleLayout.c
+    gen3/Gen3Frontend.c
     )
 add_library(duo_gen3 STATIC ${DUO_GEN3_SOURCES})
 set_target_properties(duo_gen3 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

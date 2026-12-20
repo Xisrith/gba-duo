@@ -3,4 +3,5 @@
 # compared (expect_picture, expect_text) nor read as an input by any test. A step adds its test classes' prefixes
 # when it lands; at the end of milestone 3 this file is the one line "*".
 #
-# Milestone 2a: nothing is translated yet, nothing is required.
+# Step A (milestone 2b): the one reference file of its test classes.
+TopScreenControllerTest/
