@@ -153,7 +153,33 @@ on the caller's thread, which calls it while the game loads. What the Kotlin the
 **A `Steady` key of another type.** `BagPanel`'s `LIST` is the 4 bytes `"list"`: a `List<WindowKey>` key is a whole
 number of 20-byte `WindowKey`s, so no popups' key has those bytes.
 
-## What steps A to D put here for later steps
+## Conventions added by step E (the party)
+
+**A cache of what the ROM holds as it is** (`PartyArt`'s `icons` and `speciesBytes`: an icon is a pointer into the ROM,
+its tiles not packed, and 16 colours; a species a view on its name and one byte) is not kept: the lookup is made again
+on each call from the same ROM bytes (`PartyArt_icon`, `PartyArt_species`), so every call gives what the cache gives,
+nothing is allocated and nothing is decoded. A cache of decoded art stays as step D has it (filled at load).
+
+**A lambda parameter that is given a lambda** (`PartyScreen.render`'s `paint: ((Canvas) -> Unit) -> Unit`) is a
+function with one context, given the block as a function with one context of its own (`PartyScreen_Paint`,
+`PartyScreen_Block`, typedefs in the header). A private inline function with a lambda that only loops
+(`PartyScreenBuilder.drawTile`) is the loop's body as a function (the pixel's colour index, -1 where the loop goes on),
+the loop and the lambda's body at each caller; one whose lambda is called from deep inside (`glyphs`) takes a
+function and a context.
+
+**Overloads.** A second function of the same name gets a name that says what it takes (`MenuFade.of(fade, palette)`
+is `MenuFade_ofFade`).
+
+**Android drawing, more of it** (D18, D24): `Canvas.drawColor(color, PorterDuff.Mode.SRC)` is `Canvas_drawColor` (SRC
+puts the colour, its alpha too, in place of every pixel: the plain fill is that exactly); `Canvas.drawColor(color)` with
+a translucent colour (`MenuFade.paint`'s overlay) is `Canvas_drawColorOver`, the decision's blend
+`(dst * (255 - a) + src * a + 127) / 255` per channel, opaque; `CanvasTest` checks it at the fade's 17 levels.
+
+**A load the Kotlin makes on the first render** (`PartyScreen.readerFor`, on the render thread) stays where it is, and a
+C-only `Class_prepare` calls it at once, for the core to call while the game loads (`PartyScreen_prepare`): render then
+finds everything made and allocates nothing.
+
+## What steps A to E put here for later steps
 
 Parts of files whose step comes later, each in the file it will finally live in, the rest of the file to come in
 its order:
@@ -163,7 +189,7 @@ its order:
 | `Snapshot.h/.c` (steps B, C) | the whole object; the C's `Snapshot_get` (VRAM, palettes and OAM from step C) | complete |
 | `bag/BagScreen.h` (step C) | the companion's `WIDTH` (PopupRomTest's canvas) | complete (step D) |
 | `Frontend.h` | `TopRequest`; `BottomTarget` (step D, for `BagPanel.drawTo`) | step F |
-| `MenuFade.h/.c` (step D) | the companion's `FULL`, `amount`, `color`, `apply` | step F: the data class (`level`, `white`, `overlay`, `paint`), `FAST_FADE`, `CLEAR`, both `of` |
+| `MenuFade.h/.c` (steps D, E) | the whole file (step D `FULL`, `amount`, `color`, `apply`; step E the data class, `paint`, `FAST_FADE`, `CLEAR`, both `of`, for `PartyScreen`) | complete |
 | `Gen3Frontend.h/.c` | `Gen3Frontend_BAND`, `Gen3Frontend_TopRequests` (`_init`, `_of`, `_whole`) | step F |
 | `TopScreenController.h` | all but `NativeTopScreenCore` (the `TopScreenCore` on `emu_*`) | step F |
 | `gfx/ScreenFit.h/.c`, `gfx/AspectRatio.h` | `ViewportSize`, `ScreenFit_viewport`; the entries of `AspectRatio`, their ratio and names | not needed further |

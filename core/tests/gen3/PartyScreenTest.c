@@ -261,5 +261,8 @@ TEST(timesPerCall) {
 	printf("per call: read %.1f us, build %.1f us, render unchanged %.1f us, render changed %.1f us (built, painted), "
 	       "renderIdle unchanged %.1f us, renderIdle changed %.1f us\n",
 	       read * 1e6, build * 1e6, same * 1e6, changed * 1e6, idleSame * 1e6, idleChanged * 1e6);
+	printf("FireRed's party art: the struct %u bytes, its unpacked sheets bgTiles %d, pokeball %d, status %d bytes\n",
+	       (unsigned) sizeof(*screen->art), (int) screen->art->bgTiles.size, (int) screen->art->pokeball.size,
+	       (int) screen->art->status.size);
 	PartyScreen_free(screen);
 }
