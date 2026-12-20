@@ -182,3 +182,61 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
 - **Chose:** local tag `duoboy-oracle` at `b5686b6` (the `gen3-bottom-base` head the
   `duoboy` branch started from). Not pushed.
 - **Undo:** `git tag -d duoboy-oracle`.
+
+## D17. 2026-12-19 (M2a): where the reference pictures live and what they are
+
+- **Chose:** `D:\projects\gba-duo-research\duoboy-ref\` (`GEN3_REFERENCE`), outside the
+  repository, beside the captures. 866 files, 44 MB: 819 pictures as raw 32-bit ARGB
+  (`.pix`, lossless, alpha kept) and 47 text files (popup layer positions, generated test
+  inputs), plus a manifest with a CRC per file. Two Kotlin runs give the same bytes.
+- The Kotlin tests write only when `GEN3_REFERENCE` is set. Without it they run as before:
+  130 tests (the 100 of the old filter, 27 in the three classes the old filter missed, 3
+  new fade pixel tests), 0 failures, 1 skipped. No assertion was changed (checked in the
+  diff); `app/src/main` is untouched.
+- **Undo:** delete the folder; revert `5cdef32` to take the writing out of the tests.
+
+## D18. 2026-12-19 (M2a): the two fades
+
+- **Found:** the old app fades two ways, with different pixels for the same level.
+  1. The Bag: `MenuFade.apply`, plain code, the game's own palette blend on 5-bit
+     channels. It has a pixel reference now (71 pictures).
+  2. The battle picture, the party menu and the black screen: `MenuFade.paint`, an Android
+     `canvas.drawColor` of black or white with alpha `level * 255 / 16` over the finished
+     picture (SRC_OVER on a hardware canvas). No JVM test can produce these pixels, so
+     there is no pixel reference; the 34 overlay colours are in the reference as text.
+- **Options for the C side of 2:** (a) the same overlay, blended in `core/gfx` per channel
+  as `(dst * (255 - a) + src * a + 127) / 255`; (b) switch those screens to the game's
+  palette blend (`apply`).
+- **Chose:** (a). It keeps what the old app shows (to within the GPU's rounding of one
+  step per channel, which cannot be checked off the device), and (b) would be a change of
+  behaviour, which the translation rule forbids. The C test for it checks the formula and
+  the overlay colours, and is the "pixel test on both sides" of spec 8.1 as far as the
+  Kotlin side allows.
+- **Undo:** one function in `core/gfx`.
+
+## D19. 2026-12-19 (M2): names and places of the translated files
+
+- **Question:** the spec says "same files, same names" but `core/` so far uses lower-case
+  file names, and the spec's layout has no folder for the Kotlin packages `frontend` and
+  `screens`.
+- **Chose:** a translated file keeps its Kotlin file's name (`Gen3Game.kt` becomes
+  `Gen3Game.c` and `Gen3Game.h`), so the pair can be found and read side by side. Kotlin
+  package to folder: `gen3` and its sub-packages to `core/gen3/` (sub-folders kept),
+  `frontend` to `core/gen3/` as well, `emu/SplitGate` to `core/emu/`, `screens` to
+  `core/gfx/`. No new top-level folders beyond the spec's.
+- **Undo:** `git mv`.
+
+## D20. 2026-12-19 (M2a): things in the oracle that the spec drops
+
+- `TopScreenControllerTest`'s expected call logs contain `size(...)` and
+  `aspect(ORIGINAL)` calls, and `ScreenProfileTest` uses `emu/ScreenFit`; the spec drops
+  the aspect setting and does not list `ScreenFit`.
+- **Chose:** translate them as they are for now (the controller keeps making the calls, so
+  the 60,356 generated sequences match; the core's own implementation of a dropped call
+  does nothing). Deleting them waits for parity, as spec 2 says ("old code is deleted when
+  its replacement reaches parity").
+- No Kotlin test builds a picture for the Ruby / Sapphire band, `Gen3Bottom`,
+  `PartyScreen.draw` or `BagPanel.update`, so most of step F has no pixel oracle. Step F is
+  checked through `duo-run` pictures of the running game and by eye on the device instead.
+  This is the weakest part of the "every picture matches" gate and is said so in the final
+  report.
