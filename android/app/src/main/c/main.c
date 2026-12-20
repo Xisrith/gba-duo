@@ -390,6 +390,16 @@ static void take(bool playing) {
 	}
 }
 
+/* A new second of the stats line, from now. */
+static void stats_restart(int64_t now) {
+	g_stats.from = now;
+	g_stats.runs = 0;
+	g_stats.runMs = 0.0;
+	g_stats.runMsMax = 0.0;
+	g_stats.late = 0;
+	g_stats.bottomNew = 0;
+}
+
 /* Once a second while the game runs: the line milestone 5 measures by (android/README.md names its fields). */
 static void stats_log(int64_t now, double coreFps) {
 	if (now - g_stats.from < 1000000000LL) {
@@ -398,16 +408,11 @@ static void stats_log(int64_t now, double coreFps) {
 	double fps = g_stats.runs / ((double) (now - g_stats.from) / 1e9);
 	int underruns, queued, target;
 	audio_stats(&underruns, &queued, &target);
-	LOGI("stats: fps=%.2f speed=%.2f ff=%d run_avg_ms=%.3f run_max_ms=%.3f late=%u underruns=%d queued=%d target=%d "
-	     "top=%ux%u bottom_new=%u",
-	     fps, fps / coreFps, g_speed > 1 ? g_speed : 0, g_stats.runs ? g_stats.runMs / g_stats.runs : 0.0, g_stats.runMsMax,
+	LOGI("stats: frame=%u fps=%.2f speed=%.2f ff=%d run_avg_ms=%.3f run_max_ms=%.3f late=%u underruns=%d queued=%d "
+	     "target=%d top=%ux%u bottom_new=%u",
+	     g_frame, fps, fps / coreFps, g_speed > 1 ? g_speed : 0, g_stats.runs ? g_stats.runMs / g_stats.runs : 0.0, g_stats.runMsMax,
 	     g_stats.late, underruns, queued, target, g_stats.topW, g_stats.topH, g_stats.bottomNew);
-	g_stats.from = now;
-	g_stats.runs = 0;
-	g_stats.runMs = 0.0;
-	g_stats.runMsMax = 0.0;
-	g_stats.late = 0;
-	g_stats.bottomNew = 0;
+	stats_restart(now);
 }
 
 static void* emu_thread(void* unused) {
@@ -474,7 +479,7 @@ static void* emu_thread(void* unused) {
 			} else {
 				audio_start();
 				next = now_ns();
-				g_stats.from = next;
+				stats_restart(next);
 			}
 			pthread_cond_broadcast(&g_changed);
 		}

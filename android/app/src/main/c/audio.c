@@ -36,6 +36,7 @@ static int g_underruns;       /* times the speaker ran dry, since the app starte
 static double g_adjust;       /* the rate control's nudge, -MAX_DRIFT..MAX_DRIFT */
 static double g_level;        /* the queued frames, smoothed: what the rate control steers by */
 static int g_lastSpeed = 1;
+static int g_starting;        /* pushes left to wait for the stream's first silence to play down to the target; 0: playing */
 
 static int64_t now_ns(void) {
 	struct timespec time;
@@ -175,7 +176,7 @@ static void write_frames(const int16_t* frames, size_t count) {
 	}
 }
 
-/* Silence up to the target, so playback starts with its slack in place. */
+/* Silence: the stream's first filling, and its slack put back after it ran dry. */
 static void prime(int32_t frames) {
 	static const int16_t silence[512 * 2];
 	while (frames > 0) {
@@ -227,7 +228,9 @@ void audio_start(void) {
 	resampler_reset();
 	stretch_reset();
 	AAudioStream_requestStart(g_stream);
-	prime(g_target);
+	/* A stream on an AudioTrack only begins to play once its buffer has been full: filled with silence here. */
+	prime(g_capacity);
+	g_starting = 60;
 	g_level = g_target;
 	g_lastXRuns = AAudioStream_getXRunCount(g_stream); /* an empty moment while starting is not a stall */
 	LOGI("audio: %d Hz, burst %d, capacity %d, target %d frames", g_rate, AAudioStream_getFramesPerBurst(g_stream), g_capacity,
@@ -253,6 +256,17 @@ void audio_push(const int16_t* samples, size_t pairs, int speed) {
 		g_lastSpeed = speed;
 	}
 	int32_t before = queued();
+	if (g_starting) {
+		/* The silence audio_start filled the stream with plays down to the target first (a tenth of a second on the
+		 * Retroid): the game's sound of that moment is dropped, not queued behind it as latency that the rate control
+		 * would take many seconds to work off. Given up after a second, should the stream not play at all. */
+		if (before > g_target && --g_starting) {
+			return;
+		}
+		g_starting = 0;
+		g_level = before;
+		g_lastXRuns = AAudioStream_getXRunCount(g_stream);
+	}
 	int32_t xruns = AAudioStream_getXRunCount(g_stream);
 	bool ranDry = before <= 0 || xruns > g_lastXRuns;
 	if (ranDry) {
