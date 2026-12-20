@@ -34,6 +34,7 @@ static int32_t g_lastXRuns;
 static int64_t g_lastRaise;
 static int g_underruns;       /* times the speaker ran dry, since the app started */
 static double g_adjust;       /* the rate control's nudge, -MAX_DRIFT..MAX_DRIFT */
+static double g_level;        /* the queued frames, smoothed: what the rate control steers by */
 static int g_lastSpeed = 1;
 
 static int64_t now_ns(void) {
@@ -227,6 +228,7 @@ void audio_start(void) {
 	stretch_reset();
 	AAudioStream_requestStart(g_stream);
 	prime(g_target);
+	g_level = g_target;
 	g_lastXRuns = AAudioStream_getXRunCount(g_stream); /* an empty moment while starting is not a stall */
 	LOGI("audio: %d Hz, burst %d, capacity %d, target %d frames", g_rate, AAudioStream_getFramesPerBurst(g_stream), g_capacity,
 	     g_target);
@@ -281,8 +283,11 @@ void audio_push(const int16_t* samples, size_t pairs, int speed) {
 	if (!g_stream) {
 		return;
 	}
-	/* Below the target: produce a touch more; above it: a touch less. Proportional, capped at MAX_DRIFT, quantised. */
-	double error = (double) (g_target - queued()) / (double) g_target;
+	/* Below the target: produce a touch more; above it: a touch less. Proportional, capped at MAX_DRIFT, quantised. The
+	 * stream takes its frames a mixer period at a time (about one push's worth on the Retroid), so the count of queued
+	 * frames is a sawtooth: steered by its average over about a second, or the pitch would wobble with it. */
+	g_level += ((double) queued() - g_level) / 64.0;
+	double error = ((double) g_target - g_level) / (double) g_target;
 	error = error > 1.0 ? 1.0 : error < -1.0 ? -1.0 : error;
 	g_adjust = round(error * MAX_DRIFT * STEPS) / STEPS;
 }
