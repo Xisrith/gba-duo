@@ -5,7 +5,7 @@ project(duoboy VERSION 0.1.0 LANGUAGES C)
 
 set(DUO_TARGET "" CACHE STRING "The target to build: a file name in targets/, without .cmake")
 if(DUO_TARGET STREQUAL "" OR NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/targets/${DUO_TARGET}.cmake")
-    message(FATAL_ERROR "Set DUO_TARGET to a target in core/targets (desktop, android): -DDUO_TARGET=desktop")
+    message(FATAL_ERROR "Set DUO_TARGET to a target in core/targets (desktop, desktop-two, android): -DDUO_TARGET=desktop")
 endif()
 include("targets/${DUO_TARGET}.cmake")
 
@@ -13,6 +13,7 @@ set(DUO_DEFINITIONS
     DUO_OUTPUT=DUO_OUTPUT_${DUO_OUTPUT}
     DUO_SCREENS=DUO_SCREENS_${DUO_SCREENS}
     DUO_BATTLE_WIDE=${DUO_BATTLE_WIDE}
+    DUO_TEST_DRIVER=${DUO_TEST_DRIVER}
     DUO_VERSION="${PROJECT_VERSION}")
 if(DUO_SCREENS STREQUAL "FIXED")
     list(APPEND DUO_DEFINITIONS
@@ -96,7 +97,12 @@ get_target_property(MGBA_TARGET_DEFINITIONS mgba COMPILE_DEFINITIONS)
 
 add_library(duoboy_libretro SHARED
     emu/emu.c
+    emu/picture.c
     libretro/libretro.c)
+if(DUO_BATTLE_WIDE)
+    # Kept from the old app as it is (app/src/main/cpp/battle_top.c): its own style, its own comments.
+    target_sources(duoboy_libretro PRIVATE emu/battle_top.c)
+endif()
 set_target_properties(duoboy_libretro PROPERTIES
     PREFIX ""
     C_STANDARD 11
@@ -109,12 +115,19 @@ target_compile_definitions(duoboy_libretro PRIVATE
     ${MGBA_DIRECTORY_DEFINITIONS}
     ${MGBA_TARGET_DEFINITIONS})
 target_include_directories(duoboy_libretro PRIVATE include targets emu)
+if(DUO_TEST_DRIVER)
+    # The test entry's header: for duo-run and the tests alone.
+    target_include_directories(duoboy_libretro PRIVATE tests)
+endif()
 # libretro.h is mGBA's copy. SYSTEM: no warnings from engine/ headers.
 target_include_directories(duoboy_libretro SYSTEM PRIVATE
     "${MGBA_DIR}/include"
     "${MGBA_DIR}/src/platform/libretro"
     "${CMAKE_CURRENT_BINARY_DIR}/mgba/include")
 target_link_libraries(duoboy_libretro PRIVATE mgba)
+if(NOT WIN32)
+    target_link_libraries(duoboy_libretro PRIVATE m)
+endif()
 if(MINGW)
     # No MinGW runtime DLLs: the core loads from any frontend without PATH set up.
     target_link_options(duoboy_libretro PRIVATE -static)
@@ -126,7 +139,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_executable(duo-run tools/duo-run/duo_run.c)
     set_target_properties(duo-run PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_compile_options(duo-run PRIVATE -Wall -Wextra)
-    target_include_directories(duo-run PRIVATE include)
+    target_include_directories(duo-run PRIVATE include tests)
     target_include_directories(duo-run SYSTEM PRIVATE "${MGBA_DIR}/src/platform/libretro")
     target_link_libraries(duo-run PRIVATE ${CMAKE_DL_LIBS})
     if(MINGW)

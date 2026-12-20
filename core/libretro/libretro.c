@@ -7,7 +7,10 @@
 /* duoboy's libretro entry points. Started from mGBA 0.10.5's src/platform/libretro/libretro.c, with these changes:
  * no core options (the core never asks the frontend for a variable; every value is fixed in code or by the
  * target's compile definitions), GBA only, XRGB8888 only, the in-game save read and written by the core in the
- * frontend's save directory, and no cheats, rumble, sensors, camera, BIOS file or memory maps. */
+ * frontend's save directory, and no cheats, rumble, sensors, camera, BIOS file or memory maps.
+ *
+ * retro_run is the per-frame flow of spec 6.5; its last step, how the two pictures leave the core, is chosen here
+ * by the preprocessor (DUO_OUTPUT). */
 #include <libretro.h>
 
 #include "duo_target.h"
@@ -19,24 +22,57 @@
 #if DUO_SCREENS == DUO_SCREENS_RUNTIME
 #include "duo_screens.h"
 #endif
+#if DUO_TEST_DRIVER
+#include "duo_test.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
 
 #define SAVE_PATH_MAX 1024
 
-/* The standard frame. STACKED: the top canvas above the bottom canvas, each centred in the wider of the two.
- * TWO_FRAME: the top picture alone, which the frontend centres on its top canvas. */
-#if DUO_OUTPUT == DUO_OUTPUT_STACKED
-#define OUT_W (DUO_TOP_W > DUO_BOTTOM_W ? DUO_TOP_W : DUO_BOTTOM_W)
-#define OUT_H (DUO_TOP_H + DUO_BOTTOM_H)
-#define GAME_X ((OUT_W - EMU_FRAME_W) / 2)
-#define GAME_Y ((DUO_TOP_H - EMU_FRAME_H) / 2)
+/* ---- the two canvases, in game pixels ---- */
+
+#if DUO_SCREENS == DUO_SCREENS_FIXED
+#define TOP_W DUO_TOP_W
+#define TOP_H DUO_TOP_H
+#define BOTTOM_W DUO_BOTTOM_W
+#define BOTTOM_H DUO_BOTTOM_H
+#define BOTTOM_MAX_W DUO_BOTTOM_W
+#define BOTTOM_MAX_H DUO_BOTTOM_H
 #else
-#define OUT_W EMU_FRAME_W
-#define OUT_H EMU_FRAME_H
-#define GAME_X 0
-#define GAME_Y 0
+/* Until the frontend pushes them (retro_duo_set_screens): a top canvas of the game's frame and no bottom screen. The
+ * top canvas's height is not kept: no picture is taller than the game's frame, which every top canvas holds. */
+static unsigned g_topW = FRAME_W;
+static unsigned g_bottomW;
+static unsigned g_bottomH;
+#define TOP_W g_topW
+#define BOTTOM_W g_bottomW
+#define BOTTOM_H g_bottomH
+#define BOTTOM_MAX_W DUO_BOTTOM_MAX_W
+#define BOTTOM_MAX_H DUO_BOTTOM_MAX_H
+#endif
+
+/* ---- where the two pictures are put together ---- */
+
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
+/* The standard frame: the top canvas above the bottom canvas, each centred in the wider of the two. */
+#define OUT_W (TOP_W > BOTTOM_W ? TOP_W : BOTTOM_W)
+#define OUT_H (TOP_H + BOTTOM_H)
+static uint32_t g_out[OUT_W * OUT_H]; /* XRGB8888; what neither picture covers stays black */
+static unsigned g_stackedW;           /* the size of the top picture now in g_out */
+static unsigned g_stackedH;
+/* The bottom canvas is part of the standard frame. */
+#define BOTTOM_PIXELS (g_out + TOP_H * OUT_W + (OUT_W - BOTTOM_W) / 2)
+#define BOTTOM_STRIDE OUT_W
+#else
+/* The standard frame is the top picture as it lies in core/emu, which the frontend centres on its top canvas. The
+ * bottom canvas has a buffer of its own, BOTTOM_W pixels to a row. */
+static uint32_t g_bottom[BOTTOM_MAX_W * BOTTOM_MAX_H]; /* XRGB8888 */
+static retro_duo_refresh_t g_bottomRefresh;
+static bool g_bottomSent; /* the frontend has the canvas as it is now but for what the last painting changed */
+#define BOTTOM_PIXELS g_bottom
+#define BOTTOM_STRIDE BOTTOM_W
 #endif
 
 static retro_environment_t g_environment;
@@ -47,7 +83,6 @@ static retro_input_state_t g_input;
 static retro_log_printf_t g_log;
 
 static bool g_bitmasks;
-static uint32_t g_out[OUT_W * OUT_H]; /* XRGB8888; what the game does not cover stays black */
 static int16_t g_audio[EMU_AUDIO_MAX * 2];
 
 /* libretro's joypad button for each GBA key, in the order of the GBA's key bits (emu.h). */
@@ -72,23 +107,64 @@ static void log_emu(int level, const char* message) {
 }
 
 #if DUO_OUTPUT == DUO_OUTPUT_TWO_FRAME
-/* Milestone 0 keeps the callback and never calls it: there is no bottom picture yet. */
-static retro_duo_refresh_t g_bottomRefresh;
-
 RETRO_API void retro_duo_set_bottom_refresh(retro_duo_refresh_t cb) {
 	g_bottomRefresh = cb;
+	g_bottomSent = false;
 }
 #endif
 
 #if DUO_SCREENS == DUO_SCREENS_RUNTIME
-/* Milestone 0 keeps the sizes and does nothing with them: the top picture is the game's frame, whole. */
-static unsigned g_screens[4];
-
 RETRO_API void retro_duo_set_screens(unsigned top_w, unsigned top_h, unsigned bottom_w, unsigned bottom_h) {
-	g_screens[0] = top_w;
-	g_screens[1] = top_h;
-	g_screens[2] = bottom_w;
-	g_screens[3] = bottom_h;
+	(void) top_h;
+	g_topW = top_w < FRAME_W ? FRAME_W : top_w;
+	if (!bottom_w || !bottom_h) {
+		bottom_w = 0;
+		bottom_h = 0;
+	}
+	if (bottom_w > BOTTOM_MAX_W) {
+		bottom_w = BOTTOM_MAX_W;
+	}
+	if (bottom_h > BOTTOM_MAX_H) {
+		bottom_h = BOTTOM_MAX_H;
+	}
+	if (bottom_w != g_bottomW || bottom_h != g_bottomH) {
+		g_bottomW = bottom_w;
+		g_bottomH = bottom_h;
+		/* A canvas of another shape: black until the next frame paints it, and sent whole then. */
+		memset(g_bottom, 0, (size_t) bottom_w * bottom_h * sizeof(*g_bottom));
+		g_bottomSent = false;
+	}
+}
+#endif
+
+#if DUO_TEST_DRIVER
+/* TEST ONLY (tests/duo_test.h): duo-run makes the picture paths' calls through this until the Gen III frontend makes
+ * them from inside retro_run. Compiled in by the desktop targets alone. */
+RETRO_API int retro_duo_test(unsigned op, int a, int b, int c) {
+	switch (op) {
+	case DUO_TEST_SET_SPLIT:
+		return (int) emu_set_split(a, b);
+	case DUO_TEST_SET_BATTLE_TOP:
+		emu_set_battle_top(a, b, c);
+		return 0;
+	case DUO_TEST_SET_MIRROR:
+		emu_set_mirror(a != 0);
+		return 0;
+	case DUO_TEST_HOLD_TOP:
+		emu_hold_top(a != 0);
+		return 0;
+	case DUO_TEST_KEEP_TOP:
+		emu_keep_top();
+		return 0;
+	case DUO_TEST_SPLIT_ON:
+		return emu_split_on();
+	case DUO_TEST_VIDEO_WIDTH:
+		return (int) emu_video_width();
+	case DUO_TEST_VIDEO_HEIGHT:
+		return (int) emu_video_height();
+	default:
+		return -1;
+	}
 }
 #endif
 
@@ -130,11 +206,25 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info) {
 }
 
 RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info) {
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
 	info->geometry.base_width = OUT_W;
 	info->geometry.base_height = OUT_H;
 	info->geometry.max_width = OUT_W;
 	info->geometry.max_height = OUT_H;
 	info->geometry.aspect_ratio = (float) OUT_W / (float) OUT_H;
+#else
+	/* The top picture changes size from frame to frame with no SET_GEOMETRY (duo.h's rule 2), up to the widest the
+	 * target makes: a RUNTIME target's top canvas can grow after this call, so it counts as wide enough for any. */
+	info->geometry.base_width = FRAME_W;
+	info->geometry.base_height = FRAME_H;
+#if DUO_SCREENS == DUO_SCREENS_FIXED
+	info->geometry.max_width = EMU_PICTURE_W < TOP_W ? EMU_PICTURE_W : TOP_W;
+#else
+	info->geometry.max_width = EMU_PICTURE_W;
+#endif
+	info->geometry.max_height = EMU_PICTURE_H;
+	info->geometry.aspect_ratio = (float) FRAME_W / (float) FRAME_H;
+#endif
 	info->timing.fps = emu_fps();
 	info->timing.sample_rate = EMU_SAMPLE_RATE;
 }
@@ -204,7 +294,14 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 	};
 	g_environment(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, descriptors);
 
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
 	memset(g_out, 0, sizeof(g_out));
+	g_stackedW = 0;
+	g_stackedH = 0;
+#else
+	memset(g_bottom, 0, (size_t) BOTTOM_W * BOTTOM_H * sizeof(*g_bottom));
+	g_bottomSent = false;
+#endif
 	return true;
 }
 
@@ -238,25 +335,98 @@ static uint16_t read_keys(void) {
 	return keys;
 }
 
-/* The game's frame into the standard frame, from mGBA's 0x00BBGGRR to XRGB8888. */
-static void compose_top(void) {
-	const uint32_t* from = emu_frame();
-	uint32_t* to = g_out + GAME_Y * OUT_W + GAME_X;
-	for (unsigned y = 0; y < EMU_FRAME_H; ++y) {
-		for (unsigned x = 0; x < EMU_FRAME_W; ++x) {
-			uint32_t pixel = from[x];
-			to[x] = (pixel & 0x0000FF00) | ((pixel & 0x000000FF) << 16) | ((pixel & 0x00FF0000) >> 16);
+/* Whether there is a bottom screen to cut the frame to: a canvas, and a way for its picture to leave the core. */
+static bool has_bottom(void) {
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
+	return true;
+#else
+	return g_bottomRefresh && BOTTOM_W && BOTTOM_H;
+#endif
+}
+
+/* PLACEHOLDER for milestone 1: the Gen III frontend's painters (milestone 3) take this one function's place.
+ *
+ * Paints the bottom canvas and returns whether any of its pixels changed. Until the real painters exist it shows
+ * what core/emu cut for the bottom screen, unscaled and centred, the rest black: while split the band, while mirrored
+ * the whole frame, else nothing. A canvas smaller than the band shows the band's middle. */
+static bool paint_bottom(void) {
+	unsigned rows;
+	const uint32_t* band = emu_band(&rows);
+	int x0 = ((int) BOTTOM_W - FRAME_W) / 2; /* where the band's first column and row fall on the canvas */
+	int y0 = ((int) BOTTOM_H - (int) rows) / 2;
+	int left = x0 < 0 ? 0 : x0; /* the canvas's columns [left, right) show the band */
+	int right = x0 + FRAME_W < (int) BOTTOM_W ? x0 + FRAME_W : (int) BOTTOM_W;
+	size_t rowBytes = (size_t) BOTTOM_W * sizeof(uint32_t);
+	bool changed = false;
+	uint32_t row[BOTTOM_MAX_W];
+	for (unsigned y = 0; y < BOTTOM_H; ++y) {
+		int from = (int) y - y0;
+		memset(row, 0, rowBytes);
+		if (band && from >= 0 && from < (int) rows) {
+			memcpy(row + left, band + from * FRAME_W + (left - x0), (size_t) (right - left) * sizeof(uint32_t));
 		}
-		from += EMU_FRAME_W;
-		to += OUT_W;
+		uint32_t* to = BOTTOM_PIXELS + (size_t) y * BOTTOM_STRIDE;
+		if (memcmp(to, row, rowBytes) != 0) {
+			memcpy(to, row, rowBytes);
+			changed = true;
+		}
 	}
+	return changed;
 }
 
 RETRO_API void retro_run(void) {
 	g_inputPoll();
+
+	/* 1. One mGBA frame into the stage buffer. */
 	emu_run(read_keys());
-	compose_top();
+
+	/* 2 and 3. The Gen III frontend reads the game's memory and asks core/emu for a split, a mirror or a hold
+	 * (emu.h), steadied over frames. It does not exist before milestones 2 and 3: until then only the test entry
+	 * above makes those calls, between two retro_run calls. */
+	if (!has_bottom()) {
+		/* Without a bottom screen the game is whole on the top and nothing is cut (spec 6.6), whatever was asked
+		 * for. The hold and the mirror first: a split does not end under them. */
+		emu_hold_top(false);
+		emu_set_mirror(false);
+		emu_set_split(0, 0);
+	}
+
+	/* 4. The top picture (plain, split, held or widened) and the band. */
+	emu_compose();
+	unsigned width = emu_video_width();
+	unsigned height = emu_video_height();
+	/* The widened battle picture is capped to the top canvas's width (spec 6.6): its middle columns are shown. */
+	unsigned shown = width < TOP_W ? width : TOP_W;
+	const uint32_t* top = emu_picture() + (width - shown) / 2;
+
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
+	/* 5. The bottom canvas, where it lies in the standard frame. */
+	paint_bottom();
+
+	/* 6. The top picture centred on the top canvas, above the bottom canvas, in the one frame. */
+	if (width != g_stackedW || height != g_stackedH) {
+		memset(g_out, 0, (size_t) TOP_H * OUT_W * sizeof(*g_out)); /* a picture of another size: black around it */
+		g_stackedW = width;
+		g_stackedH = height;
+	}
+	uint32_t* to = g_out + (size_t) ((TOP_H - height) / 2) * OUT_W + (OUT_W - shown) / 2;
+	for (unsigned y = 0; y < height; ++y) {
+		memcpy(to, top, (size_t) shown * sizeof(*to));
+		top += width;
+		to += OUT_W;
+	}
 	g_video(g_out, OUT_W, OUT_H, OUT_W * sizeof(*g_out));
+#else
+	if (has_bottom()) {
+		/* 5. The bottom canvas. */
+		bool changed = paint_bottom();
+
+		/* 6. The bottom frame, or NULL for the picture the frontend already has, before the top frame. */
+		g_bottomRefresh(changed || !g_bottomSent ? g_bottom : NULL, BOTTOM_W, BOTTOM_H, BOTTOM_W * sizeof(*g_bottom));
+		g_bottomSent = true;
+	}
+	g_video(top, shown, height, width * sizeof(*top));
+#endif
 
 	size_t pairs = emu_audio(g_audio);
 	if (pairs) {

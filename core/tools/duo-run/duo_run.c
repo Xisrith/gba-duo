@@ -1,11 +1,17 @@
 /* duo-run: a headless libretro frontend for the duoboy core's tests and captures. Loads the built core, loads a
- * ROM (and a state), presses scripted keys, runs frames, writes pictures, prints CRCs, timings and memory.
- * Run it without arguments for the options. */
+ * ROM (and a state), presses scripted keys, runs frames, writes the top and bottom pictures, prints CRCs, timings and
+ * memory. It takes both outputs of the core: the two frames of duo.h (whose rules it checks on every frame) and the
+ * one stacked frame, and with --screens shows either as the same two canvases. Run it without arguments for the
+ * options. */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #endif
 
 #include <libretro.h>
+
+#include "duo.h"
+#include "duo_screens.h"
+#include "duo_test.h"
 
 #include <stdarg.h>
 #include <stdbool.h>
@@ -178,10 +184,82 @@ static unsigned g_optionCalls;      /* times the core asked about core options: 
 
 static int16_t g_keys;              /* held this frame: one bit per RETRO_DEVICE_ID_JOYPAD_* */
 
-static uint32_t* g_frame;           /* a copy of the last video frame, XRGB8888, g_frameW to a row */
-static unsigned g_frameW;
-static unsigned g_frameH;
 static unsigned long long g_audioPairs;
+
+/* A picture: XRGB8888, w pixels to a row. */
+struct Picture {
+	uint32_t* pixels;
+	unsigned w;
+	unsigned h;
+	bool have; /* it holds a picture */
+};
+
+/* What the core gives: the standard video frame, and from a two-frame core the bottom frame (the last one that was
+ * not NULL). */
+static struct Picture g_frame;
+static struct Picture g_bottomFrame;
+
+/* --screens: the two canvases in game pixels (bottom 0x0: no bottom screen), and the pictures made of what the core
+ * gives: the top canvas, the bottom canvas, and both as a stacked frame lays them out. */
+static bool g_screens;
+static unsigned g_topW, g_topH, g_bottomW, g_bottomH;
+static struct Picture g_top;
+static struct Picture g_bottom;
+static struct Picture g_stacked;
+static unsigned g_canvasesRun; /* the retro_run call they were made after (0: never) */
+
+/* A two-frame core (it exports retro_duo_set_bottom_refresh), and its frames checked against duo.h's rules. */
+static bool g_twoFrame;
+static bool g_inRun;
+static unsigned g_videoCalls;  /* in this retro_run */
+static unsigned g_bottomCalls; /* in this retro_run */
+static unsigned g_bottomNew;   /* bottom frames with a picture */
+static unsigned g_bottomSame;  /* of those, pictures that were the one before, pixel for pixel */
+static unsigned g_bottomNull;  /* bottom frames that were NULL */
+static unsigned g_bottomNone;  /* retro_run calls without a bottom frame */
+
+static double g_runMs;
+static double g_runMsMax;
+static unsigned g_runs;
+
+static void picture_size(struct Picture* picture, unsigned w, unsigned h) {
+	if (!picture->pixels || w != picture->w || h != picture->h) {
+		free(picture->pixels);
+		picture->pixels = malloc(((size_t) w * h + 1) * sizeof(*picture->pixels));
+		if (!picture->pixels) {
+			fail("out of memory");
+		}
+		picture->w = w;
+		picture->h = h;
+	}
+	picture->have = true;
+}
+
+static void picture_black(struct Picture* picture, unsigned w, unsigned h) {
+	picture_size(picture, w, h);
+	memset(picture->pixels, 0, (size_t) w * h * sizeof(*picture->pixels));
+}
+
+/* The w x h pixels at data (pitch bytes to a row) into the picture, which gets that size. */
+static void picture_take(struct Picture* picture, const void* data, unsigned w, unsigned h, size_t pitch) {
+	picture_size(picture, w, h);
+	for (unsigned y = 0; y < h; ++y) {
+		memcpy(picture->pixels + (size_t) y * w, (const uint8_t*) data + y * pitch, (size_t) w * sizeof(*picture->pixels));
+	}
+}
+
+/* from's rectangle (fromX, fromY, w, h) into to at (x, y); both must hold it. */
+static void picture_paste(struct Picture* to, unsigned x, unsigned y, const struct Picture* from, unsigned fromX,
+                          unsigned fromY, unsigned w, unsigned h) {
+	if (x + w > to->w || y + h > to->h || fromX + w > from->w || fromY + h > from->h) {
+		fail("a %ux%u rectangle does not fit: from %ux%u at %u,%u to %ux%u at %u,%u", w, h, from->w, from->h, fromX,
+		     fromY, to->w, to->h, x, y);
+	}
+	for (unsigned row = 0; row < h; ++row) {
+		memcpy(to->pixels + (size_t) (y + row) * to->w + x, from->pixels + (size_t) (fromY + row) * from->w + fromX,
+		       (size_t) w * sizeof(*to->pixels));
+	}
+}
 
 static void log_print(enum retro_log_level level, const char* format, ...) {
 	static const char* const names[] = { "debug", "info", "warn", "error" };
@@ -226,21 +304,44 @@ static bool environment(unsigned command, void* data) {
 }
 
 static void video_refresh(const void* data, unsigned width, unsigned height, size_t pitch) {
+	++g_videoCalls;
 	if (!data) {
 		return; /* the same picture as the last frame */
 	}
-	if (width != g_frameW || height != g_frameH) {
-		free(g_frame);
-		g_frame = malloc((size_t) width * height * sizeof(*g_frame));
-		if (!g_frame) {
-			fail("out of memory");
+	picture_take(&g_frame, data, width, height, pitch);
+}
+
+/* duo.h's bottom frame, checked against its rule 3: at most once per retro_run, before the standard video callback
+ * of that run, always exactly the bottom canvas, or NULL for unchanged. */
+static void bottom_refresh(const void* data, unsigned width, unsigned height, size_t pitch) {
+	if (!g_inRun) {
+		fail("a bottom frame outside retro_run");
+	}
+	if (g_videoCalls) {
+		fail("a bottom frame after the video frame of the same retro_run");
+	}
+	if (g_bottomCalls++) {
+		fail("two bottom frames in one retro_run");
+	}
+	if (g_screens && (width != g_bottomW || height != g_bottomH)) {
+		fail("a %ux%u bottom frame; the bottom canvas is %ux%u", width, height, g_bottomW, g_bottomH);
+	}
+	bool sameSize = g_bottomFrame.have && width == g_bottomFrame.w && height == g_bottomFrame.h;
+	if (!data) {
+		if (!sameSize) {
+			fail("a NULL bottom frame (%ux%u) with no picture of that size before it", width, height);
 		}
-		g_frameW = width;
-		g_frameH = height;
+		++g_bottomNull;
+		return;
 	}
-	for (unsigned y = 0; y < height; ++y) {
-		memcpy(g_frame + (size_t) y * width, (const uint8_t*) data + y * pitch, (size_t) width * sizeof(*g_frame));
+	bool same = sameSize;
+	for (unsigned y = 0; same && y < height; ++y) {
+		same = memcmp(g_bottomFrame.pixels + (size_t) y * width, (const uint8_t*) data + y * pitch,
+		              (size_t) width * sizeof(uint32_t)) == 0;
 	}
+	g_bottomSame += same;
+	++g_bottomNew;
+	picture_take(&g_bottomFrame, data, width, height, pitch);
 }
 
 static void audio_sample(int16_t left, int16_t right) {
@@ -435,10 +536,10 @@ static uint32_t crc32_update(uint32_t crc, const void* data, size_t size) {
 	return ~crc;
 }
 
-/* The frame's CRC32: its pixels as 0x00RRGGBB values, low byte first, row by row from the top. */
-static uint32_t frame_crc(uint32_t crc) {
-	for (size_t i = 0; i < (size_t) g_frameW * g_frameH; ++i) {
-		uint32_t pixel = g_frame[i] & 0x00FFFFFF;
+/* A picture's CRC32: its pixels as 0x00RRGGBB values, low byte first, row by row from the top. */
+static uint32_t picture_crc(uint32_t crc, const struct Picture* picture) {
+	for (size_t i = 0; i < (size_t) picture->w * picture->h; ++i) {
+		uint32_t pixel = picture->pixels[i] & 0x00FFFFFF;
 		uint8_t bytes[4] = { (uint8_t) pixel, (uint8_t) (pixel >> 8), (uint8_t) (pixel >> 16), 0 };
 		crc = crc32_update(crc, bytes, sizeof(bytes));
 	}
@@ -450,14 +551,14 @@ static int pixel_compare(const void* a, const void* b) {
 	return left < right ? -1 : left > right;
 }
 
-static unsigned frame_colors(void) {
-	size_t count = (size_t) g_frameW * g_frameH;
-	uint32_t* sorted = malloc(count * sizeof(*sorted));
+static unsigned picture_colors(const struct Picture* picture) {
+	size_t count = (size_t) picture->w * picture->h;
+	uint32_t* sorted = malloc((count + 1) * sizeof(*sorted));
 	if (!sorted) {
 		fail("out of memory");
 	}
 	for (size_t i = 0; i < count; ++i) {
-		sorted[i] = g_frame[i] & 0x00FFFFFF;
+		sorted[i] = picture->pixels[i] & 0x00FFFFFF;
 	}
 	qsort(sorted, count, sizeof(*sorted), pixel_compare);
 	unsigned colors = count ? 1 : 0;
@@ -483,9 +584,9 @@ static void put32be(uint8_t* to, uint32_t value) {
 }
 
 /* A 24-bit BMP, rows from the bottom up, each padded to 4 bytes. */
-static void frame_write_bmp(const char* path) {
-	size_t rowBytes = ((size_t) g_frameW * 3 + 3) & ~(size_t) 3;
-	size_t size = 54 + rowBytes * g_frameH;
+static void picture_write_bmp(const struct Picture* picture, const char* path) {
+	size_t rowBytes = ((size_t) picture->w * 3 + 3) & ~(size_t) 3;
+	size_t size = 54 + rowBytes * picture->h;
 	uint8_t* file = calloc(1, size);
 	if (!file) {
 		fail("out of memory");
@@ -495,15 +596,15 @@ static void frame_write_bmp(const char* path) {
 	put32le(file + 2, (uint32_t) size);
 	put32le(file + 10, 54);
 	put32le(file + 14, 40);
-	put32le(file + 18, g_frameW);
-	put32le(file + 22, g_frameH);
+	put32le(file + 18, picture->w);
+	put32le(file + 22, picture->h);
 	file[26] = 1;
 	file[28] = 24;
-	put32le(file + 34, (uint32_t) (rowBytes * g_frameH));
-	for (unsigned y = 0; y < g_frameH; ++y) {
-		uint8_t* row = file + 54 + rowBytes * (g_frameH - 1 - y);
-		for (unsigned x = 0; x < g_frameW; ++x) {
-			uint32_t pixel = g_frame[(size_t) y * g_frameW + x];
+	put32le(file + 34, (uint32_t) (rowBytes * picture->h));
+	for (unsigned y = 0; y < picture->h; ++y) {
+		uint8_t* row = file + 54 + rowBytes * (picture->h - 1 - y);
+		for (unsigned x = 0; x < picture->w; ++x) {
+			uint32_t pixel = picture->pixels[(size_t) y * picture->w + x];
 			row[x * 3] = (uint8_t) pixel;
 			row[x * 3 + 1] = (uint8_t) (pixel >> 8);
 			row[x * 3 + 2] = (uint8_t) (pixel >> 16);
@@ -524,9 +625,9 @@ static uint8_t* png_chunk(uint8_t* to, const char* type, const uint8_t* data, si
 }
 
 /* An 8-bit RGB PNG whose pixel data is stored, not compressed: no zlib needed to write it. */
-static void frame_write_png(const char* path) {
-	size_t rowBytes = 1 + (size_t) g_frameW * 3;
-	size_t rawSize = rowBytes * g_frameH;
+static void picture_write_png(const struct Picture* picture, const char* path) {
+	size_t rowBytes = 1 + (size_t) picture->w * 3;
+	size_t rawSize = rowBytes * picture->h;
 	size_t blocks = (rawSize + 65534) / 65535;
 	size_t streamSize = 2 + blocks * 5 + rawSize + 4;
 	uint8_t* raw = malloc(rawSize);
@@ -536,11 +637,11 @@ static void frame_write_png(const char* path) {
 		fail("out of memory");
 	}
 	uint32_t adlerA = 1, adlerB = 0;
-	for (unsigned y = 0; y < g_frameH; ++y) {
+	for (unsigned y = 0; y < picture->h; ++y) {
 		uint8_t* row = raw + rowBytes * y;
 		row[0] = 0;
-		for (unsigned x = 0; x < g_frameW; ++x) {
-			uint32_t pixel = g_frame[(size_t) y * g_frameW + x];
+		for (unsigned x = 0; x < picture->w; ++x) {
+			uint32_t pixel = picture->pixels[(size_t) y * picture->w + x];
 			row[1 + x * 3] = (uint8_t) (pixel >> 16);
 			row[2 + x * 3] = (uint8_t) (pixel >> 8);
 			row[3 + x * 3] = (uint8_t) pixel;
@@ -566,8 +667,8 @@ static void frame_write_png(const char* path) {
 	put32be(to, (adlerB << 16) | adlerA);
 
 	uint8_t header[13] = { 0 };
-	put32be(header, g_frameW);
-	put32be(header + 4, g_frameH);
+	put32be(header, picture->w);
+	put32be(header + 4, picture->h);
 	header[8] = 8; /* bits a channel */
 	header[9] = 2; /* RGB */
 	memcpy(file, "\x89PNG\r\n\x1a\n", 8);
@@ -580,52 +681,205 @@ static void frame_write_png(const char* path) {
 	free(file);
 }
 
-static void frame_write(const char* path) {
+static void picture_write(const struct Picture* picture, const char* path) {
 	const char* extension = strrchr(path, '.');
-	if (!g_frame) {
-		fail("no video frame to write to %s", path);
-	}
 	if (extension && strcmp(extension, ".bmp") == 0) {
-		frame_write_bmp(path);
+		picture_write_bmp(picture, path);
 	} else if (extension && strcmp(extension, ".png") == 0) {
-		frame_write_png(path);
+		picture_write_png(picture, path);
 	} else {
 		fail("%s: a picture is written as .bmp or .png", path);
 	}
 }
 
+/* ---- the two canvases ---- */
+
+/* --screens: the top canvas, the bottom canvas and the stacked frame, of what the core gave in the last retro_run.
+ * A two-frame core: the top frame centred on the top canvas, as a frontend does, the bottom frame as it is, and both
+ * laid out as a stacked core does (the top canvas above the bottom canvas, each centred in the wider of the two).
+ * A stacked core: its frame, and the two canvases cut out of it. */
+static void canvases_make(void) {
+	if (!g_screens) {
+		fail("the top and bottom pictures need --screens");
+	}
+	if (g_canvasesRun == g_runs) {
+		return;
+	}
+	g_canvasesRun = g_runs;
+	bool bottom = g_bottomW && g_bottomH;
+	unsigned stackedW = g_topW > g_bottomW ? g_topW : g_bottomW;
+	unsigned stackedH = g_topH + g_bottomH;
+	unsigned topX = (stackedW - g_topW) / 2;
+	unsigned bottomX = (stackedW - g_bottomW) / 2;
+	g_bottom.have = false;
+	if (g_twoFrame) {
+		if (g_frame.w > g_topW || g_frame.h > g_topH) {
+			fail("a %ux%u top frame; the top canvas is %ux%u", g_frame.w, g_frame.h, g_topW, g_topH);
+		}
+		picture_black(&g_top, g_topW, g_topH);
+		picture_paste(&g_top, (g_topW - g_frame.w) / 2, (g_topH - g_frame.h) / 2, &g_frame, 0, 0, g_frame.w, g_frame.h);
+		picture_black(&g_stacked, stackedW, stackedH);
+		picture_paste(&g_stacked, topX, 0, &g_top, 0, 0, g_topW, g_topH);
+		if (bottom) {
+			if (!g_bottomFrame.have) {
+				fail("the core gave no bottom frame");
+			}
+			picture_size(&g_bottom, g_bottomW, g_bottomH);
+			picture_paste(&g_bottom, 0, 0, &g_bottomFrame, 0, 0, g_bottomW, g_bottomH);
+			picture_paste(&g_stacked, bottomX, g_topH, &g_bottom, 0, 0, g_bottomW, g_bottomH);
+		}
+	} else {
+		if (g_frame.w != stackedW || g_frame.h != stackedH) {
+			fail("a %ux%u frame; --screens makes a stacked frame %ux%u", g_frame.w, g_frame.h, stackedW, stackedH);
+		}
+		picture_size(&g_stacked, stackedW, stackedH);
+		picture_paste(&g_stacked, 0, 0, &g_frame, 0, 0, stackedW, stackedH);
+		picture_size(&g_top, g_topW, g_topH);
+		picture_paste(&g_top, 0, 0, &g_frame, topX, 0, g_topW, g_topH);
+		if (bottom) {
+			picture_size(&g_bottom, g_bottomW, g_bottomH);
+			picture_paste(&g_bottom, 0, 0, &g_frame, bottomX, g_topH, g_bottomW, g_bottomH);
+		}
+	}
+}
+
+/* The picture of this name after the last retro_run: "frame" (the standard video frame as the core gave it), or with
+ * --screens "top", "bottom" (not there without a bottom screen: have is false) and "stacked". */
+static const struct Picture* picture_named(const char* name) {
+	if (strcmp(name, "frame") == 0) {
+		return &g_frame;
+	}
+	const struct Picture* picture = strcmp(name, "top") == 0 ? &g_top : strcmp(name, "bottom") == 0 ? &g_bottom :
+	                                strcmp(name, "stacked") == 0 ? &g_stacked : NULL;
+	if (!picture) {
+		fail("no picture named \"%s\" (frame, top, bottom, stacked)", name);
+	}
+	canvases_make();
+	return picture;
+}
+
+/* ---- the test entry's calls (tests/duo_test.h), by frame ---- */
+
+struct Op {
+	unsigned frame; /* made before this frame is run */
+	unsigned op;
+	int a, b, c;
+	char text[40];
+};
+
+#define OPS_MAX 256
+static struct Op g_ops[OPS_MAX];
+static unsigned g_opCount;
+static int (*g_test)(unsigned op, int a, int b, int c);
+
+/* One call: FRAME:NAME[=A[,B[,C]]]. */
+static void op_parse(const char* text, size_t length) {
+	static const struct {
+		const char* name;
+		unsigned op;
+		int least, most; /* how many numbers it takes */
+	} ops[] = {
+		{ "split", DUO_TEST_SET_SPLIT, 1, 2 },   { "battle", DUO_TEST_SET_BATTLE_TOP, 1, 3 },
+		{ "mirror", DUO_TEST_SET_MIRROR, 1, 1 }, { "hold", DUO_TEST_HOLD_TOP, 1, 1 },
+		{ "keep", DUO_TEST_KEEP_TOP, 0, 0 },
+	};
+	char call[64];
+	if (g_opCount == OPS_MAX) {
+		fail("more than %d --ops calls", OPS_MAX);
+	}
+	struct Op* to = &g_ops[g_opCount++];
+	memset(to, 0, sizeof(*to));
+	char name[16] = "";
+	int numbers = 0;
+	int end = 0;
+	bool good = length < sizeof(call);
+	if (good) {
+		memcpy(call, text, length);
+		call[length] = '\0';
+		good = sscanf(call, "%u:%39s", &to->frame, to->text) == 2 && to->frame &&
+		       sscanf(to->text, "%15[a-z]%n", name, &end) == 1;
+	}
+	if (good) {
+		const char* rest = to->text + end;
+		if (*rest == '=') {
+			end = 0;
+			numbers = sscanf(rest, "=%d%n,%d%n,%d%n", &to->a, &end, &to->b, &end, &to->c, &end);
+			rest += end;
+		}
+		good = !*rest;
+	}
+	for (size_t i = 0; good && i < sizeof(ops) / sizeof(*ops); ++i) {
+		if (strcmp(ops[i].name, name) == 0 && numbers >= ops[i].least && numbers <= ops[i].most) {
+			to->op = ops[i].op;
+			return;
+		}
+	}
+	fail("--ops \"%.*s\": want FRAME:split=Y,H  FRAME:split=0  FRAME:battle=PERIOD,DX,DY  FRAME:battle=0  "
+	     "FRAME:mirror=0|1  FRAME:hold=0|1  FRAME:keep", (int) length, text);
+}
+
+/* Calls separated by white space: "2:battle=4,108,-46 2:split=112,48 90:hold=1". */
+static void ops_parse(const char* script) {
+	const char* at = script;
+	while (*at) {
+		size_t length = strcspn(at, " \t\r\n");
+		if (length) {
+			op_parse(at, length);
+		}
+		at += length;
+		if (*at) {
+			++at;
+		}
+	}
+}
+
+/* The calls of this frame, in the order they were written, each with what the picture paths say after it. */
+static void ops_make(unsigned frame) {
+	for (unsigned i = 0; i < g_opCount; ++i) {
+		const struct Op* op = &g_ops[i];
+		if (op->frame != frame) {
+			continue;
+		}
+		g_test(op->op, op->a, op->b, op->c);
+		printf("op %u %s: split %s, picture %dx%d\n", frame, op->text, g_test(DUO_TEST_SPLIT_ON, 0, 0, 0) ? "on" : "off",
+		       g_test(DUO_TEST_VIDEO_WIDTH, 0, 0, 0), g_test(DUO_TEST_VIDEO_HEIGHT, 0, 0, 0));
+	}
+}
+
 /* ---- the run ---- */
 
-/* Something to do after a given frame: "FRAME:FILE" (a picture or a state to write) or "FRAME" (a CRC to print). */
+/* Something to do after a given frame: "FRAME:TEXT" (a picture or a state to write, a rectangle to print) or "FRAME"
+ * (CRCs to print). */
 struct At {
 	unsigned frame;
-	const char* path;
+	const char* text;
 };
 
 #define AT_MAX 64
-static struct At g_shots[AT_MAX];
-static unsigned g_shotCount;
-static struct At g_states[AT_MAX];
-static unsigned g_stateCount;
-static struct At g_crcs[AT_MAX];
-static unsigned g_crcCount;
+struct AtList {
+	struct At at[AT_MAX];
+	unsigned count;
+};
+
+static struct AtList g_shots;       /* the standard frame */
+static struct AtList g_shotsTop;    /* the top canvas */
+static struct AtList g_shotsBottom; /* the bottom canvas */
+static struct AtList g_rects;
+static struct AtList g_states;
+static struct AtList g_crcs;
 static unsigned g_crcEvery;
 
-static double g_runMs;
-static double g_runMsMax;
-static unsigned g_runs;
-
-static void at_add(struct At* list, unsigned* count, const char* text, bool withPath) {
-	if (*count == AT_MAX) {
+static void at_add(struct AtList* list, const char* text, bool withText) {
+	if (list->count == AT_MAX) {
 		fail("more than %d of one option", AT_MAX);
 	}
 	char* end;
-	list[*count].frame = (unsigned) strtoul(text, &end, 10);
-	if (end == text || (withPath && (*end != ':' || !end[1])) || (!withPath && *end)) {
-		fail("\"%s\": want %s", text, withPath ? "FRAME:FILE" : "FRAME");
+	list->at[list->count].frame = (unsigned) strtoul(text, &end, 10);
+	if (end == text || (withText && (*end != ':' || !end[1])) || (!withText && *end)) {
+		fail("\"%s\": want %s", text, withText ? "FRAME:..." : "FRAME");
 	}
-	list[*count].path = withPath ? end + 1 : NULL;
-	++*count;
+	list->at[list->count].text = withText ? end + 1 : NULL;
+	++list->count;
 }
 
 static void* state_take(size_t* size) {
@@ -637,55 +891,127 @@ static void* state_take(size_t* size) {
 	return state;
 }
 
-static void frame_print(unsigned frame) {
-	printf("frame %u %ux%u crc=%08X colors=%u\n", frame, g_frameW, g_frameH, (unsigned) frame_crc(0), frame_colors());
+static void picture_print(const char* name, unsigned frame) {
+	const struct Picture* picture = picture_named(name);
+	if (!picture->have) {
+		printf("%s %u none\n", name, frame);
+		return;
+	}
+	printf("%s %u %ux%u crc=%08X colors=%u\n", name, frame, picture->w, picture->h, (unsigned) picture_crc(0, picture),
+	       picture_colors(picture));
 }
 
-/* Runs frame number `frame` (from 1) with the script's keys, then does what was asked for after it. */
+/* The standard frame's size, CRC32 and colours; with --screens the same of the top canvas, the bottom canvas and
+ * the stacked frame. */
+static void frame_print(unsigned frame) {
+	picture_print("frame", frame);
+	if (g_screens) {
+		picture_print("top", frame);
+		picture_print("bottom", frame);
+		picture_print("stacked", frame);
+	}
+}
+
+/* "PICTURE:X,Y,W,H": that rectangle's CRC32, colours and whether it is all black. */
+static void rect_print(unsigned frame, const char* text) {
+	char name[16];
+	unsigned x, y, w, h;
+	if (sscanf(text, "%15[a-z]:%u,%u,%u,%u", name, &x, &y, &w, &h) != 5 || !w || !h) {
+		fail("--rect \"%s\": want FRAME:PICTURE:X,Y,W,H", text);
+	}
+	const struct Picture* picture = picture_named(name);
+	if (!picture->have) {
+		fail("--rect %s: there is no %s picture", text, name);
+	}
+	struct Picture rect = { 0 };
+	picture_size(&rect, w, h);
+	picture_paste(&rect, 0, 0, picture, x, y, w, h);
+	bool black = true;
+	for (size_t i = 0; black && i < (size_t) w * h; ++i) {
+		black = (rect.pixels[i] & 0x00FFFFFF) == 0;
+	}
+	printf("rect %u %s %u,%u %ux%u crc=%08X colors=%u black=%d\n", frame, name, x, y, w, h,
+	       (unsigned) picture_crc(0, &rect), picture_colors(&rect), black);
+	free(rect.pixels);
+}
+
+static void shots_write(const struct AtList* list, const char* name, unsigned frame) {
+	for (unsigned i = 0; i < list->count; ++i) {
+		if (list->at[i].frame != frame) {
+			continue;
+		}
+		const struct Picture* picture = picture_named(name);
+		if (!picture->have) {
+			fail("no %s picture to write to %s", name, list->at[i].text);
+		}
+		picture_write(picture, list->at[i].text);
+		printf("shot %u %s %ux%u %s\n", frame, name, picture->w, picture->h, list->at[i].text);
+	}
+}
+
+/* Runs frame number `frame` (from 1): the test entry's calls of that frame, the script's keys, retro_run; then does
+ * what was asked for after it. */
 static void frame_run(unsigned frame) {
+	ops_make(frame);
 	g_keys = keys_at(frame);
+	g_videoCalls = 0;
+	g_bottomCalls = 0;
+	g_inRun = true;
 	double from = now_ms();
 	g_core.run();
 	double took = now_ms() - from;
+	g_inRun = false;
 	g_runMs += took;
 	if (took > g_runMsMax) {
 		g_runMsMax = took;
 	}
 	++g_runs;
-	if (!g_frame) {
-		fail("the core gave no video frame");
+	if (g_videoCalls != 1 || !g_frame.have) {
+		fail("the core gave %u video frames in one retro_run", g_videoCalls);
+	}
+	if (g_twoFrame && !g_bottomCalls) {
+		++g_bottomNone;
+		if (g_screens && g_bottomW && g_bottomH) {
+			fail("the core gave no bottom frame in a retro_run");
+		}
 	}
 
 	bool print = g_crcEvery && frame % g_crcEvery == 0;
-	for (unsigned i = 0; i < g_crcCount; ++i) {
-		print = print || g_crcs[i].frame == frame;
+	for (unsigned i = 0; i < g_crcs.count; ++i) {
+		print = print || g_crcs.at[i].frame == frame;
 	}
 	if (print) {
 		frame_print(frame);
 	}
-	for (unsigned i = 0; i < g_shotCount; ++i) {
-		if (g_shots[i].frame == frame) {
-			frame_write(g_shots[i].path);
-			printf("shot %u %s\n", frame, g_shots[i].path);
+	for (unsigned i = 0; i < g_rects.count; ++i) {
+		if (g_rects.at[i].frame == frame) {
+			rect_print(frame, g_rects.at[i].text);
 		}
 	}
-	for (unsigned i = 0; i < g_stateCount; ++i) {
-		if (g_states[i].frame == frame) {
+	shots_write(&g_shots, "frame", frame);
+	shots_write(&g_shotsTop, "top", frame);
+	shots_write(&g_shotsBottom, "bottom", frame);
+	for (unsigned i = 0; i < g_states.count; ++i) {
+		if (g_states.at[i].frame == frame) {
 			size_t size;
 			void* state = state_take(&size);
-			file_write(g_states[i].path, state, size);
+			file_write(g_states.at[i].text, state, size);
 			free(state);
-			printf("state %u %s (%zu bytes)\n", frame, g_states[i].path, size);
+			printf("state %u %s (%zu bytes)\n", frame, g_states.at[i].text, size);
 		}
 	}
 }
 
-/* Runs frames first..last and returns one CRC32 over every one of their pictures. */
+/* Runs frames first..last and returns one CRC32 over every one of their pictures: the standard frame, and a two-frame
+ * core's bottom frame after it. */
 static uint32_t frames_run(unsigned first, unsigned last) {
 	uint32_t crc = 0;
 	for (unsigned frame = first; frame <= last; ++frame) {
 		frame_run(frame);
-		crc = frame_crc(crc);
+		crc = picture_crc(crc, &g_frame);
+		if (g_bottomFrame.have) {
+			crc = picture_crc(crc, &g_bottomFrame);
+		}
 	}
 	return crc;
 }
@@ -712,15 +1038,29 @@ static void usage(void) {
 	        "                       400-900/50:A*2 A held 2 frames, starting at 400, 450, ... up to 900\n"
 	        "                       keys: A B SELECT START RIGHT LEFT UP DOWN R L\n"
 	        "  --keys-file FILE     the same, read from FILE (\"#\" starts a comment)\n"
-	        "  --shot FRAME:FILE    write the picture after FRAME frames, as .bmp or .png (may repeat)\n"
-	        "  --crc FRAME          print the picture's CRC32 after FRAME frames (may repeat)\n"
-	        "  --crc-every N        print it every N frames\n"
+	        "  --screens TWxTH,BWxBH  the top and the bottom canvas in game pixels (284x160,213x160); bottom 0x0: no\n"
+	        "                       bottom screen. A core that takes sizes at run time is given them; any other must\n"
+	        "                       have been built with them. Makes the pictures \"top\", \"bottom\" and \"stacked\":\n"
+	        "                       the two canvases, the same from a two-frame and from a stacked core, and both as\n"
+	        "                       a stacked core lays them out\n"
+	        "  --shot FRAME:FILE    write the standard video frame after FRAME frames, as .bmp or .png (may repeat)\n"
+	        "  --shot-top FRAME:FILE     the same of the top canvas (needs --screens)\n"
+	        "  --shot-bottom FRAME:FILE  the same of the bottom canvas (needs --screens)\n"
+	        "  --crc FRAME          print the pictures' CRC32s after FRAME frames (may repeat)\n"
+	        "  --crc-every N        print them every N frames\n"
+	        "  --rect FRAME:PICTURE:X,Y,W,H  print the CRC32 of a rectangle of the picture \"frame\" (the standard\n"
+	        "                       video frame), \"top\", \"bottom\" or \"stacked\" after FRAME frames (may repeat)\n"
+	        "  --ops SCRIPT         TESTS ONLY, a core built with the test entry: the picture paths' calls, each made\n"
+	        "                       before its frame is run, separated by spaces: FRAME:CALL\n"
+	        "                       split=Y,H  split=0  battle=PERIOD,DX,DY  battle=0  mirror=0|1  hold=0|1  keep\n"
+	        "                       2:battle=4,108,-46 2:split=112,48   FireRed's widened battle picture from frame 2\n"
 	        "  --save-state FRAME:FILE  write retro_serialize's bytes after FRAME frames (may repeat)\n"
 	        "  --roundtrip N:M      run N frames, retro_serialize, run M frames, retro_unserialize, run the same M\n"
 	        "                       frames again: fails unless both runs drew the same pictures (replaces --frames)\n"
 	        "  --mem                print the process's resident memory after loading and at the end\n"
 	        "  --verbose            print the core's info messages too\n"
-	        "The last frame's size, CRC32 and number of colours are always printed. Exit code 0: all went well.\n");
+	        "The last frame's size, CRC32 and number of colours are always printed, and a two-frame core's bottom\n"
+	        "frames are counted and checked against duo.h's rules. Exit code 0: all went well.\n");
 	exit(2);
 }
 
@@ -767,14 +1107,29 @@ int main(int argc, char** argv) {
 			char* script = file_read(value, &size);
 			key_script_parse(script);
 			free(script);
+		} else if (strcmp(option, "--screens") == 0) {
+			char end;
+			if (sscanf(value, "%ux%u,%ux%u%c", &g_topW, &g_topH, &g_bottomW, &g_bottomH, &end) != 4 || !g_topW ||
+			    !g_topH || !g_bottomW != !g_bottomH) {
+				fail("--screens wants TWxTH,BWxBH (284x160,213x160; 0x0: no bottom screen)");
+			}
+			g_screens = true;
 		} else if (strcmp(option, "--shot") == 0) {
-			at_add(g_shots, &g_shotCount, value, true);
+			at_add(&g_shots, value, true);
+		} else if (strcmp(option, "--shot-top") == 0) {
+			at_add(&g_shotsTop, value, true);
+		} else if (strcmp(option, "--shot-bottom") == 0) {
+			at_add(&g_shotsBottom, value, true);
 		} else if (strcmp(option, "--crc") == 0) {
-			at_add(g_crcs, &g_crcCount, value, false);
+			at_add(&g_crcs, value, false);
 		} else if (strcmp(option, "--crc-every") == 0) {
 			g_crcEvery = (unsigned) strtoul(value, NULL, 10);
+		} else if (strcmp(option, "--rect") == 0) {
+			at_add(&g_rects, value, true);
+		} else if (strcmp(option, "--ops") == 0) {
+			ops_parse(value);
 		} else if (strcmp(option, "--save-state") == 0) {
-			at_add(g_states, &g_stateCount, value, true);
+			at_add(&g_states, value, true);
 		} else if (strcmp(option, "--roundtrip") == 0) {
 			if (sscanf(value, "%u:%u", &roundtripAt, &roundtripFrames) != 2 || !roundtripAt || !roundtripFrames) {
 				fail("--roundtrip wants N:M, both above 0");
@@ -799,24 +1154,48 @@ int main(int argc, char** argv) {
 	g_core.set_input_state(input_state);
 	g_core.init();
 
+	/* The duo exports: what the core has of them says how it was built. */
+	void (*set_bottom_refresh)(retro_duo_refresh_t) = NULL;
+	void (*set_screens)(unsigned, unsigned, unsigned, unsigned) = NULL;
+	memcpy(&set_bottom_refresh, &(symbol_t) { library_symbol("retro_duo_set_bottom_refresh") }, sizeof(symbol_t));
+	memcpy(&set_screens, &(symbol_t) { library_symbol("retro_duo_set_screens") }, sizeof(symbol_t));
+	memcpy(&g_test, &(symbol_t) { library_symbol("retro_duo_test") }, sizeof(symbol_t));
+	g_twoFrame = set_bottom_refresh != NULL;
+
 	struct retro_system_info system = { 0 };
 	g_core.get_system_info(&system);
 	printf("core: %s %s, api %u, extensions %s, need_fullpath %d\n", system.library_name, system.library_version,
 	       g_core.api_version(), system.valid_extensions, system.need_fullpath);
-	printf("duo: retro_duo_set_bottom_refresh %s, retro_duo_set_screens %s\n",
-	       library_symbol("retro_duo_set_bottom_refresh") ? "yes" : "no",
-	       library_symbol("retro_duo_set_screens") ? "yes" : "no");
+	printf("duo: retro_duo_set_bottom_refresh %s, retro_duo_set_screens %s\n", set_bottom_refresh ? "yes" : "no",
+	       set_screens ? "yes" : "no");
+	printf("test entry: retro_duo_test %s\n", g_test ? "yes" : "no");
+	if (g_opCount && !g_test) {
+		fail("--ops needs a core built with the test entry (the desktop targets)");
+	}
 
 	bool ok = true;
 	if (romPath) {
+		/* As duo.h and duo_screens.h ask: after retro_init, before retro_load_game. */
+		if (set_bottom_refresh) {
+			set_bottom_refresh(bottom_refresh);
+		}
+		if (g_screens && set_screens) {
+			set_screens(g_topW, g_topH, g_bottomW, g_bottomH);
+		}
+		if (g_screens) {
+			printf("screens: top %ux%u, bottom %ux%u, %s\n", g_topW, g_topH, g_bottomW, g_bottomH,
+			       set_screens ? "given to the core" : "taken as the core's own");
+		}
+
 		struct retro_game_info game = { .path = romPath };
 		if (!g_core.load_game(&game)) {
 			fail("the core refused %s", romPath);
 		}
 		struct retro_system_av_info av = { 0 };
 		g_core.get_system_av_info(&av);
-		printf("video: %ux%u, %.4f frames a second; audio: %.0f Hz\n", av.geometry.base_width, av.geometry.base_height,
-		       av.timing.fps, av.timing.sample_rate);
+		printf("video: %ux%u, at most %ux%u, %.4f frames a second; audio: %.0f Hz\n", av.geometry.base_width,
+		       av.geometry.base_height, av.geometry.max_width, av.geometry.max_height, av.timing.fps,
+		       av.timing.sample_rate);
 		if (memory) {
 			memory_print("after loading");
 		}
@@ -856,6 +1235,10 @@ int main(int argc, char** argv) {
 			frame_print(last);
 			printf("time: %u retro_run calls, average %.3f ms, longest %.3f ms\n", g_runs, g_runMs / g_runs, g_runMsMax);
 			printf("audio: %llu sample pairs, %.1f a frame\n", g_audioPairs, (double) g_audioPairs / g_runs);
+			if (g_twoFrame) {
+				printf("bottom frames: %u new (%u the same as the one before), %u NULL, %u runs without one\n",
+				       g_bottomNew, g_bottomSame, g_bottomNull, g_bottomNone);
+			}
 		}
 		if (memory) {
 			memory_print("after running");
@@ -869,6 +1252,5 @@ int main(int argc, char** argv) {
 		fprintf(stderr, "duo-run: the core asked about core options %u times; it must never\n", g_optionCalls);
 		ok = false;
 	}
-	free(g_frame);
 	return ok ? 0 : 1;
 }

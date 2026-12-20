@@ -1,6 +1,13 @@
 /* The mGBA wrapper. The load order and the settings are the old app's (app/src/main/cpp/core.c): mGBA's own
- * defaults, no BIOS file, no config file. The audio pacing is mGBA's libretro port's. */
+ * defaults, no BIOS file, no config file. The audio pacing is mGBA's libretro port's. The picture paths of that file
+ * (split, mirror, hold) are in picture.c. */
 #include "emu.h"
+
+#include "internal.h"
+
+#if DUO_BATTLE_WIDE
+#include "battle_top.h"
+#endif
 
 #include <mgba/core/blip_buf.h>
 #include <mgba/core/config.h>
@@ -18,8 +25,10 @@
 /* About the last 180 frames (3 seconds) weigh in the running count of samples a frame. */
 #define SAMPLES_PER_FRAME_ALPHA (1.0f / 180.0f)
 
+_Static_assert(sizeof(color_t) == sizeof(uint32_t), "mGBA draws 32-bit pixels");
+
 static struct mCore* g_core;
-static color_t g_frame[EMU_FRAME_W * EMU_FRAME_H];
+uint32_t g_stage[FRAME_W * FRAME_H];
 static float g_samplesPerFrame;
 
 static emu_log_t g_log;
@@ -81,8 +90,8 @@ bool emu_load(const char* romPath, const char* savePath) {
 	}
 	mCoreInitConfig(core, NULL);
 	core->init(core);
-	memset(g_frame, 0, sizeof(g_frame));
-	core->setVideoBuffer(core, g_frame, EMU_FRAME_W);
+	memset(g_stage, 0, sizeof(g_stage));
+	core->setVideoBuffer(core, g_stage, FRAME_W);
 
 	if (!core->loadROM(core, rom)) {
 		/* mGBA drops a ROM it could not map without closing it. */
@@ -107,6 +116,10 @@ bool emu_load(const char* romPath, const char* savePath) {
 	blip_set_rates(core->getAudioChannel(core, 1), core->frequency(core), EMU_SAMPLE_RATE);
 
 	g_core = core;
+#if DUO_BATTLE_WIDE
+	battle_top_attach(core);
+#endif
+	picture_reset();
 	return true;
 }
 
@@ -114,9 +127,13 @@ void emu_unload(void) {
 	if (!g_core) {
 		return;
 	}
+#if DUO_BATTLE_WIDE
+	battle_top_detach();
+#endif
 	mCoreConfigDeinit(&g_core->config);
 	g_core->deinit(g_core); /* closes the ROM and the save */
 	g_core = NULL;
+	picture_reset();
 }
 
 void emu_reset(void) {
@@ -126,10 +143,6 @@ void emu_reset(void) {
 void emu_run(uint16_t keys) {
 	g_core->setKeys(g_core, keys);
 	g_core->runFrame(g_core);
-}
-
-const uint32_t* emu_frame(void) {
-	return g_frame;
 }
 
 double emu_fps(void) {
@@ -198,5 +211,10 @@ bool emu_state_load(const void* data, size_t size) {
 	 * game sees the save as it was in the state, and the file gets those bytes when the game next saves. */
 	bool ok = mCoreLoadStateNamed(g_core, vf, SAVESTATE_RTC);
 	vf->close(vf);
+#if DUO_BATTLE_WIDE
+	if (ok) {
+		battle_top_restart(); /* maybe another battle, on another terrain */
+	}
+#endif
 	return ok;
 }
