@@ -546,26 +546,30 @@ static uint32_t picture_crc(uint32_t crc, const struct Picture* picture) {
 	return crc;
 }
 
-static int pixel_compare(const void* a, const void* b) {
-	uint32_t left = *(const uint32_t*) a, right = *(const uint32_t*) b;
-	return left < right ? -1 : left > right;
-}
-
+/* How many different colours a picture has. */
 static unsigned picture_colors(const struct Picture* picture) {
 	size_t count = (size_t) picture->w * picture->h;
-	uint32_t* sorted = malloc((count + 1) * sizeof(*sorted));
-	if (!sorted) {
+	size_t slots = 1024;
+	while (slots < count * 2) {
+		slots *= 2;
+	}
+	uint32_t* seen = calloc(slots, sizeof(*seen)); /* a colour + 1 in each slot taken */
+	if (!seen) {
 		fail("out of memory");
 	}
+	unsigned colors = 0;
 	for (size_t i = 0; i < count; ++i) {
-		sorted[i] = picture->pixels[i] & 0x00FFFFFF;
+		uint32_t color = (picture->pixels[i] & 0x00FFFFFF) + 1;
+		size_t at = (color * 2654435761u) & (slots - 1);
+		while (seen[at] && seen[at] != color) {
+			at = (at + 1) & (slots - 1);
+		}
+		if (!seen[at]) {
+			seen[at] = color;
+			++colors;
+		}
 	}
-	qsort(sorted, count, sizeof(*sorted), pixel_compare);
-	unsigned colors = count ? 1 : 0;
-	for (size_t i = 1; i < count; ++i) {
-		colors += sorted[i] != sorted[i - 1];
-	}
-	free(sorted);
+	free(seen);
 	return colors;
 }
 
@@ -1043,6 +1047,8 @@ static void usage(void) {
 	        "                       have been built with them. Makes the pictures \"top\", \"bottom\" and \"stacked\":\n"
 	        "                       the two canvases, the same from a two-frame and from a stacked core, and both as\n"
 	        "                       a stacked core lays them out\n"
+	        "  --no-bottom-frames   a two-frame core: do not take its bottom frames, as a frontend that knows nothing of\n"
+	        "                       duo.h; the game must then stay whole on the top\n"
 	        "  --shot FRAME:FILE    write the standard video frame after FRAME frames, as .bmp or .png (may repeat)\n"
 	        "  --shot-top FRAME:FILE     the same of the top canvas (needs --screens)\n"
 	        "  --shot-bottom FRAME:FILE  the same of the bottom canvas (needs --screens)\n"
@@ -1070,13 +1076,15 @@ int main(int argc, char** argv) {
 	const char* statePath = NULL;
 	bool info = false;
 	bool memory = false;
+	bool deaf = false; /* --no-bottom-frames */
 	unsigned frames = 600;
 	unsigned roundtripAt = 0;
 	unsigned roundtripFrames = 0;
 
 	for (int i = 1; i < argc; ++i) {
 		const char* option = argv[i];
-		bool flag = strcmp(option, "--info") == 0 || strcmp(option, "--mem") == 0 || strcmp(option, "--verbose") == 0;
+		bool flag = strcmp(option, "--info") == 0 || strcmp(option, "--mem") == 0 || strcmp(option, "--verbose") == 0 ||
+		            strcmp(option, "--no-bottom-frames") == 0;
 		const char* value = NULL;
 		if (!flag) {
 			if (i + 1 >= argc) {
@@ -1090,6 +1098,8 @@ int main(int argc, char** argv) {
 			memory = true;
 		} else if (strcmp(option, "--verbose") == 0) {
 			g_verbose = true;
+		} else if (strcmp(option, "--no-bottom-frames") == 0) {
+			deaf = true;
 		} else if (strcmp(option, "--core") == 0) {
 			corePath = value;
 		} else if (strcmp(option, "--rom") == 0) {
@@ -1176,7 +1186,7 @@ int main(int argc, char** argv) {
 	bool ok = true;
 	if (romPath) {
 		/* As duo.h and duo_screens.h ask: after retro_init, before retro_load_game. */
-		if (set_bottom_refresh) {
+		if (set_bottom_refresh && !deaf) {
 			set_bottom_refresh(bottom_refresh);
 		}
 		if (g_screens && set_screens) {
@@ -1185,6 +1195,13 @@ int main(int argc, char** argv) {
 		if (g_screens) {
 			printf("screens: top %ux%u, bottom %ux%u, %s\n", g_topW, g_topH, g_bottomW, g_bottomH,
 			       set_screens ? "given to the core" : "taken as the core's own");
+		}
+		if (deaf && g_twoFrame) {
+			/* A frontend that knows nothing of duo.h: for the core, and so for the pictures made here, there is no
+			 * bottom screen. */
+			printf("bottom frames: not taken\n");
+			g_bottomW = 0;
+			g_bottomH = 0;
 		}
 
 		struct retro_game_info game = { .path = romPath };
