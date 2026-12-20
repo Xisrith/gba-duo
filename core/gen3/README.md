@@ -123,7 +123,37 @@ taller than its BG's 32 x 32 tilemap is left out of `GameWindows.all` (no game h
 is one scratch struct its constructor allocates (`Popups_init`, `Reflow_init`), declared in the `.c` when only the
 `.c` uses it (`struct Popups_Scratch`).
 
-## What steps A to C put here for later steps
+## Conventions added by step D (the Bag)
+
+**Nested enums.** A class's nested enum is `enum Outer_Inner` with entries `Outer_Inner_ENTRY` (`BagRelease_Kind_FRLG`,
+`BagReader_Phase_LIST`), declared before the struct that holds it.
+
+**Caches filled at load.** A cache the Kotlin fills on first use on the render thread (`BagArt.icon`) is filled whole in
+the load function instead (`BagArt_load` decodes every icon): the same results, and no allocation after the game has
+loaded (spec 6.5). The header says so where it happens.
+
+**Texts built while drawing.** A `List<Int>` of text bytes a painter builds as it goes (`expand`, `wrap`, `number`) is
+written into a `struct Text` of the painter's scratch, one per role so two such texts can be alive at once, and passed on
+as a `struct ByteArray` view; a function that may hand its input back unchanged (`expand` with no placeholders) returns
+the input's view. A `Map<Int, List<Int>>` of placeholders is a small struct of keys and views (`struct Vars`).
+
+**Android drawing calls** (decision D24) are `gfx/Canvas.h`: `Canvas_drawColor` (a fill) and `Canvas_drawBitmap` (an
+unscaled copy of a rectangle, clipped to the bitmap and the canvas), on a `struct Canvas` in game pixels. A `Bitmap` is
+an array of the object's. Where the Kotlin scales a rectangle onto another, the C copies unscaled, repeated across the
+destination where the source is one column (`BagPanel`'s spare columns), and says so at the place. `CanvasTest` tests
+both calls (no Kotlin test draws through them).
+
+**An interface method that takes a lambda** (`BottomTarget.draw(block)`) takes a function and one context for it, the
+lambda's captures in a struct at the caller (`BagPanel`'s `DrawContext`).
+
+**Threads.** The core has none: what the Kotlin runs on a thread of its own at load (`BagPanel.prepare`) runs at once
+on the caller's thread, which calls it while the game loads. What the Kotlin then makes on first use (`take`'s
+`Popups`) is made there too, in the loaded object.
+
+**A `Steady` key of another type.** `BagPanel`'s `LIST` is the 4 bytes `"list"`: a `List<WindowKey>` key is a whole
+number of 20-byte `WindowKey`s, so no popups' key has those bytes.
+
+## What steps A to D put here for later steps
 
 Parts of files whose step comes later, each in the file it will finally live in, the rest of the file to come in
 its order:
@@ -131,8 +161,9 @@ its order:
 | File | Has | Rest from |
 |---|---|---|
 | `Snapshot.h/.c` (steps B, C) | the whole object; the C's `Snapshot_get` (VRAM, palettes and OAM from step C) | complete |
-| `bag/BagScreen.h` (step C) | the companion's `WIDTH` (PopupRomTest's canvas) | step D |
-| `Frontend.h` | `TopRequest` | step F |
+| `bag/BagScreen.h` (step C) | the companion's `WIDTH` (PopupRomTest's canvas) | complete (step D) |
+| `Frontend.h` | `TopRequest`; `BottomTarget` (step D, for `BagPanel.drawTo`) | step F |
+| `MenuFade.h/.c` (step D) | the companion's `FULL`, `amount`, `color`, `apply` | step F: the data class (`level`, `white`, `overlay`, `paint`), `FAST_FADE`, `CLEAR`, both `of` |
 | `Gen3Frontend.h/.c` | `Gen3Frontend_BAND`, `Gen3Frontend_TopRequests` (`_init`, `_of`, `_whole`) | step F |
 | `TopScreenController.h` | all but `NativeTopScreenCore` (the `TopScreenCore` on `emu_*`) | step F |
 | `gfx/ScreenFit.h/.c`, `gfx/AspectRatio.h` | `ViewportSize`, `ScreenFit_viewport`; the entries of `AspectRatio`, their ratio and names | not needed further |
