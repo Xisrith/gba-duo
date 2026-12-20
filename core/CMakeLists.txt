@@ -192,6 +192,17 @@ if(NOT WIN32)
     target_link_libraries(duo_gen3 PUBLIC m)
 endif()
 
+# TEST BUILDS ONLY, never set by a preset: count the core's own malloc, calloc, realloc and free calls (not mGBA's)
+# for duo-run (tools/alloc-count/alloc_count.h; core/README.md says how to build and read it).
+option(DUO_COUNT_ALLOCATIONS "Count the core's own allocations (a test build)" OFF)
+if(DUO_COUNT_ALLOCATIONS)
+    set(alloc_count "${CMAKE_CURRENT_SOURCE_DIR}/tools/alloc-count")
+    foreach(target duoboy_libretro duo_gen3)
+        target_compile_options(${target} PRIVATE -include "${alloc_count}/alloc_count.h")
+    endforeach()
+    target_sources(duoboy_libretro PRIVATE "${alloc_count}/alloc_count.c")
+endif()
+
 # ---- duo-run and the tests: on the build machine only ----
 
 if(NOT CMAKE_CROSSCOMPILING)

@@ -1127,6 +1127,14 @@ int main(int argc, char** argv) {
 		if (!g_core.load_game(&game)) {
 			fail("the core refused %s", romPath);
 		}
+		/* A core built with DUO_COUNT_ALLOCATIONS (tools/alloc-count) counts its own code's allocations. */
+		void (*alloc_counts)(unsigned long long*, unsigned long long*) = NULL;
+		memcpy(&alloc_counts, &(symbol_t) { library_symbol("duo_alloc_counts") }, sizeof(symbol_t));
+		unsigned long long loadCalls = 0, loadBytes = 0;
+		if (alloc_counts) {
+			alloc_counts(&loadCalls, &loadBytes);
+			printf("allocations by the core's code while loading: %llu calls, %llu bytes\n", loadCalls, loadBytes);
+		}
 		struct retro_system_av_info av = { 0 };
 		g_core.get_system_av_info(&av);
 		printf("video: %ux%u, at most %ux%u, %.4f frames a second; audio: %.0f Hz\n", av.geometry.base_width,
@@ -1179,6 +1187,12 @@ int main(int argc, char** argv) {
 		if (memory) {
 			memory_print("after running");
 			printf("memory source: %s\n", MEMORY_SOURCE);
+		}
+		if (alloc_counts) {
+			unsigned long long calls, bytes;
+			alloc_counts(&calls, &bytes);
+			printf("allocations by the core's code between retro_load_game and retro_unload_game: %llu calls, %llu "
+			       "bytes\n", calls - loadCalls, bytes - loadBytes);
 		}
 		g_core.unload_game();
 	}
