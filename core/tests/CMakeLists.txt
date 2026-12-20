@@ -58,11 +58,6 @@ duo_test(firered_save_roundtrip save.cmake)
 duo_test(firered_old_states old_states.cmake -DGAME=firered)
 duo_test(emerald_old_states old_states.cmake -DGAME=emerald)
 
-# ---- milestone 1: the core's files kept from the old app ----
-
-duo_test(battle_top_source battle_top_source.cmake
-    "-DAPP=${PROJECT_SOURCE_DIR}/../app/src/main/cpp" "-DEMU=${PROJECT_SOURCE_DIR}/emu")
-
 # ---- milestone 3: the Gen III frontend inside retro_run ----
 # Each walk of walks.cmake through a game's screens (walk.cmake), on this target's canvases; on a target that takes
 # its canvases at run time, some of them also on the RG DS Plus's 256x192 canvases (the widened picture capped to 256,

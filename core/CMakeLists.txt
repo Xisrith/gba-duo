@@ -26,7 +26,7 @@ endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ---- mGBA 0.10.5, static, GBA core only, no frontends and no optional dependencies ----
-# The option set of app/src/main/cpp/CMakeLists.txt, with the Game Boy core off.
+# The old app's option set, with the Game Boy core off.
 
 get_filename_component(MGBA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../engine/mgba" ABSOLUTE)
 if(NOT EXISTS "${MGBA_DIR}/CMakeLists.txt")
@@ -100,7 +100,7 @@ add_library(duoboy_libretro SHARED
     libretro/frontend_run.c
     libretro/libretro.c)
 if(DUO_BATTLE_WIDE)
-    # Kept from the old app as it is (app/src/main/cpp/battle_top.c): its own style, its own comments.
+    # Kept from the old app as it was (its cpp/battle_top.c): its own style, its own comments.
     target_sources(duoboy_libretro PRIVATE emu/battle_top.c)
 endif()
 set_target_properties(duoboy_libretro PROPERTIES
