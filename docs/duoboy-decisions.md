@@ -347,3 +347,61 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
   popups scratch about 3.7 MB (one per panel that hosts popups), the Bag about 2.7 MB, the
   party about 5.9 MB including its popups. Measured as a whole in step F against the
   64 MB target.
+
+## D27. 2026-12-20 (M3-F): mirrored full-screen menus on a bottom canvas narrower than the game
+
+- **Question:** menus the frontend does not rebuild (the summary screen, the Pokédex) are
+  mirrored whole to the bottom screen. The game's frame is 240 wide; the Retroid's bottom
+  canvas is 213 game pixels wide at 6x. The old app scaled the mirrored frame to the
+  screen's width (5.33x). The core never scales (handoff rule 5), and the bottom frame is
+  "always exactly the bottom canvas" (rule 3), so the first translation cropped about 13
+  columns off each side.
+- **Options:** (a) keep the crop; (b) shrink 240 to 213 game pixels in the core (drops one
+  column in nine, breaks glyphs); (c) a 240-wide bottom canvas (changes every other
+  screen's size); (d) in a two-frame build, while a mirror is shown on a canvas smaller
+  than 240x160, the core sends the mirrored picture whole as a 240x160 bottom frame and
+  the frontend scales it to fit, as the old app did.
+- **Chose:** (d). It is the only option that shows what the old app showed. It extends the
+  contract only where the canvas is smaller than the game's frame, which is the Retroid;
+  the RG DS Plus canvas (256x192) holds the frame whole, so rule 3 stands unchanged for
+  rg-sp. The stacked desktop build keeps the crop (its frame cannot change size; it is a
+  test output).
+- **For the user:** this is one of the three decisions I am least sure of. If you prefer
+  the bottom frame never to change size, option (c) or a scale inside the APK from a
+  canvas-sized frame are the alternatives.
+- **Undo:** remove the size switch in `core/libretro` (the mirror is cropped again) and
+  the APK's fit-to-screen path for a 240x160 frame.
+
+## D28. 2026-12-20 (M3-F): step F choices
+
+- The frontend runs inside `retro_run` in the old loop's order (D12). The bottom picture
+  now comes from the same frame as the top; the old app's bottom lagged a frame or more.
+- The test-only entry `DUO_TEST_DRIVER` (D14) is deleted: tests that walk the real game
+  through its screens cover the split, widened top, mirror, hold, keep-top, no bottom
+  screen, `NULL` frames, stacked against two-frame, and a state round-trip with a split on.
+- Two deliberate departures from the Kotlin, both about a bottom screen that goes away or
+  stands still: the split ends at once when the bottom screen goes away (the Kotlin kept
+  cutting rows for 3 more loops to a screen that was not there); and a bottom frame goes
+  out only when a pixel changed, so a static screen gives `NULL` frames (the Kotlin redrew
+  a mirrored menu on every snapshot).
+- The Gen III art is loaded when the game loads even if there is no bottom screen yet,
+  because nothing may be allocated later and the second display can appear at any time.
+  Cost: about 13.5 MB for FireRed, LeafGreen and Emerald, 4.8 MB for Ruby and Sapphire,
+  nothing for other games.
+- mGBA unmaps its own view of the ROM when FireRed writes the AGBPrint register at boot,
+  so `core/emu` maps the ROM file a second time, read-only, for the frontend's pointers.
+- Measured on this PC: no allocation by `core/` code after `retro_load_game` returns
+  (0 calls over runs that visit every screen); bottom painting averages 0.005 to 0.07 ms a
+  frame, longest 0.58 ms; FireRed from power-on 44.8 MB resident, 59.6 MB peak (target:
+  under 64 MB; the margin is 4.4 MB, and 32 MB of the peak is mGBA's copy of the ROM, see
+  D10).
+- No pixel oracle exists for the shell. Its evidence: 14 bottom canvases of running games
+  equal, pixel for pixel, to what the verified painters give for a dump of the same
+  frame's memory; old-app device screenshots reduced 6 to 1 (placeholders equal exactly;
+  party and Bag shots differ only in animated icons or in popup positions that later
+  Kotlin commits moved; battle and level-up shots show an older design and are not
+  comparable); and 68 pictures under `D:\projects\gba-duo-research\shots-duoboy\m3f\`,
+  five of which I looked at myself.
+- Not verified at all: LeafGreen in the running core (its tables are exercised only by the
+  reference tests, and no LeafGreen save may be touched); the Ruby / Sapphire band's
+  layout against anything.
