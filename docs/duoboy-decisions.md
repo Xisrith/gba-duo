@@ -325,3 +325,25 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
 - A changed Bag frame costs about 0.3 ms on this PC (`BagScreen` build); an unchanged one
   under 1 microsecond. On the handheld a changed frame may pass the spec's 1 ms average
   target for that frame; the target is an average and is measured in M4.
+
+## D26. 2026-12-20 (M3-E): step E choices
+
+- All 866 reference files (819 pictures, 47 texts) are now compared and equal;
+  `core/tests/gen3/coverage.txt` is the single line `*`, so a reference file no test
+  compares fails the suite from here on. 139 translated tests pass on both presets.
+- `MenuFade` came in whole (the party screen needs its level readers), with the overlay
+  blended by the formula of D18 in `Canvas_drawColorOver`.
+- Pokémon icons are not cached: an icon's tiles are unpacked in the ROM, so the C points
+  at them each call (0 bytes, same pixels), where the Kotlin kept a map.
+- `PartyScreen` has no Kotlin oracle. A C-only test (`PartyScreenTest`) checks when it
+  paints and that its canvas equals the reference pictures for the menu, the idle party
+  and the placeholder, on FireRed only. Never run by any test: popups over the party
+  menu, the fill and mirror branches, a new session's reset, Emerald and LeafGreen through
+  `PartyScreen`. Step F runs them in the game.
+- One fault the reference cannot catch: FireRed's `numberPad` glyph (0x00) can be changed
+  without any picture changing, because no capture shows a padded number there. It was
+  read against the Kotlin by eye only.
+- Memory the Gen III frontend reserves per loaded game so far, by the sub-agents' counts:
+  popups scratch about 3.7 MB (one per panel that hosts popups), the Bag about 2.7 MB, the
+  party about 5.9 MB including its popups. Measured as a whole in step F against the
+  64 MB target.
