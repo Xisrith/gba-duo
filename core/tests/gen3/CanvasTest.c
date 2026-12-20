@@ -1,9 +1,11 @@
 /* CanvasTest.c: the tests of gfx/Canvas.h, the core's stand-in for Android's drawColor and drawBitmap (decision D24).
  * No Kotlin test class: no Kotlin test draws through those calls, so there is no reference; these check the calls
- * themselves on made-up pictures, clipping at every edge included. */
+ * themselves on made-up pictures, clipping at every edge included. Step E added drawColorOver (MenuFade.paint's blend):
+ * checked against the decision's formula at every level of the fade, black and white. */
 #include "t.h"
 
 #include "Canvas.h"
+#include "MenuFade.h"
 
 #include <string.h>
 
@@ -84,4 +86,77 @@ TEST(drawBitmapIsClippedAtTheBitmapEdges) {
 	check(20, 10, 8, 6, 9, 0, 12, 6, 0, 0);  /* wholly outside: nothing */
 	check(20, 10, 8, 6, 3, 3, 3, 5, 0, 0);   /* empty */
 	check(20, 10, 8, 6, 5, 3, 2, 1, 0, 0);   /* inverted */
+}
+
+/* ---- drawColorOver (step E: MenuFade.paint's overlay) ---- */
+
+/* Pixels with every channel value 0..255 in each of red, green and blue, and assorted alphas. */
+static uint32_t* blendInput(int32_t n) {
+	uint32_t* p = t_alloc((size_t) n * sizeof(uint32_t));
+	for (int32_t i = 0; i < n; ++i) {
+		uint32_t v = (uint32_t) i & 255;
+		p[i] = (uint32_t) (i * 37 & 255) << 24 | v << 16 | (255 - v) << 8 | (v * 7 & 255);
+	}
+	return p;
+}
+
+/* The decision's formula (Canvas.h), worked out on its own: (dst * (255 - a) + src * a + 127) / 255, opaque. */
+static uint32_t blended(uint32_t dst, uint32_t color) {
+	uint32_t a = color >> 24;
+	uint32_t out = 0xFF000000u;
+	for (int shift = 0; shift <= 16; shift += 8) {
+		uint32_t d = dst >> shift & 255;
+		uint32_t s = color >> shift & 255;
+		out |= ((d * (255 - a) + s * a + 127) / 255) << shift;
+	}
+	return out;
+}
+
+TEST(drawColorOverBlendsTheFadeAtEveryLevel) {
+	const int32_t w = 32;
+	const int32_t h = 16; /* 512 pixels: every channel value twice */
+	const uint32_t* input = blendInput(w * h);
+	for (int white = 0; white <= 1; ++white) {
+		for (int32_t level = 0; level <= MenuFade_FULL; ++level) {
+			struct MenuFade fade = { level, white != 0 };
+			uint32_t color = MenuFade_overlay(&fade);
+			uint32_t* room = t_alloc((size_t) (w * h + 2) * sizeof(uint32_t));
+			room[0] = 0x12345678u;
+			room[w * h + 1] = 0x12345678u;
+			memcpy(room + 1, input, (size_t) (w * h) * sizeof(uint32_t));
+			struct Canvas c = { room + 1, w, h };
+			Canvas_drawColorOver(&c, color);
+			t_context("%s, level %d, overlay %08X", white ? "white" : "black", (int) level, (unsigned) color);
+			ASSERT_EQ_HEX(0x12345678u, room[0]);
+			ASSERT_EQ_HEX(0x12345678u, room[w * h + 1]);
+			for (int32_t i = 0; i < w * h; ++i) {
+				ASSERT_EQ_HEX(blended(input[i], color), c.pixels[i]);
+			}
+			if (level == MenuFade_FULL) { /* all the fade's colour */
+				ASSERT_EQ_HEX(white ? 0xFFFFFFFFu : 0xFF000000u, c.pixels[0]);
+			}
+			if (level == 0) { /* the colours as they were, opaque */
+				ASSERT_EQ_HEX(input[5] | 0xFF000000u, c.pixels[5]);
+			}
+			/* MenuFade.paint: the same blend, nothing at all when clear */
+			memcpy(room + 1, input, (size_t) (w * h) * sizeof(uint32_t));
+			MenuFade_paint(&fade, &c);
+			for (int32_t i = 0; i < w * h; ++i) {
+				ASSERT_EQ_HEX(level == 0 ? input[i] : blended(input[i], color), c.pixels[i]);
+			}
+			t_context(NULL);
+		}
+	}
+}
+
+TEST(drawColorOverOnAnEmptyCanvasDrawsNothing) {
+	uint32_t room[2] = { 7, 7 };
+	struct Canvas none = { room + 1, 0, 5 };
+	Canvas_drawColorOver(&none, 0x80FFFFFFu);
+	struct Canvas flat = { room + 1, 4, 0 };
+	Canvas_drawColorOver(&flat, 0x80FFFFFFu);
+	struct Canvas negative = { room + 1, -3, -2 };
+	Canvas_drawColorOver(&negative, 0x80FFFFFFu);
+	ASSERT_EQ_HEX(7, room[0]);
+	ASSERT_EQ_HEX(7, room[1]);
 }

@@ -2,12 +2,12 @@
  *
  * Ported in step D: 2 of its 3 tests, the two that check MenuFade.apply (the Bag's fade). Their inputs (colours, odd)
  * are generated here as the Kotlin generates them, and compared with the Kotlin's (its Reference line of each input).
- * theOverlayIsBlackOrWhiteAtTheLevelsAlpha checks MenuFade(level, white).overlay, the data class step F translates:
- * it comes with step F, at the end of this file. */
+ * Step E (which brought MenuFade's data class) ported the third, theOverlayIsBlackOrWhiteAtTheLevelsAlpha. */
 #include "t.h"
 
 #include "MenuFade.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -175,5 +175,32 @@ TEST(otherPixelsKeepTheirAlphaAndLandOnGameColours) {
 	}
 }
 
-/* theOverlayIsBlackOrWhiteAtTheLevelsAlpha: step F (MenuFade's data class and overlay; its reference text
- * MenuFadePixelTest/theOverlayIsBlackOrWhiteAtTheLevelsAlpha/any/overlays). */
+TEST(theOverlayIsBlackOrWhiteAtTheLevelsAlpha) {
+	/* val lines = StringBuilder(): 2 x 17 lines of at most 14 characters */
+	char lines[2 * 17 * 16 + 1];
+	size_t used = 0;
+	lines[0] = '\0';
+	const bool whites[] = { false, true };
+	for (int w = 0; w < 2; ++w) {
+		bool white = whites[w];
+		int64_t before = -1;
+		for (int32_t level = 0; level <= MenuFade_FULL; ++level) {
+			struct MenuFade fade = { level, white };
+			uint32_t overlay = MenuFade_overlay(&fade);
+			used += (size_t) snprintf(lines + used, sizeof(lines) - used, "%d %d %08X\n", (int) level, white ? 1 : 0,
+			                          (unsigned) overlay);
+			ASSERT_EQ_HEX(white ? 0xFFFFFF : 0, overlay & 0xFFFFFF);
+			int64_t alpha = overlay >> 24;
+			t_context("level %d: more than level %d", (int) level, (int) level - 1);
+			ASSERT_TRUE(alpha > before);
+			t_context(NULL);
+			before = alpha;
+		}
+		struct MenuFade clear = { 0, white };
+		struct MenuFade full = { MenuFade_FULL, white };
+		ASSERT_EQ_INT(0, MenuFade_overlay(&clear) >> 24);
+		ASSERT_EQ_INT(255, MenuFade_overlay(&full) >> 24);
+	}
+	// "<level> <white> <overlay, ARGB hex>": the colour MenuFade.paint gives Canvas.drawColor
+	expect_text("MenuFadePixelTest/theOverlayIsBlackOrWhiteAtTheLevelsAlpha/any/overlays", lines);
+}

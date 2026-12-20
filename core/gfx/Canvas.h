@@ -17,10 +17,20 @@ struct Canvas {
 /**
  * Canvas.drawColor(color): every pixel of the canvas becomes color.
  * Android blends the colour over the canvas (SRC_OVER): for an opaque colour, as every caller here gives, that is this
- * fill. A colour with less alpha is not blended here (step F's MenuFade.paint, which lays a translucent overlay, needs
- * a blend of its own).
+ * fill. A colour with less alpha is not blended here: Canvas_drawColorOver blends (MenuFade.paint's overlay).
+ * Canvas.drawColor(color, PorterDuff.Mode.SRC) (PartyScreen's: the picture's edge colour, the fade's black or white) is
+ * this fill exactly for any colour: SRC puts the source in place of the destination, its alpha too.
  */
 void Canvas_drawColor(const struct Canvas* canvas, uint32_t color);
+
+/**
+ * Canvas.drawColor(color) with a translucent colour (step E, for MenuFade.paint: black or white at alpha level * 255 /
+ * 16): the colour blended over every pixel of the canvas (SRC_OVER, decision D18), each of red, green and blue
+ * (dst * (255 - a) + src * a + 127) / 255 with a the colour's alpha, the result opaque (alpha 0xFF). Android's own
+ * rounding is not known to a bit (no JVM test can draw it): this formula is the decision, and CanvasTest checks it.
+ * Alpha 0 leaves each colour channel as it was (the alpha still becomes opaque); alpha 255 is the colour.
+ */
+void Canvas_drawColorOver(const struct Canvas* canvas, uint32_t color);
 
 /**
  * Canvas.drawBitmap(bitmap, src, dst, paint) at one canvas pixel a bitmap pixel: the rectangle [sl, sr) x [st, sb) of

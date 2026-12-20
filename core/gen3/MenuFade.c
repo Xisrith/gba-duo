@@ -1,10 +1,108 @@
 /* MenuFade.c: translated from app/src/main/java/com/khumam/gbaduo/gen3/MenuFade.kt (the comments are in MenuFade.h).
- * Step D's part: amount, color and apply; the rest comes with step F. */
+ * Step D translated amount, color and apply; step E the rest. */
 #include "MenuFade.h"
 
+#include "Canvas.h"
+#include "Snapshot.h"
 #include "kotlin.h"
 
 #include <string.h>
+
+/* ---- the data class ---- */
+
+bool MenuFade_equals(const struct MenuFade* a, const struct MenuFade* b) {
+	return a->level == b->level && a->white == b->white;
+}
+
+/* (level * 255 / FULL shl 24) or (if (white) 0xFFFFFF else 0): the shift on the Int's bits, as unsigned. */
+uint32_t MenuFade_overlay(const struct MenuFade* fade) {
+	int32_t alpha = (int32_t) ((uint32_t) fade->level * 255u) / MenuFade_FULL;
+	return ((uint32_t) alpha << 24) | (fade->white ? 0xFFFFFFu : 0u);
+}
+
+void MenuFade_paint(const struct MenuFade* fade, const struct Canvas* canvas) {
+	if (fade->level > 0) {
+		Canvas_drawColorOver(canvas, MenuFade_overlay(fade));
+	}
+}
+
+/* ---- companion object ---- */
+
+#define FAST_FADE 1
+
+const struct MenuFade MenuFade_CLEAR = { 0, false };
+
+/* The slot's little-endian Int at offset (b.getInt(offset)). */
+static int32_t getInt(const struct Gen3Mem* b, int32_t offset) {
+	return (int32_t) ((uint32_t) Snapshot_get(b, offset) | (uint32_t) Snapshot_get(b, offset + 1) << 8 |
+	                  (uint32_t) Snapshot_get(b, offset + 2) << 16 | (uint32_t) Snapshot_get(b, offset + 3) << 24);
+}
+
+/* of(..) { 1 }: the lambda of the fast fade */
+static int32_t one(void* context, int32_t i) {
+	(void) context;
+	(void) i;
+	return 1;
+}
+
+/* of(fade4) { i -> b.getShort(Snapshot.OFF_PALETTE + i * 2).toInt() and 0x7FFF }: the snapshot is the context */
+static int32_t paletteColor(void* context, int32_t i) {
+	const struct Gen3Mem* b = context;
+	int32_t at = Snapshot_OFF_PALETTE + i * 2;
+	return (Snapshot_get(b, at) | Snapshot_get(b, at + 1) << 8) & 0x7FFF;
+}
+
+struct MenuFade MenuFade_of(const struct Gen3Mem* snapshot, int64_t paletteFade, bool allPalettes) {
+	int32_t at = Snapshot_ramOffset(paletteFade);
+	if (at < 0) {
+		return MenuFade_CLEAR;
+	}
+	const struct Gen3Mem* b = snapshot;
+	// selectedPalettes (the u32 at +0): the palettes a running fade blends (a screen's: all, or all of BG; a
+	// move's animation in a battle: some, [allPalettes] leaves those out). Once a fade has run its course the
+	// field is 0 and y stays as it ended (white after a move's flash, too): then only a black palette RAM says
+	// the screen is dark.
+	int32_t selected = getInt(b, at);
+	int64_t word = (int64_t) (uint32_t) getInt(b, at + 4);
+	bool active = (word & 0x80000000LL) != 0;
+	// A fast fade (mode 1 in the u32 at +8, bits 8..9; BeginFastPaletteFade) steps every palette's colours
+	// toward or from white or black, its kind in bits 0..5 (0 in from white, 1 out to white, 2 in from black,
+	// 3 out to black), y counting 31 down to 0 and its colour field unused: on the 0..16 scale, half of y for
+	// a fade in, half of 31 - y for a fade out.
+	int32_t word8 = getInt(b, at + 8);
+	if (active && (kt_shr(word8, 8) & 3) == FAST_FADE) {
+		int64_t y = (word >> 6) & 0x1F;
+		int32_t kind = word8 & 0x3F;
+		int64_t level = ((kind == 1 || kind == 3 ? 31 - y : y) + 1) / 2;
+		int64_t white = kind <= 1 ? 0x7FFFLL : 0LL;
+		return MenuFade_ofFade(0x80000000LL | (white << 16) | (level << 6), one, NULL);
+	}
+	bool counts;
+	if (selected == -1) {
+		counts = true;
+	} else if (selected == 0) {
+		// the fade's last frames (it clears the field a little before it stops); in a battle a move's fade of some
+		// palettes ends this way too
+		counts = active && !allPalettes;
+	} else {
+		counts = !allPalettes;
+	}
+	int64_t fade4 = counts ? word : 0;
+	return MenuFade_ofFade(fade4, paletteColor, (void*) b);
+}
+
+struct MenuFade MenuFade_ofFade(int64_t fade, int32_t (*palette)(void* context, int32_t i), void* context) {
+	int32_t y = MenuFade_amount(fade);
+	if (y > 0) {
+		return (struct MenuFade) { y, MenuFade_color(fade) == 0x7FFF };
+	}
+	for (int32_t i = 0; i < Snapshot_PALETTE_SIZE / 2; ++i) {
+		if (palette(context, i) != 0) {
+			return MenuFade_CLEAR;
+		}
+	}
+	return (struct MenuFade) { MenuFade_FULL, false };
+}
 
 /* (fade4 shr 6) and 0x1F, (fade4 shr 16) and 0x7FFF: masked, the arithmetic shift of the Long is the logical one. */
 int32_t MenuFade_amount(int64_t fade4) {
