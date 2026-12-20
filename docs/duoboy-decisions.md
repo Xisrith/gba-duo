@@ -114,3 +114,71 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
   ROM into a 32 MB private block when the game writes the AGBPrint register at boot
   (peak 55 MB, still under the 64 MB target). Avoiding it needs a patch to `engine/mgba`,
   which the rules forbid. Recommend revisiting after the ship gate for the 1 GB device.
+
+## D11. 2026-12-19 (M1): widened battle picture on a top canvas narrower than 284
+
+- **Question:** the Kotlin `Gen3Frontend.widenFor` does not widen at all when the top
+  canvas is under 284 game pixels wide. Spec 6.6 and the rg-sp handoff say the widened
+  picture is capped to the top canvas ("up to 256x160").
+- **Options:** (a) translate `widenFor` as it is (no widening on a 256-wide panel);
+  (b) follow the spec: always widen, show the middle columns that fit.
+- **Chose:** (b) in `core/emu` (the output shows the middle `top_w` columns of the 284-wide
+  picture). The Retroid's top canvas is 284 wide, so nothing changes there and no Kotlin
+  reference picture is affected; it only matters for the RG DS Plus after the ship gate.
+  M3-F translates `widenFor` with the width test following the spec, and marks the line.
+- **Undo:** restore the Kotlin width test in the translated `widenFor`.
+
+## D12. 2026-12-19 (M1): order of steps inside `retro_run`
+
+- **Question:** spec 6.5 draws "read memory, steady the request" between running the frame
+  and composing the top. The old loop applies the request, runs and composes, then steps
+  the controller (so `keepTop` copies the composed picture of the same frame).
+- **Chose:** the old loop's order when M3-F wires the frontend in, because the translation
+  rule is "same order of operations" and the Kotlin tests encode it. Spec 6.5 is read as a
+  sketch of what happens, not of the exact slot.
+- **Undo:** move two calls in `retro_run`.
+
+## D13. 2026-12-19 (M1): top frames of 240x112
+
+- **Question:** the handoff's rule 2 lists top frames of 240x160 and "up to 256x160". The
+  old code also shows a 240x112 top while a split is not widened (the Ruby / Sapphire band,
+  or `DUO_BATTLE_WIDE=0`), and the core does the same.
+- **Chose:** keep the old behaviour (moved, not improved). The frontend centres whatever
+  size arrives, which rule 2 already asks for.
+- **For the user:** tell rg-sp that a 240x112 top frame can arrive, or ask for the core to
+  pad it to 240x160 before milestone 6.
+- **Undo:** pad in `core/libretro/libretro.c` where the top frame goes out.
+
+## D14. 2026-12-19 (M1): test-only entry in the desktop builds
+
+- **Question:** until the Gen III frontend exists (M3-F) nothing inside the core asks for a
+  split, mirror or hold, so those paths could not be tested.
+- **Chose:** a compile definition `DUO_TEST_DRIVER` (1 in `desktop` and `desktop-two`, 0 in
+  `android`, checked at compile time) that exports `retro_duo_test`, used by
+  `duo-run --ops`. The android `.so` does not contain it (27 exports, all `retro_*`).
+  Revisit at M3-F: delete it if the frontend-driven tests cover the same paths.
+- **Undo:** delete the `#if DUO_TEST_DRIVER` blocks and the `--ops` tests.
+
+## D15. 2026-12-19 (M1): smaller choices
+
+- Pixels stay in mGBA's order inside `core/emu` (so `battle_top.c` is byte-identical to the
+  old app's file, and a test keeps it so); each pixel is swapped to XRGB8888 once on the
+  way out. The X byte of the top picture is not uniform (mGBA's layer marks), as in the old
+  app; frontends must not read it as alpha.
+- A `RUNTIME` build accepts a bottom canvas up to 512x384 (static buffer, about 786 KB),
+  so spec 6.7's "buffers under 1 MB" is about 1.4 MB there. `FIXED` builds are smaller.
+- "No bottom screen" is any of: sizes never pushed, bottom 0x0, or no bottom callback.
+- Old behaviour that looks wrong and was kept: `setSplit` with a new y while a widened
+  split is on keeps the widened scene but cuts the band at the new y; `setSplit` changes
+  the picture's size at once and its pixels at the next compose. The Kotlin controller's
+  call order avoids both.
+- Not yet tested: `retro_duo_set_screens` changing sizes after a game is loaded (the APK
+  does this when the second display comes and goes; M4 tests it), `retro_reset` with a
+  split on.
+
+## D16. 2026-12-19: the oracle tag
+
+- **Question:** spec 7.1 says the Kotlin `gen3/` is frozen at a tag.
+- **Chose:** local tag `duoboy-oracle` at `b5686b6` (the `gen3-bottom-base` head the
+  `duoboy` branch started from). Not pushed.
+- **Undo:** `git tag -d duoboy-oracle`.
