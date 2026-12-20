@@ -141,10 +141,17 @@ endif()
 
 set(DUO_GEN3_SOURCES
     # step A
+    gen3/Gen3Game.c
+    gen3/Gen3Assets.c
+    gen3/Lz77.c
+    gen3/Gen3Text.c
+    gen3/Gen3Menus.c
     emu/SplitGate.c
     gfx/ScreenProfile.c
     gfx/BottomFit.c
     gfx/ScreenFit.c
+    # step A, the parts of later steps' files it needs (core/gen3/README.md)
+    gen3/Gen3BattleLayout.c
     )
 add_library(duo_gen3 STATIC ${DUO_GEN3_SOURCES})
 set_target_properties(duo_gen3 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

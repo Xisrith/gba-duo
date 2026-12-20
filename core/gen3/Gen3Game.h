@@ -1,0 +1,115 @@
+/* Gen3Game.h: translated from app/src/main/java/com/khumam/gbaduo/gen3/Gen3Game.kt. */
+#ifndef GEN3_GAME_H
+#define GEN3_GAME_H
+
+#include "Gen3Assets.h"
+#include "Gen3BattleLayout.h"
+#include "Gen3Menus.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+struct BattleTop;
+struct Gen3LevelUp;
+
+/**
+ * Where the battle lives in one Gen III ROM release. RAM addresses from the pret decompilations and the GBADuo packs;
+ * every value here was checked against the release's own ROM and battle save states in a headless mGBA
+ * (gba-duo-research/README.md). A release not listed gets no Gen III frontend (a black bottom screen then).
+ *
+ * C: the values the Kotlin shares between releases (windows, ui, menus, levelUp, battleTop) are pointers to constant
+ * tables; NULL is the Kotlin's null.
+ */
+struct Gen3Game {
+	const char* name;
+	/** gMain: callback2 at +4, the inBattle flag (bit 1) at [inBattleOffset]. */
+	int64_t gMain;
+	int32_t inBattleOffset;
+	/** BattleMainCB2: gMain.callback2 while the battle scene runs (not the Bag or party opened from it). */
+	int64_t battleMainCb2;
+	/** gBattleMons: 0x58 bytes per battler. */
+	int64_t battleMons;
+	/** gBattleBufferA[0][0]: the command the player's controller is on. */
+	int64_t bufferA;
+	/** gBattleControllerExecFlags: bit 0 = the player's controller is busy with that command. */
+	int64_t execFlags;
+	int64_t actionCursor;
+	int64_t moveCursor;
+	/** gDisplayedStringBattle: the battle message being printed, placeholders already filled in. */
+	int64_t battleText;
+	/** ROM: gMoveNames (13 bytes each) and gBattleMoves (12 bytes each). */
+	int64_t moveNames;
+	int64_t battleMoves;
+	/** Where the battle's windows sit in the frame's bottom 48 rows (measured from the game's own pixels). */
+	const struct BattleWindows* windows; /* default BattleWindows.FRLG */
+	/** The battle UI's art in the ROM, for drawing it from the game's own assets; null: not mapped yet (R/S). */
+	const struct Gen3UiAddresses* ui;
+	/** The full-screen menus the bottom screen mirrors (the Bag, the party); null: none. */
+	const struct Gen3Menus* menus;
+	/** Where the level-up stat window's state lives; null: not mapped (R/S). */
+	const struct Gen3LevelUp* levelUp;
+	/** How the top screen widens the battle scene with its background; null: it is not widened (R/S). */
+	const struct BattleTop* battleTop;
+};
+
+/* ---- companion object ---- */
+
+/** The release, from the header's game code and version byte; null for one not supported. */
+const struct Gen3Game* Gen3Game_detect(const char* gameCode, int32_t revision);
+
+/**
+ * The battle scene on the top screen, widened to 284x160 with the battle background (native battle_top.c): what differs
+ * between the releases. Checked in a headless mGBA running battle_top.c on every terrain (gba-duo-research
+ * shots-extended).
+ */
+struct BattleTop {
+	/** The background's stripes repeat every [period] rows above and below the scene. */
+	int32_t period;
+	/**
+	 * The player's platform is drawn whole from the foe's: its pixel at (x, y) is the foe's at (x + [dx], y + [dy]).
+	 * Emerald: where the player's top half is the foe's top half. FireRed / LeafGreen (other art on the player's side):
+	 * the foe's left edge on the player's, its widest row on the frame's row 111.
+	 */
+	int32_t dx;
+	int32_t dy;
+};
+
+/* The data class's ==: every field; a and b may be NULL (null), equal only to NULL. */
+bool BattleTop_equals(const struct BattleTop* a, const struct BattleTop* b);
+
+/* ---- BattleTop's companion object ---- */
+
+/** The widened picture's size, fixed in battle_top.h (BATTLE_TOP_W x BATTLE_TOP_H). */
+#define BattleTop_WIDTH 284
+#define BattleTop_HEIGHT 160
+
+extern const struct BattleTop BattleTop_FRLG;
+extern const struct BattleTop BattleTop_EMERALD;
+
+/**
+ * The level-up stat window (pret's Cmd_drawlvlupbox) in one release. Checked in a headless mGBA by levelling up from the
+ * research battle states (gba-duo-research/tools/trace.py): the script's bytes, the window's states frame by frame, and
+ * the stats it shows against the game's own window.
+ */
+struct Gen3LevelUp {
+	/** gBattlescriptCurrInstr: the battle script command being run. */
+	int64_t scriptInstr;
+	/**
+	 * BattleScript_LevelUp (ROM): fanfare, printstring "X grew to LV. n!", setbyte (where the script waits while the
+	 * message prints and waits for A), then drawlvlupbox at [drawBox], which runs until the window and banner are gone.
+	 */
+	int64_t script;
+	/** gBattleScripting: drawlvlupboxState at +0x1E. */
+	int64_t battleScripting;
+	/** gBattleStruct (a pointer): expGetterMonId at +0x10. */
+	int64_t battleStruct;
+	/** gBattleResources (a pointer): beforeLvlUp at +0x10, a pointer to the stats before (HP ATK DEF SPEED SPATK SPDEF). */
+	int64_t battleResources;
+	/** gPlayerParty: 100 bytes a Pokémon, its stats (max HP, attack, defense, speed, sp. atk, sp. def) at +0x58. */
+	int64_t party;
+};
+
+/** The drawlvlupbox command: printstring (3 bytes) and setbyte (6) after the fanfare (3). */
+int64_t Gen3LevelUp_drawBox(const struct Gen3LevelUp* levelUp);
+
+#endif

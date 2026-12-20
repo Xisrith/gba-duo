@@ -3,8 +3,8 @@
  * and the tests can read a capture file. Read-only: nothing in core/gen3 writes to game memory.
  *
  * The parts are the ones the old app's snapshot held (app/src/main/cpp/snapshot.h, gen3/Snapshot.kt), each at its
- * GBA address. Milestone 2a put this here for the test runner's capture loader (tests/gen3); the translation of
- * step A may change it. */
+ * GBA address. Milestone 2a put this here for the test runner's capture loader (tests/gen3); step A added the ROM
+ * reader the translated load functions use (gen3_rom_bytes). */
 #ifndef GEN3_MEM_H
 #define GEN3_MEM_H
 
@@ -34,5 +34,19 @@ struct Gen3Mem {
 	uint32_t flags; /* the snapshot's flags: 1 the band is the whole frame (a mirrored menu), 2 the top holds */
 	uint64_t frame; /* the game's frame counter when this memory was read */
 };
+
+/* The ROM reader the Kotlin load functions take, `(Long, Int) -> ByteArray?` (on the device Gen3Native.romBytes,
+ * app/src/main/cpp/snapshot.c): length bytes of the ROM from bus address, or NULL when any of them is outside it, the
+ * length is negative or there is no ROM. Not a copy: the bytes stay where the ROM is. */
+static inline const uint8_t* gen3_rom_bytes(const struct Gen3Mem* mem, int64_t address, int32_t length) {
+	if (!mem->rom || length < 0 || address < 0x08000000) {
+		return NULL;
+	}
+	uint64_t offset = (uint64_t) (address - 0x08000000);
+	if (offset + (uint64_t) length > mem->romSize) {
+		return NULL;
+	}
+	return mem->rom + offset;
+}
 
 #endif
