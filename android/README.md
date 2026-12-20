@@ -28,7 +28,7 @@ only. The native code is built optimised in both build types. `./gradlew assembl
 | Path | Contents |
 |---|---|
 | `app/src/main/java` | `MainActivity` (launch, file list, save folder, menu, displays, keys), `BottomScreen` (the second display's window), `Launch` (which game an intent names), `Native` (the JNI calls) |
-| `app/src/main/c` | `main.c` (the emulation thread, the core's callbacks, states, the stats line, JNI), `video.c` (EGL, one GLES2 blit per screen, the colour correction), `audio.c` (AAudio, rate control, resampler, fast-forward stretch), `CMakeLists.txt` (adds `core/`, and `core/gfx/ScreenProfile.c` and `BottomFit.c` for the screens' scales) |
+| `app/src/main/c` | `main.c` (the emulation thread, the core's callbacks, states, the stats line, JNI), `video.c` (EGL, the GLES2 drawing of each screen, the colour correction, the top's smoothing), `audio.c` (AAudio, rate control, resampler, fast-forward stretch), `CMakeLists.txt` (adds `core/`, and `core/gfx/ScreenProfile.c`, `BottomFit.c` and `ScreenFit.c` for the screens' scales and the smoothing's rule) |
 | `app/src/debug`, `app/src/release` | `DebugExtras`: the debug build's test extras; empty in the release build |
 
 The APK holds `libduoboy_libretro.so` (the core as `core/` builds it, with the `lib` prefix Android needs) and
@@ -78,8 +78,19 @@ The game is on the default display, the core's bottom frame on the first other d
 gives a game pixel the same physical size. On the Retroid Pocket Duo Lite: top 6.75x (canvas 284x160 on 1920x1080),
 bottom 6x (canvas 213x160 on 1280x960). Every top frame is centred at the top scale, whatever its size (240x160,
 284x160, 240x112). A bottom frame of the canvas's size is shown at the bottom scale, centred; a 240x160 one (a mirrored
-menu) is scaled to fit (5.333x, 1280x853 at y 53). Nearest-neighbour, black around. Both screens get the old app's "GBA
-screen" colour correction (`app/src/main/assets/shaders/color_correction.glsl`, mode 1), always on.
+menu) is scaled to fit (5.333x, 1280x853 at y 53). Black around. Both screens get the old app's "GBA screen" colour
+correction (`app/src/main/assets/shaders/color_correction.glsl`, mode 1), always on.
+
+The bottom is drawn nearest-neighbour: 6x is a whole number, and the old app drew the mirrored menu unfiltered. The top
+is drawn as the old app's `GameView` drew it. At a scale that is not a whole number (6.75x) nearest-neighbour would give
+columns and rows of 6 or 7 screen pixels, which shimmer when the game scrolls; instead each screen pixel is the average
+of exactly the area it covers of the colour-corrected picture, so a game pixel's edge that falls inside a screen pixel
+becomes one blended pixel and every game pixel is as wide as every other. The old app drew the corrected picture
+nearest-neighbour at the next whole scale (`ScreenFit.prescale`, 7x) into an offscreen texture and averaged each screen
+pixel's footprint in that (`shaders/blit/fragment.glsl`; not linear filtering). `video.c` gets the same pixels from an
+offscreen texture of the picture's own size: the correction is drawn into it 1:1, and the second pass averages the
+footprint in it. As in `GameView`, a whole-number scale (`ScreenFit.isWholeNumber`) is drawn nearest-neighbour in one
+pass, and so is a picture whose 7x texture would pass 4096 a side.
 
 ## Buttons
 
@@ -154,12 +165,13 @@ the intent that starts a game, or alone to the running game; an intent with any 
 | `--es keys "'20:A 60:B'"` | presses keys at frame numbers counted from there, in `duo-run`'s form `FRAME[-LAST/EVERY]:KEY[+KEY][*HOLD]` |
 | `--ei frames N` | freezes the game after N frames, both screens showing that frame (0: run on) |
 | `--ei ff N` | fast-forward locked on at N times (0 or 1: off) |
-| `--ei cc 0` | the colour correction off (1: on), so that a screenshot holds the core's own pixels |
+| `--ei cc 0` | the colour correction off (1: on) |
+| `--ei smooth 0` | the top's smoothing off (1: on): with `cc 0` too, a screenshot holds the core's own pixels |
 
 With them a device run repeats a `duo-run` run frame for frame:
 
 ```bash
-adb shell am start -n com.xisrith.duoboy.dev/com.xisrith.duoboy.MainActivity --es rom "'/storage/emulated/0/ROMs/gba/Pokemon - FireRed Version (USA, Europe) (Rev 1).gba'" --es state firered-party6_grass.ss --es keys "'10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A'" --ei frames 320 --ei ff 4 --ei cc 0
+adb shell am start -n com.xisrith.duoboy.dev/com.xisrith.duoboy.MainActivity --es rom "'/storage/emulated/0/ROMs/gba/Pokemon - FireRed Version (USA, Europe) (Rev 1).gba'" --es state firered-party6_grass.ss --es keys "'10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A'" --ei frames 320 --ei ff 4 --ei cc 0 --ei smooth 0
 ```
 
 ## Verified, and not
@@ -168,13 +180,17 @@ On the Retroid Pocket Duo Lite (GammaOS, Android 14), FireRed and Emerald, debug
 
 - Seven screens a game (placeholder, idle party, command menu with the widened top, move menu, Bag item menu, party
   menu, mirrored summary): screenshots of both displays equal the desktop core's pictures of the same frame, every
-  pixel, with the colour correction off; within 1 of 255 a channel of the formula with it on.
+  pixel, with the colour correction off; within 1 of 255 a channel of the formula with it on. (Before the top was
+  smoothed; since then, with `cc 0` and `smooth 0`, the command menu and the overworld again, every pixel.)
+- The top's smoothing, command menu (284x160) and overworld (240x160): with the correction off every screen pixel is
+  within 0.63 of 255 of the old app's two passes computed from the desktop core's picture (all but about 100 of 2
+  million within 0.5), and every pixel that lies in one game pixel has that pixel's colour; with it on, within 1.5.
 - The three launch forms; the copy of a content link into the cache; the file list and the save folder setting.
 - In-game save by scripted keys, the app force-stopped while running, the new play time on the next start; a research
   `.sav` copied in is read. Save state and Load state from the menu with key events; research `.ss` states load.
 - The menu, fast-forward by a held `BUTTON_R2` (3.00x, 4.00x), Home and back, screen off and on, Quit.
-- A minute of play: 59.72 frames a second, no audio underruns.
+- A minute of play: 59.72 frames a second, no audio underruns; the same with the top smoothed, and 4.00x at `ff 4`.
 
 Not verified: the sound itself (nobody listened); the buttons under a hand (keys were injected by `adb`); a launch from
 the GammaOS shell itself; a device with one screen, or the second display unplugged while playing; a save state written
-by the old app; an APK installed without `adb` (whether All files access must then be switched on by hand); LeafGreen.
+by the old app; a 240x112 top frame (Ruby and Sapphire) on the device; an APK installed without `adb` (whether All files access must then be switched on by hand); LeafGreen.
