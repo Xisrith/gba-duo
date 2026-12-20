@@ -5,6 +5,7 @@ import com.khumam.gbaduo.emu.SplitGate
 import com.khumam.gbaduo.gen3.BattleTop
 import com.khumam.gbaduo.gen3.Gen3Frontend
 import com.khumam.gbaduo.gen3.MenuMirror
+import com.khumam.gbaduo.gen3.Reference
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.random.Random
@@ -211,6 +212,9 @@ class TopScreenControllerTest {
         val oldLog = mutableListOf<String>()
         val oldCore = FakeCore(oldLog)
         val reference = OldLoop(oldCore)
+        // The generated run for the C translation ([Reference]): a line per loop, "<scene> <menu> <opening> <home>
+        // <settled> <popup>|<its calls>".
+        val recorded = StringBuilder()
         repeat(20_000) {
             val loop = Loop(
                 scene = random.nextInt(4) != 0, menu = random.nextInt(5) == 0, opening = random.nextInt(6) == 0,
@@ -221,8 +225,11 @@ class TopScreenControllerTest {
                 oldLog.clear()
                 reference.loop(loop)
                 assertEquals(oldLog.joinToString(" "), run(loop))
+                recorded.append(listOf(loop.scene, loop.menu, loop.opening, loop.home, loop.settled, loop.popup).joinToString(" ") { if (it) "1" else "0" })
+                    .append('|').append(oldLog.joinToString(" ")).append('\n')
             }
         }
+        Reference.text("TopScreenControllerTest/anyRunMakesTheCallsTheOldLoopMade/any/loops", recorded.toString())
     }
 
     /** EmuThread's applyMirror / applySplit / readSplit before the frontend boundary. */

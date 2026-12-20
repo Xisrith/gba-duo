@@ -1,6 +1,7 @@
 package com.khumam.gbaduo.gen3.bag
 
 import com.khumam.gbaduo.gen3.Gen3Game
+import com.khumam.gbaduo.gen3.Reference
 import com.khumam.gbaduo.gen3.Snapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,8 +124,10 @@ class BagScreenRomTest {
         val px = intArrayOf(0xFFFFFFFF.toInt(), 0xFF7B7B7B.toInt())
         val out = IntArray(2)
         com.khumam.gbaduo.gen3.MenuFade.apply(px, 16, 0, out)
+        Reference.picture("BagScreenRomTest/theFadeIsTheGames/any/amount_16", out, 2, 1)
         assertEquals(0xFF000000.toInt(), out[0])
         com.khumam.gbaduo.gen3.MenuFade.apply(px, 8, 0, out)
+        Reference.picture("BagScreenRomTest/theFadeIsTheGames/any/amount_8", out, 2, 1)
         assertEquals(0xFF7B7B7B.toInt(), out[0]) // 31 -> 31 - 15 = 16: half way
     }
 
@@ -187,6 +190,7 @@ class BagScreenRomTest {
                 assertNotNull(name, v)
                 if (screen.window(v!!).first != v.scroll) continue
                 val ours = screen.build(v)
+                Reference.picture("BagScreenRomTest/theRebuildMatchesTheGamesPixels/${r.tag}/$name", ours, BagScreen.WIDTH, BagScreen.HEIGHT)
                 var bad = 0
                 var first = ""
                 for (rect in exact.getValue(if (r.tag == "leafgreen") "firered" else r.tag)) {
@@ -263,13 +267,14 @@ class BagScreenRomTest {
             for (n in listShots) {
                 val snap = snapshot("bag_${r.tag}_$n") ?: continue
                 val v = l.reader.view(snap) ?: continue
-                val png = mock(screen.build(v))
+                val png = mock(Reference.picture("BagScreenRomTest/theBottomScreenMockups/${r.tag}/bag_${r.tag}_$n", screen.build(v), BagScreen.WIDTH, BagScreen.HEIGHT))
                 png.write(File(out, "bag_${r.tag}_$n.png"))
             }
             // The Items pocket on the item with the most lines of description.
             val longest = l.art.items.indices.filter { l.art.items[it].description.isNotEmpty() }.maxBy { screen.descriptionLines(it).first }
             val v = BagView(0, listOf(BagRow(longest, 3), BagRow(13, 5), BagRow(22, 3)), 0, 0, 0, false, 0)
-            mock(screen.build(v)).write(File(out, "bag_${r.tag}_longest_description.png"))
+            mock(Reference.picture("BagScreenRomTest/theBottomScreenMockups/${r.tag}/longest_description", screen.build(v), BagScreen.WIDTH, BagScreen.HEIGHT))
+                .write(File(out, "bag_${r.tag}_longest_description.png"))
         }
     }
 }

@@ -65,11 +65,18 @@ class Gen3BattleScreenRomTest {
     private fun moves(r: Release, cursor: Int, frame: Int = 0) = BandState(BattleMode.MOVES, frameType = frame,
         moves = r.moves, moveCursor = cursor, pps = r.pps, maxPps = r.maxPps)
 
-    /** Gen3Bottom.drawState: the picture for [state], [commands] the command screen as the game last showed it. */
-    private fun compose(battle: Gen3Battle, builder: BattleBandBuilder, state: BandState, commands: BandState): IntArray {
+    /**
+     * Gen3Bottom.drawState: the picture for [state], [commands] the command screen as the game last showed it. [name]
+     * ("<test>/<release>/<case>") keys the two bands and the picture for the C translation to match ([Reference]).
+     */
+    private fun compose(battle: Gen3Battle, builder: BattleBandBuilder, state: BandState, commands: BandState, name: String): IntArray {
         val band = builder.build(state).copyOf()
         val menu = builder.build(commands).copyOf()
-        return BattleScreen(battle.game.windows).compose(state, builder.backdrop, band, menu, builder, commands).copyOf()
+        Reference.picture("Gen3BattleScreenRomTest/$name.band", band, BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS)
+        Reference.picture("Gen3BattleScreenRomTest/$name.commands", menu, BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS)
+        return Reference.picture("Gen3BattleScreenRomTest/$name",
+            BattleScreen(battle.game.windows).compose(state, builder.backdrop, band, menu, builder, commands).copyOf(),
+            Gen3BattleLayout.WIDTH, Gen3BattleLayout.HEIGHT)
     }
 
     private fun write(battle: Gen3Battle, builder: BattleBandBuilder, picture: IntArray, name: String) {
@@ -95,17 +102,17 @@ class Gen3BattleScreenRomTest {
         for (r in releases) {
             val battle = battle(r) ?: continue
             val builder = battle.newBandBuilder()!!
-            for (c in 0 until 4) write(battle, builder, compose(battle, builder, prompt(r, cursor = c), prompt(r, cursor = c)), "${r.tag}_commands_$c")
-            for (c in 0 until 4) write(battle, builder, compose(battle, builder, moves(r, c), prompt(r)), "${r.tag}_moves_$c")
+            for (c in 0 until 4) write(battle, builder, compose(battle, builder, prompt(r, cursor = c), prompt(r, cursor = c), "theScreensAtOnePixelSize/${r.tag}/commands_$c"), "${r.tag}_commands_$c")
+            for (c in 0 until 4) write(battle, builder, compose(battle, builder, moves(r, c), prompt(r), "theScreensAtOnePixelSize/${r.tag}/moves_$c"), "${r.tag}_moves_$c")
             val message = enc("Wild POOCHYENA appeared!") + 0xFB + enc("Go! ${r.mon}!")
             write(battle, builder, compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = message, printed = 24),
-                prompt(r, cursor = 1)), "${r.tag}_message")
+                prompt(r, cursor = 1), "theScreensAtOnePixelSize/${r.tag}/message"), "${r.tag}_message")
             for (page in 1..2) {
                 val snap = snapshot("lvup_${r.tag}_pg$page") ?: continue
-                write(battle, builder, compose(battle, builder, battle.bandState(snap)!!, prompt(r)), "${r.tag}_levelup_pg$page")
+                write(battle, builder, compose(battle, builder, battle.bandState(snap)!!, prompt(r), "theScreensAtOnePixelSize/${r.tag}/levelup_pg$page"), "${r.tag}_levelup_pg$page")
             }
             for (frame in listOf(3, 9)) {
-                write(battle, builder, compose(battle, builder, prompt(r, frame), prompt(r, frame)), "${r.tag}_frame${frame}_commands")
+                write(battle, builder, compose(battle, builder, prompt(r, frame), prompt(r, frame), "theScreensAtOnePixelSize/${r.tag}/frame${frame}_commands"), "${r.tag}_frame${frame}_commands")
             }
             checked++
         }
@@ -119,12 +126,12 @@ class Gen3BattleScreenRomTest {
             val battle = battle(r) ?: continue
             val builder = battle.newBandBuilder()!!
             val top = Gen3BattleLayout.topBox(battle.game.windows)
-            val commands = compose(battle, builder, prompt(r), prompt(r))
+            val commands = compose(battle, builder, prompt(r), prompt(r), "theTextBoxStaysPutAndKeepsThePromptOnTheMoveScreen/${r.tag}/commands")
             for (c in 0 until 4) {
-                assertEquals("${r.tag}: move $c", region(commands, top), region(compose(battle, builder, moves(r, c), prompt(r)), top))
+                assertEquals("${r.tag}: move $c", region(commands, top), region(compose(battle, builder, moves(r, c), prompt(r), "theTextBoxStaysPutAndKeepsThePromptOnTheMoveScreen/${r.tag}/moves_$c"), top))
             }
             // a message: the same box (its frame, its inside) with other words
-            val message = compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = enc("Go!")), prompt(r))
+            val message = compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = enc("Go!")), prompt(r), "theTextBoxStaysPutAndKeepsThePromptOnTheMoveScreen/${r.tag}/message")
             val left = Box(top.left, top.top, top.left + 8, top.bottom)
             assertEquals(region(commands, left), region(message, left))
             checked++
@@ -142,14 +149,14 @@ class Gen3BattleScreenRomTest {
             // the box's edge, half way down its left side: the current-selection colour on the cursor's button only
             fun edge(picture: IntArray, cell: Box) = picture[(cell.top + cell.height / 2) * Gen3BattleLayout.WIDTH + cell.left]
             for (c in 0 until 4) {
-                for (picture in listOf(compose(battle, builder, prompt(r, cursor = c), prompt(r, cursor = c)), compose(battle, builder, moves(r, c), prompt(r)))) {
+                for (picture in listOf(compose(battle, builder, prompt(r, cursor = c), prompt(r, cursor = c), "theButtonUnderTheGamesCursorIsHighlighted/${r.tag}/commands_$c"), compose(battle, builder, moves(r, c), prompt(r), "theButtonUnderTheGamesCursorIsHighlighted/${r.tag}/moves_$c"))) {
                     val chosen = edge(picture, cells[c])
                     for (i in 0 until 4) if (i != c) assertNotEquals("${r.tag}: cursor $c, button $i", chosen, edge(picture, cells[i]))
                     assertEquals(1, cells.count { edge(picture, it) == chosen })
                 }
             }
             // while the battle talks no button is chosen, all four dimmed alike
-            val message = compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = enc("Go!")), prompt(r))
+            val message = compose(battle, builder, BandState(BattleMode.MESSAGE, 0, text = enc("Go!")), prompt(r), "theButtonUnderTheGamesCursorIsHighlighted/${r.tag}/message")
             assertEquals(1, cells.map { edge(message, it) }.toSet().size)
             checked++
         }

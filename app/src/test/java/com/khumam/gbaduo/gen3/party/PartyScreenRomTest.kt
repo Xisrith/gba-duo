@@ -2,6 +2,7 @@ package com.khumam.gbaduo.gen3.party
 
 import com.khumam.gbaduo.gen3.Gen3Battle
 import com.khumam.gbaduo.gen3.Gen3Game
+import com.khumam.gbaduo.gen3.Reference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -110,6 +111,7 @@ class PartyScreenRomTest {
             val view = s.reader.read(snap)!!
             e.cursor?.let { assertEquals("$prefix $name cursor", it, view.cursor) }
             val px = s.builder.build(view).copyOf()
+            Reference.picture("PartyScreenRomTest/check/${prefix.removePrefix("party_")}/$name", px, PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT)
             writeMock("${prefix}_$name", px)
             // Steady frames (the menu up, faded in): the kept parts are the game's own pixels.
             if (e.compare) {
@@ -199,7 +201,8 @@ class PartyScreenRomTest {
             assertEquals("$prefix ow$k members", k, view.slots.count { !it.empty })
             assertTrue("$prefix ow$k: no selection", view.slots.none { it.palFlags and PartyReader.PAL_SELECTED != 0 } && view.slots.all { it.ball?.frame ?: 0 == 0 })
             assertTrue("$prefix ow$k: no message", view.idle && view.prompt.isEmpty())
-            writeMock("overworld/${prefix}_ow$k", s.builder.build(view).copyOf())
+            writeMock("overworld/${prefix}_ow$k", Reference.picture("PartyScreenRomTest/idle/${prefix.removePrefix("party_")}/ow$k",
+                s.builder.build(view).copyOf(), PartyScreenBuilder.WIDTH, PartyScreenBuilder.HEIGHT))
         }
         assertTrue("$prefix: overworld snapshots", n == 3)
     }
@@ -228,6 +231,8 @@ class PartyScreenRomTest {
         val h = PartyScreenBuilder.HEIGHT
         val plain = s.builder.placeholder(ball = false).copyOf()
         val withBall = s.builder.placeholder(ball = true).copyOf()
+        Reference.picture("PartyScreenRomTest/placeholders/$prefix/plain", plain, w, h)
+        Reference.picture("PartyScreenRomTest/placeholders/$prefix/with_ball", withBall, w, h)
         // The framed panel: every row the same read left to right as right to left (the left edge mirrored, the
         // stripes even).
         for (y in 0 until h) for (x in 0 until w / 2) {

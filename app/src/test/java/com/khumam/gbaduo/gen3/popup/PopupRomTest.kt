@@ -1,6 +1,7 @@
 package com.khumam.gbaduo.gen3.popup
 
 import com.khumam.gbaduo.gen3.Gen3Game
+import com.khumam.gbaduo.gen3.Reference
 import com.khumam.gbaduo.gen3.bag.BagArt
 import com.khumam.gbaduo.gen3.bag.BagPanel
 import com.khumam.gbaduo.gen3.bag.BagReader
@@ -53,6 +54,9 @@ class PopupRomTest {
             val f = frame(game, name)
             val g = GameWindows(release.getValue(game), snap)
             val parent = parentOf(game)
+            val key = "PopupRomTest/windowsAndFramesAreTheGamesPixels/$game/$name"
+            PopupReference.windows(key, g)
+            PopupReference.sprites(key, g)
             // (where a sprite is over the window, the game shows the sprite: FR / LG's quantity arrows)
             val covered = BooleanArray(240 * 160)
             for (sp in g.sprites()) for (y in 0 until sp.pixels.height) for (x in 0 until sp.pixels.width) {
@@ -61,7 +65,7 @@ class PopupRomTest {
                 if (sp.pixels[x, y] != 0 && sx in 0 until 240 && sy in 0 until 160) covered[sy * 240 + sx] = true
             }
             for (w in g.shown.filter { w -> parent.own.none { it.matches(w) } && parent.slots.keys.none { it.matches(w) } }) {
-                val px = g.pixels(w)
+                val px = PopupReference.pixels("$key/window_${w.id}", g.pixels(w))
                 var bad = 0
                 var first = ""
                 fun check(x: Int, y: Int, c: Int) {
@@ -71,6 +75,7 @@ class PopupRomTest {
                 }
                 for (y in 0 until px.height) for (x in 0 until px.width) check(w.left * 8 + x, w.top * 8 + y, px[x, y])
                 g.frame(w)?.let { fr ->
+                    PopupReference.frame("$key/window_${w.id}.frame", fr)
                     val spots = listOf(
                         Frame.TL to (-1 to -1), Frame.T to (0 to -1), Frame.TR to (w.width to -1), Frame.L to (-1 to 0),
                         Frame.R to (w.width to 0), Frame.BL to (-1 to w.height), Frame.B to (0 to w.height), Frame.BR to (w.width to w.height),
@@ -93,6 +98,7 @@ class PopupRomTest {
         assumeTrue("captures not here", fr != null && em != null)
         // FireRed: USE / GIVE / TOSS / CANCEL against the right edge, cut to its words; "POTION is selected." at its place.
         val f = Popups(WindowRelease.FRLG).read(fr!!, PopupParents.FRLG_BAG, BagScreen.WIDTH)
+        PopupReference.shown("PopupRomTest/theBagsPopupsAreFoundAndPlaced/firered/bag_ctx", f)
         assertEquals(listOf(WindowKey(0, 22, 11, 7, 8), WindowKey(0, 6, 15, 14, 4)), f.key.sortedBy { -it.left })
         val menu = f.layers.single { it.y == 11 * 8 - 8 }
         assertEquals("the menu's frame ends at the canvas's edge", BagScreen.WIDTH, menu.x + menu.width)
@@ -102,6 +108,7 @@ class PopupRomTest {
         assertTrue("…its frame hidden under the menu's inside", message.x + message.width <= menu.x + 8 + 8)
         // Emerald: the 2x2 menu at the right; "POTION is selected." (the description window) in the rebuilt box.
         val e = Popups(WindowRelease.EMERALD).read(em!!, PopupParents.EMERALD_BAG, BagScreen.WIDTH)
+        PopupReference.shown("PopupRomTest/theBagsPopupsAreFoundAndPlaced/emerald/bag_ctx", e)
         assertEquals(setOf(WindowKey(0, 0, 13, 14, 6), WindowKey(1, 15, 15, 14, 4)), e.key.toSet())
         val slot = e.layers.single { it.y == 122 }
         val grid = e.layers.single { it.y == 15 * 8 - 8 }
@@ -117,6 +124,7 @@ class PopupRomTest {
             for (name in listOf("party_act", "party_item")) {
                 val snap = snapshot(game, name) ?: continue
                 val p = Popups(release.getValue(game)).read(snap, PopupParents.PARTY, 213)
+                PopupReference.shown("PopupRomTest/thePartysPopupsAreFoundAndPlaced/$game/$name", p)
                 // The prompt ("Do what with this PKMN?" / "an item?") in the rebuilt prompt box, the list at the right,
                 // cut to its words, clear of the prompt's text.
                 val prompt = p.layers.single { it.y == 136 }
@@ -158,6 +166,7 @@ class PopupRomTest {
             val g = GameWindows(release.getValue(game), snap)
             val w = g.shown.filter { w -> parent.messages.keys.any { it.matches(w) } }.maxByOrNull { g.printed(it) } ?: error("$game $name: no message window among ${g.shown}")
             val shown = Popups(release.getValue(game)).read(snap, parent, 213)
+            PopupReference.shown("PopupRomTest/messagesAreReWrappedWhole/$game/$name", shown)
             val box = shown.layers.firstOrNull { it.width == 213 } ?: error("$game $name: no box among ${shown.layers.map { listOf(it.x, it.y, it.width, it.height) }}")
             assertEquals("$game $name: on the window's rows", w.top * 8 - 8, box.y)
             // The text: every printed pixel of the window's once (the box's fill and frame aside: count the window's
@@ -173,6 +182,7 @@ class PopupRomTest {
             mocks?.let { dir ->
                 val pic = IntArray(213 * 160)
                 Popups(release.getValue(game)).draw(shown, pic, 213, 160)
+                Reference.picture("PopupRomTest/messagesAreReWrappedWhole/$game/$name.drawn", pic, 213, 160)
                 mock(pic).write(File(dir.apply { mkdirs() }, "${game}_$name.png"))
             }
             checked++
@@ -181,7 +191,8 @@ class PopupRomTest {
         if (toss != null) {
             val g = GameWindows(WindowRelease.EMERALD, toss)
             val w = g.shown.single { PopupParents.EMERALD_BAG.slots.keys.first().matches(it) }
-            val slot = Popups(WindowRelease.EMERALD).read(toss, PopupParents.EMERALD_BAG, 213).layers.single { it.y == 122 }
+            val slot = PopupReference.shown("PopupRomTest/messagesAreReWrappedWhole/emerald/bag_tossyn",
+                Popups(WindowRelease.EMERALD).read(toss, PopupParents.EMERALD_BAG, 213)).layers.single { it.y == 122 }
             assertEquals("2 lines", 32, slot.height)
             assertEquals("the whole message", printed(g, w), slot.pixels.count { it != 0 })
             checked++
@@ -208,13 +219,16 @@ class PopupRomTest {
             val w = g.shown.firstOrNull { w -> parent.messages.keys.any { it.matches(w) } } ?: continue
             val side = parent.messages.values.first().side
             val strip = g.strip(w, side)!!
+            PopupReference.strip("PopupRomTest/messageBoxesCloseWithTheirOwnFrameTurnedOver/$game/$name/strip", strip)
             if (w.left + w.width + side > 30) for ((r, row) in strip.rows.withIndex()) {
                 // the game's outer right tile (column 29) is what the turned-over left end puts there
                 val ty = w.top - 1 + r
                 val outer = g.tile(w.bg, GameWindowsTestAccess.entry(snap, release.getValue(game), w.bg, 29, ty))
+                PopupReference.pixels("PopupRomTest/messageBoxesCloseWithTheirOwnFrameTurnedOver/$game/$name/outer_row$r", outer)
                 assertTrue("$game $name row $r: symmetric", row.right[side - 1].argb.contentEquals(outer.argb))
             }
-            val all = Popups(release.getValue(game)).read(snap, parent, 213).layers
+            val all = PopupReference.shown("PopupRomTest/messageBoxesCloseWithTheirOwnFrameTurnedOver/$game/$name",
+                Popups(release.getValue(game)).read(snap, parent, 213)).layers
             val box = all.filter { it.width == 213 && it.y == w.top * 8 - 8 }.singleOrNull() ?: error("$game $name: ${all.map { listOf(it.x, it.y, it.width, it.height) }}")
             val lastColumn = (8 until box.height - 8).count { y -> box.pixels[y * 213 + 212] != 0 } +
                 (8 until box.height - 8).count { y -> box.pixels[y * 213 + 213 - 8 * side] != 0 }
@@ -232,9 +246,11 @@ class PopupRomTest {
         assumeTrue("captures not here", keys != null && tm != null && berries != null)
         // FireRed key items: USE / REGISTER / CANCEL at the right.
         val k = Popups(WindowRelease.FRLG).read(keys!!, PopupParents.FRLG_BAG, BagScreen.WIDTH)
+        PopupReference.shown("PopupRomTest/otherPocketsMenusAreFoundAndPlaced/firered/keyitems_ctx", k)
         assertTrue(WindowKey(0, 22, 13, 7, 6) in k.key)
         // Emerald TMs: TYPE / POWER / ACCURACY / PP in a box of their own (both windows side by side), the menu over it.
         val t = Popups(WindowRelease.EMERALD).read(tm!!, PopupParents.EMERALD_BAG, BagScreen.WIDTH)
+        PopupReference.shown("PopupRomTest/otherPocketsMenusAreFoundAndPlaced/emerald/tmhm_ctx", t)
         assertTrue(WindowKey(0, 1, 13, 5, 6) in t.key && WindowKey(0, 7, 13, 4, 6) in t.key)
         val panel = t.layers.first()
         assertEquals(0, panel.x)
@@ -242,6 +258,7 @@ class PopupRomTest {
         assertEquals(72 + 16, panel.width)
         // Emerald berries: CHECK TAG / USE / GIVE / TOSS / CANCEL (2x3) at the right.
         val b = Popups(WindowRelease.EMERALD).read(berries!!, PopupParents.EMERALD_BAG, BagScreen.WIDTH)
+        PopupReference.shown("PopupRomTest/otherPocketsMenusAreFoundAndPlaced/emerald/berries_ctx", b)
         val grid = b.layers.single { it.y == 13 * 8 - 8 }
         assertEquals(BagScreen.WIDTH, grid.x + grid.width)
     }
@@ -292,6 +309,7 @@ class PopupRomTest {
                 val v = l.reader.view(snap)!!.let { it.copy(greyCursor = BagPanel.greyCursor(release.getValue(game), parent, snap)) }
                 assertTrue(v.popup)
                 val ours = l.screen.build(v)
+                Reference.picture("PopupRomTest/theBagUnderAPopupIsTheGames/$game/$name", ours, BagScreen.WIDTH, BagScreen.HEIGHT)
                 val f = frame(game, name)
                 var bad = 0
                 var first = ""
@@ -309,6 +327,7 @@ class PopupRomTest {
                     val pic = ours.copyOf()
                     val p = Popups(release.getValue(game))
                     p.draw(p.read(snap, parent, BagScreen.WIDTH), pic, BagScreen.WIDTH, BagScreen.HEIGHT)
+                    Reference.picture("PopupRomTest/theBagUnderAPopupIsTheGames/$game/$name.drawn", pic, BagScreen.WIDTH, BagScreen.HEIGHT)
                     mock(pic).write(File(mocks.apply { mkdirs() }, "${game}_$name.png"))
                 }
                 checked++

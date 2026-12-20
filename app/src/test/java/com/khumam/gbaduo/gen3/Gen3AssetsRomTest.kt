@@ -83,6 +83,10 @@ class Gen3AssetsRomTest {
         return bad
     }
 
+    /** The band built for a test, for the C translation to match ([Reference]). */
+    private fun ref(name: String, strip: IntArray): IntArray =
+        Reference.picture("Gen3AssetsRomTest/$name", strip, BattleBandBuilder.WIDTH, BattleBandBuilder.ROWS)
+
     @Test
     fun fireRedCommandsAndMovesMatchTheGame() {
         val battle = battle("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", "BPRE", 1)
@@ -90,9 +94,9 @@ class Gen3AssetsRomTest {
         assumeTrue("captures not here", File(captures, "lv_firered_act.png").isFile)
         val builder = assertNotNull(battle!!.assets).let { battle.newBandBuilder()!! }
         val commands = BandState(BattleMode.ACTION, frameType = 0, text = enc("What will") + 0xFE + enc("BULBASAUR do?"))
-        assertEquals(0, mismatches(builder.build(commands), "lv_firered_act.png"))
+        assertEquals(0, mismatches(ref("fireRedCommandsAndMovesMatchTheGame/firered/commands", builder.build(commands)), "lv_firered_act.png"))
         val moves = BandState(BattleMode.MOVES, frameType = 0, moves = listOf(33, 45, 0, 0), moveCursor = 0, pp = 35, maxPp = 35, moveType = 0)
-        assertEquals(0, mismatches(builder.build(moves), "lv_firered_mov.png"))
+        assertEquals(0, mismatches(ref("fireRedCommandsAndMovesMatchTheGame/firered/moves", builder.build(moves)), "lv_firered_mov.png"))
     }
 
     @Test
@@ -115,6 +119,7 @@ class Gen3AssetsRomTest {
         val builder = battle!!.newBandBuilder()!!
         fun inked(state: BandState): Int {
             val block = builder.topText(state, 240, 38)
+            Reference.picture("Gen3AssetsRomTest/aMessageWaitingForAStaysUp/firered/printed_${state.printed}", block.pixels, block.width, block.height)
             return block.pixels.count { it != block.pixels[0] }
         }
         // "Wild RATTATA appeared!" and its paragraph mark printed: the game waits for A, the message stays up.
@@ -136,9 +141,9 @@ class Gen3AssetsRomTest {
         assumeTrue("captures not here", File(captures, "lv_emerald_act.png").isFile)
         val builder = battle!!.newBandBuilder()!!
         val commands = BandState(BattleMode.ACTION, frameType = 0, text = enc("What will") + 0xFE + enc("TORCHIC do?"))
-        assertEquals(0, mismatches(builder.build(commands), "lv_emerald_act.png"))
+        assertEquals(0, mismatches(ref("emeraldCommandsMatchTheGame/emerald/commands", builder.build(commands)), "lv_emerald_act.png"))
         val moves = BandState(BattleMode.MOVES, frameType = 0, moves = listOf(10, 45, 0, 0), moveCursor = 0, pp = 35, maxPp = 35, moveType = 0)
-        assertEquals(0, mismatches(builder.build(moves), "lv_emerald_mov.png"))
+        assertEquals(0, mismatches(ref("emeraldCommandsMatchTheGame/emerald/moves", builder.build(moves)), "lv_emerald_mov.png"))
     }
 
     @Test
@@ -146,6 +151,6 @@ class Gen3AssetsRomTest {
         val battle = battle("Pokemon - LeafGreen Version (USA, Europe) (Rev 1).gba", "BPGE", 1)
         assumeTrue("LeafGreen ROM not here", battle != null)
         val builder = battle!!.newBandBuilder()!!
-        for (frame in 0 until 10) builder.build(BandState(BattleMode.ACTION, frameType = frame, text = enc("Go")))
+        for (frame in 0 until 10) ref("leafGreenAndEveryFrameTypeLoad/leafgreen/frame_$frame", builder.build(BandState(BattleMode.ACTION, frameType = frame, text = enc("Go"))))
     }
 }

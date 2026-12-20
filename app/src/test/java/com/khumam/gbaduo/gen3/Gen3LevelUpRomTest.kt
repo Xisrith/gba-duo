@@ -73,6 +73,7 @@ class Gen3LevelUpRomTest {
                 expected["${r.tag}_pg$page"]?.let { assertEquals(name, it, state.levelUpStats) }
                 // B_WIN_LEVEL_UP_BOX sits at tiles (19, 8) on the game's screen.
                 val window = builder.levelUpWindow(state)
+                Reference.picture("Gen3LevelUpRomTest/theLevelUpWindowMatchesTheGame/${r.tag}/$name", window.pixels, window.width, window.height)
                 val image = frame(name)
                 var bad = 0
                 for (y in 0 until window.height) for (x in 0 until window.width) {
