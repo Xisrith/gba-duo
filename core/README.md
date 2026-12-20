@@ -29,9 +29,9 @@ cmake --workflow --preset android
 
 | Preset | Makes | From clean |
 |---|---|---|
-| `desktop` | `duoboy_libretro.dll` (one stacked frame), `duo-run.exe`, `gen3-tests.exe` | about 60 s |
-| `desktop-two` | `duoboy_libretro.dll` (two frames), `duo-run.exe`, `gen3-tests.exe` | about 60 s |
-| `android` | `duoboy_libretro.so`, arm64-v8a (two frames) | about 30 s |
+| `desktop` | `duoboy_libretro.dll` (one stacked frame), `duo-run.exe`, `gen3-tests.exe` | about 45 s |
+| `desktop-two` | `duoboy_libretro.dll` (two frames), `duo-run.exe`, `gen3-tests.exe` | about 45 s |
+| `android` | `duoboy_libretro.so`, arm64-v8a (two frames) | about 20 s |
 
 Needs on this machine: CMake 3.25 or newer on `PATH`, MSYS2 UCRT64 gcc and ninja in `C:\msys64\ucrt64\bin`,
 `ANDROID_HOME` with NDK `27.2.12479018`. The presets put `C:\msys64\ucrt64\bin` first on `PATH` themselves, so
