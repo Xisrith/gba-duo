@@ -1,62 +1,58 @@
 ---
 name: gba-duo-dev
-description: Architecture, invariants, and build/test commands for the GBADuo dual-screen Android fork (Pokémon FireRed, LeafGreen, and Emerald Gen III frontend). Use before making any code changes in this repo.
+description: Code map, invariants, and build/test commands for duoboy, the libretro core plus thin Android app with the Gen III two-screen frontend (Pokémon FireRed, LeafGreen, Emerald). Use before making any code changes in this repo.
 ---
 
-# GBADuo Dual-Screen Development
+# duoboy Development
 
-## Core invariants (do not violate)
+## Core invariants
 
-- **Never write to game memory.** The Gen III frontend is strictly read-only against mGBA memory; the game runs unmodified.
-- **Game art only, no flashing.** Render bottom-screen UI from the game's own tiles/palettes; fade in sync with the game.
-- **One physical GBA pixel size across both screens.** On Retroid Pocket Duo Lite: top 1920×1080 (6.75×), bottom 1280×960 (6×, 213×160 canvas).
-- **Unsupported games & library:** Bottom screen stays plain black (Ruby/Sapphire keep their live battle band).
-- **Keep `applicationId`:** `com.khumam.gbaduo` (release) and `com.khumam.gbaduo.dev` (debug). Do not rename packages.
-- **Main thread stays idle** during emulation; do heavy work off the UI thread.
-- **Delete dead code cleanly.** No commented-out code or dead feature flags.
+- **Read-only against game memory.** The Gen III frontend reads mGBA's memory through `struct Gen3Mem`; the game runs unmodified.
+- **Game art only, in step with the game.** The bottom screen is drawn from the ROM's own tiles and palettes and fades with the game.
+- **One physical GBA pixel size across both screens.** On the Retroid Pocket Duo Lite: top 1920×1080 at 6.75×, bottom 1280×960 at 6× (a 213×160 canvas).
+- **Everything in the core is decided at build time.** A target is a file in `core/targets/` setting compile definitions; the core has no run-time options. Android alone pushes its screen sizes with `retro_duo_set_screens`.
+- **`core/` has no Android code**, and only `core/emu` includes mGBA headers.
+- **No heap allocation after `retro_load_game` returns.** The frontend's memory is created at load.
+- **Pictures match the reference.** Every picture `core/gen3` builds equals its file in the reference folder (`GEN3_REFERENCE`), all 32 bits of every pixel; `gen3_coverage` fails when a reference file is left uncompared.
+- **Package names:** `com.xisrith.duoboy` (release), `com.xisrith.duoboy.dev` (debug).
+- **Delete dead code cleanly.**
 
-## Codebase map (`app/src/main/java/com/khumam/gbaduo/`)
+## Code map
 
-- `emu/` — mGBA JNI bridge, emulation loop, `shaderlib/`
-- `frontend/` — Frontend session boundary between emu thread and screens (`frontend/plain/` for non-Gen3)
-- `screens/` — Dual-screen host, `BottomScreen`, `ScreenProfile`, display attach/detach handling
-- `gen3/` — Pokémon FR/LG/E memory readers, battle UI, split gates, and subpackages:
-  - `gen3/bag/` — Bag pockets, item list, TM Case / Berry Pouch / Pokéblock handling
-  - `gen3/party/` — Party menu and overworld idle party
-  - `gen3/popup/` — Action/quantity/yes-no popups and re-wrapped message boxes
-- `player/`, `library/`, `controls/`, `settings/`, `storage/`, `cheats/`, `achievements/` — Core emulator app
-- `engine/` — Native submodules (`mgba`, `rcheevos`, `glslang`, `spirv-cross`)
+- `core/libretro/` — the `retro_*` entry points, the two outputs (two frames, or one stacked frame), the per-frame flow; `frontend_run.c` is the seam to the frontend.
+- `core/emu/` — the mGBA wrapper: load, run, states, the battle split, mirror, hold, the widened battle picture.
+- `core/gen3/` — the Gen III frontend (battle, `popup/`, `bag/`, `party/`, the shell `Gen3Bottom` / `Gen3Frontend`). Translated file by file from the old Kotlin app, so files keep the Kotlin names; the conventions are in `core/gen3/README.md`.
+- `core/gfx/` — canvas drawing and the screens' scales.
+- `core/tools/duo-run/` — the headless runner: ROM, state, scripted keys, pictures, CRCs.
+- `core/tests/` — CTest scripts that drive `duo-run`; `tests/gen3/` the Gen III tests against the reference.
+- `android/` — the APK: a Java shell (`MainActivity`, `BottomScreen`, `Launch`) and a C libretro frontend (`main.c`, `video.c`, `audio.c`).
+- `engine/mgba` — submodule, pinned at 0.10.5; not ours to patch.
 
-Memory addresses and data layouts come from the `pret` decompilations (FireRed, LeafGreen, Emerald, Ruby, Sapphire).
+Memory addresses and data layouts come from the `pret` decompilations (FireRed, LeafGreen, Emerald, Ruby, Sapphire). The spec is `docs/rewrite-spec.md`; choices made during the rewrite are in `docs/duoboy-decisions.md`.
 
-## Build and unit tests
+## Build and test
 
-Run from the repo (or worktree) root. Requires JDK 17, Android SDK, and NDK `27.2.12479018`.
+Commands, presets and what each test checks: `core/README.md` and `core/tests/README.md`. The APK: `android/README.md`.
 
-### Build debug APK
-
-```bash
-./gradlew assembleDebug
-```
-
-APK output: `app/build/outputs/apk/debug/app-debug.apk` (package `com.khumam.gbaduo.dev`).
-
-### Run Gen III + SplitGate unit tests
-
-In Git Bash / WSL:
-
-```bash
-GEN3_ROMS="D:/games/roms/Nintendo Game Boy Advanced" \
-GEN3_CAPTURES="D:/projects/gba-duo-research/captures" \
-./gradlew testDebugUnitTest --tests '*gen3*' --tests '*SplitGate*'
-```
-
-In PowerShell:
+In short, from `core/` in PowerShell (the presets force the MSYS2 UCRT64 toolchain):
 
 ```powershell
-$env:GEN3_ROMS = "D:/games/roms/Nintendo Game Boy Advanced"
-$env:GEN3_CAPTURES = "D:/projects/gba-duo-research/captures"
-.\gradlew.bat testDebugUnitTest --tests "*gen3*" --tests "*SplitGate*"
+cmake --workflow --preset desktop; cmake --workflow --preset desktop-two; cmake --workflow --preset android
 ```
 
-Every change must build cleanly (`assembleDebug`) and pass the Gen III + SplitGate tests before device testing or merging.
+```powershell
+$env:GEN3_ROMS = "D:/games/roms/Nintendo Game Boy Advanced"; $env:GEN3_SAVES = "D:/projects/gba-duo-research/saves"; $env:GEN3_CAPTURES = "D:/projects/gba-duo-research/captures"; $env:GEN3_REFERENCE = "D:/projects/gba-duo-research/duoboy-ref"; ctest --preset desktop -j 8; ctest --preset desktop-two -j 8
+```
+
+From `android/` in Git Bash:
+
+```bash
+./gradlew --offline assembleDebug
+```
+
+Every change builds the three core presets with no warnings from `core/`, passes `ctest` on both desktop presets, and builds the APK, before device testing or merging.
+
+## This machine
+
+- Put build directories and downloads on drive D:; C: is nearly full.
+- Save and state fixtures under `D:\projects\gba-duo-research\saves` are copied before use: mGBA writes saves back.

@@ -9,7 +9,12 @@ The other files of this folder are the tests of the built core, which drive `duo
 
 ## 1. The reference: written by the Kotlin tests
 
-In Git Bash from the repository root, into an **empty** folder outside the repository (this machine's is below):
+**The old app and its Kotlin tests were deleted at the ship gate (2026-12-20).** The reference they wrote stays
+where it is (`GEN3_REFERENCE`, this machine's folder is below) and is all the C tests need. To write it again, check
+out commit `191a7ef`, the last one with `app/` and the root Gradle build (`git worktree add <folder> 191a7ef`), and
+run the command below there. The paths under `app/` in this section are that commit's.
+
+In Git Bash from that checkout's root, into an **empty** folder outside the repository:
 
 ```bash
 GEN3_ROMS="D:/games/roms/Nintendo Game Boy Advanced" GEN3_CAPTURES="D:/projects/gba-duo-research/captures" GEN3_REFERENCE="D:/projects/gba-duo-research/duoboy-ref" GEN3_MOCKUPS="D:/Projects/gba-duo-duoboy/app/build/gen3-mockups" POPUP_MOCKS="D:/Projects/gba-duo-duoboy/app/build/gen3-mockups/popups" ./gradlew testDebugUnitTest --rerun --tests '*gen3*' --tests '*SplitGate*' --tests '*TopScreenController*' --tests '*ScreenProfile*' --tests '*BottomFit*'

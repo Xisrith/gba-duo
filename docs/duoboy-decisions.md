@@ -576,3 +576,43 @@ and answered the three decisions:
 The two issue files are in the main checkout's `issues/` folder
 (`D:\Projects\gba-duo\issues\`), which is where the project's open items live; that
 folder is not tracked by git.
+
+## D36. 2026-12-20: the ship gate, the LeafGreen save, and deleting the old app
+
+All three at the user's request, after they played duoboy on the Retroid and reported
+picture, sound and buttons good.
+
+- **The LeafGreen save moved to duoboy.** Read from the old app with `run-as` (the old
+  app was not running; nothing of it was changed, checksums the same before and after):
+  `game.sav` (131,072 bytes) and the old app's own save state `slot1.ss` (528,448 bytes),
+  both dated 2026-12-19 01:32. A copy of both is on the PC in
+  `D:\projects\gba-duo-research\backup-leafgreen-1220-1221\`. In duoboy's storage
+  (`com.xisrith.duoboy.dev`) they are
+  `files/saves/Pokemon - LeafGreen Version (USA, Europe) (Rev 1).sav` and
+  `files/states/Pokemon - LeafGreen Version (USA, Europe) (Rev 1).ss`, with the same
+  checksums.
+- **Checked on the PC with copies, in `duo-run`:** the title menu shows CONTINUE with the
+  player's name, 2:44 played, 1 badge; the old app's state loads and shows the overworld
+  on the top and the party of three on the bottom. This is the first time LeafGreen ran in
+  the new core, and the first state written by the old app itself (earlier fixtures came
+  from the research harness).
+- **Not checked on the device's screens:** the device was booted into GammaOS Nano, where
+  the shell stays drawn over an app started by `adb`, so no screenshot could be taken.
+  LeafGreen did run there for 1,150 frames from the copied save without changing it.
+- **The old app's copy is still on the device,** untouched, in `com.khumam.gbaduo.dev`.
+  Both old packages are still installed; uninstalling them is the user's.
+- **Only the debug package holds the save.** The release package (`com.xisrith.duoboy`)
+  is a different app with its own storage; moving to it later means copying the save
+  again. `adb uninstall` or `pm clear` of the debug package would delete it.
+- **Deleted from the repository:** `app/` (the Kotlin app and its tests), the engines only
+  it used (`engine/glslang`, `engine/spirv-cross`, `engine/rcheevos`) and the root Gradle
+  build. Its last commit is `191a7ef`; the reference pictures the Kotlin tests wrote stay
+  in `D:\projects\gba-duo-research\duoboy-ref\` and `core/tests/README.md` says how to
+  write them again from that commit. The test that compared `core/emu/battle_top.c` with
+  the old app's file went with it.
+- **Left in place:** pieces kept only because the translated tests use them (the
+  `viewport` function of `core/gfx/ScreenFit`, `core/gfx/AspectRatio.h`, and the
+  controller's `size` and `aspect` calls, D20). Removing them means editing translated
+  tests and one generated reference file, which is a change to the oracle's record, so it
+  was not done as part of deleting the old app.
+- **Undo:** `git revert` the deletion commit, or check out `191a7ef`.

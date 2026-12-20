@@ -65,7 +65,6 @@ it on the files it writes.
 | Tests | Check |
 |---|---|
 | `core_info`, `*_boot`, `*_state_roundtrip`, `firered_save_roundtrip`, `*_old_states` | milestone 0: the game runs, saves and states round-trip |
-| `battle_top_source` | `emu/battle_top.c`, `battle_top.h` and `frame.h` are the old app's files, byte for byte |
 | `<game>_<walk>` (`walks.cmake`) | the frontend in the running game: a state fixture, keys through its screens, then per frame the top frame's size and whether the bottom frame is new or `NULL` (two-frame cores), black or a picture, held tops, and the stacked picture's CRC32 at chosen frames as recorded after the pictures were looked at ([tests/README.md](tests/README.md)) |
 | `<game>_<walk>_256x192` (`desktop-two`) | four of the walks on the RG DS Plus's canvases: the widened picture capped to 256, the 213x160 pictures centred |
 | `cross_check`, `cross_check_256x192` | 14 bottom canvases of the running core (battle, Bag list, item menu, toss box, party menu, a Pokémon's menu, idle party; FireRed and Emerald) equal, pixel for pixel, the picture the verified painters build from the same frame's memory |

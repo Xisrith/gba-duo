@@ -79,7 +79,7 @@ gives a game pixel the same physical size. On the Retroid Pocket Duo Lite: top 6
 bottom 6x (canvas 213x160 on 1280x960). Every top frame is centred at the top scale, whatever its size (240x160,
 284x160, 240x112). A bottom frame of the canvas's size is shown at the bottom scale, centred; a 240x160 one (a mirrored
 menu) is scaled to fit (5.333x, 1280x853 at y 53). Black around. Both screens get the old app's "GBA screen" colour
-correction (`app/src/main/assets/shaders/color_correction.glsl`, mode 1), always on.
+correction (the removed Kotlin app's `color_correction.glsl`, mode 1), always on.
 
 The bottom is drawn nearest-neighbour: 6x is a whole number, and the old app drew the mirrored menu unfiltered. The top
 is drawn as the old app's `GameView` drew it. At a scale that is not a whole number (6.75x) nearest-neighbour would give
