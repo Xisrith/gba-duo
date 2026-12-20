@@ -1,10 +1,8 @@
-/* Gen3BattleLayout.h: translated from app/src/main/java/com/khumam/gbaduo/gen3/Gen3BattleLayout.kt.
- *
- * Step A has only what Gen3Game needs: BandWindow's fields and BAND_ROWS, BattleWindows and its three values. Step B
- * translates the rest of the file here, in its order (BandWindow's interior getters, Box, WindowDraw,
- * Gen3BattleLayout). */
+/* Gen3BattleLayout.h: translated from app/src/main/java/com/khumam/gbaduo/gen3/Gen3BattleLayout.kt. */
 #ifndef GEN3_BATTLE_LAYOUT_H
 #define GEN3_BATTLE_LAYOUT_H
+
+#include "Gen3Battle.h" /* BattleMode (Gen3Battle.h declares it before it includes this file) */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -25,6 +23,12 @@ struct BandWindow {
 	bool mirrorRight;      /* default false */
 };
 
+int32_t BandWindow_interiorLeft(const struct BandWindow* w);
+int32_t BandWindow_interiorTop(const struct BandWindow* w);
+int32_t BandWindow_interiorBottom(const struct BandWindow* w);
+int32_t BandWindow_interiorWidth(const struct BandWindow* w);
+int32_t BandWindow_interiorHeight(const struct BandWindow* w);
+
 #define BandWindow_BAND_ROWS 48
 
 /** The battle's windows for one engine, measured from its own pixels in a headless mGBA (FR/LG, Emerald, R/S). */
@@ -40,5 +44,80 @@ struct BattleWindows {
 extern const struct BattleWindows BattleWindows_FRLG;
 extern const struct BattleWindows BattleWindows_EMERALD;
 extern const struct BattleWindows BattleWindows_RS;
+
+/** A rectangle on the bottom screen's canvas, in GBA pixels: [left]..[right) x [top]..[bottom). */
+struct Box {
+	int32_t left;
+	int32_t top;
+	int32_t right;
+	int32_t bottom;
+};
+
+int32_t Box_width(const struct Box* box);
+int32_t Box_height(const struct Box* box);
+
+/* The data class's ==: every field. */
+bool Box_equals(const struct Box* a, const struct Box* b);
+
+/**
+ * One window on the bottom screen, in GBA pixels of the bottom screen's canvas: [source]'s frame redrawn around
+ * [left]..[right) x [top]..[bottom).
+ */
+struct WindowDraw {
+	struct BandWindow source;
+	int32_t left;
+	int32_t top;
+	int32_t right;
+	int32_t bottom;
+	/** The frame and contents come from the command screen's band (not the current screen's). */
+	bool fromCommands; /* default false */
+	/** Dimmed toward the backdrop: the commands waiting while the battle talks. */
+	bool dimmed; /* default false */
+};
+
+int32_t WindowDraw_insideLeft(const struct WindowDraw* d);
+int32_t WindowDraw_insideTop(const struct WindowDraw* d);
+int32_t WindowDraw_insideRight(const struct WindowDraw* d);
+int32_t WindowDraw_insideBottom(const struct WindowDraw* d);
+
+/**
+ * The bottom screen's battle layout, in GBA pixels at the top screen's own size, on a canvas of [WIDTH] x [HEIGHT]:
+ * the Retroid Pocket Duo Lite's bottom canvas (ScreenProfile: 1280x960 at 6 bottom pixels per GBA pixel). Another
+ * canvas gets this one centred or scaled down (BottomFit).
+ *
+ * Every screen of a battle has the same two parts in the same places: across the top the game's text box, exactly two
+ * lines of its font inside its frame (the message, or the prompt on the command and move screens), and below it one
+ * 2x2 grid in the game's cursor order (FIGHT BAG / POKéMON RUN, the moves 1 2 / 3 4), the command buttons and the move
+ * buttons the same cells. The level-up stats take the whole grid in the command box's frame. [MARGIN] around the edge,
+ * [GAP] between the parts.
+ */
+#define Gen3BattleLayout_WIDTH 213
+#define Gen3BattleLayout_HEIGHT 160
+#define Gen3BattleLayout_MARGIN 2
+#define Gen3BattleLayout_GAP 3
+
+/** Two lines of the game's font. */
+#define Gen3BattleLayout_TEXT_ROWS 32
+
+/** The text box: the message window's frame around [TEXT_ROWS], the canvas wide. */
+struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows);
+
+/** Everything below the text box: the buttons' grid, the level-up stats. */
+struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows);
+
+/** The four buttons in the game's cursor order: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
+ * C: the List's 4 boxes into out. */
+void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[4]);
+
+/* The most windows live gives (each mode gives 2). */
+#define Gen3BattleLayout_LIVE_MAX 2
+
+/**
+ * Ruby / Sapphire (their art isn't mapped): the game's own windows as it drew them, in their frames, the text box
+ * as tall as the game's across the top and the menu below it (the commands dimmed while the battle talks).
+ * C: the List into out (Gen3BattleLayout_LIVE_MAX of room); returns its size.
+ */
+int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* windows,
+                              struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]);
 
 #endif

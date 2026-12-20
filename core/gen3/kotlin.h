@@ -21,6 +21,13 @@ static inline int32_t kt_inc(int32_t value) {
 	return (int32_t) ((uint32_t) value + 1u);
 }
 
+/* Int shr bits: the arithmetic shift (toward minus infinity), bits taken mod 32 as the JVM does. C leaves a right
+ * shift of a negative number implementation-defined; this one is defined for every value. */
+static inline int32_t kt_shr(int32_t value, int32_t bits) {
+	uint32_t n = (uint32_t) bits & 31u;
+	return value >= 0 ? (int32_t) ((uint32_t) value >> n) : (int32_t) ~(~(uint32_t) value >> n);
+}
+
 /* Int.coerceIn(minimum, maximum). The Kotlin throws when minimum > maximum; every caller here rules that out. */
 static inline int32_t kt_coerce_in(int32_t value, int32_t minimum, int32_t maximum) {
 	return value < minimum ? minimum : value > maximum ? maximum : value;

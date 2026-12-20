@@ -49,4 +49,26 @@ static inline const uint8_t* gen3_rom_bytes(const struct Gen3Mem* mem, int64_t a
 	return mem->rom + offset;
 }
 
+/* The bus reads the Kotlin's emu-thread functions take, `read8: (Long) -> Int` and `read32: (Long) -> Long` (on the
+ * device Gen3Native.read8 / read32, mGBA's bus; in the Kotlin tests a map or a snapshot, 0 where nothing is): the
+ * byte at address in IWRAM, EWRAM or the ROM, 0 anywhere else. Step B added them for Gen3Battle (stepMenus,
+ * isBattleScene, levelUpPopup, load). */
+static inline int32_t gen3_read8(const struct Gen3Mem* mem, int64_t address) {
+	if (address >= 0x03000000 && address < 0x03000000 + (int64_t) GEN3_IWRAM_SIZE) {
+		return mem->iwram[address - 0x03000000];
+	}
+	if (address >= 0x02000000 && address < 0x02000000 + (int64_t) GEN3_EWRAM_SIZE) {
+		return mem->ewram[address - 0x02000000];
+	}
+	const uint8_t* rom = gen3_rom_bytes(mem, address, 1);
+	return rom ? rom[0] : 0;
+}
+
+/* Four bytes from address, little-endian, each as gen3_read8 reads it (every address the frontend reads this way is
+ * a u32's own, 4-aligned, as mGBA's bus read32 wants). */
+static inline int64_t gen3_read32(const struct Gen3Mem* mem, int64_t address) {
+	return (int64_t) ((uint32_t) gen3_read8(mem, address) | ((uint32_t) gen3_read8(mem, address + 1) << 8) |
+	                  ((uint32_t) gen3_read8(mem, address + 2) << 16) | ((uint32_t) gen3_read8(mem, address + 3) << 24));
+}
+
 #endif

@@ -67,14 +67,46 @@ named by a constant.
 **Left out.** `Log.i` lines are left out where they stood, with a comment (the core has no log for the frontend
 yet). Android-only code (settings, views) is not translated; the file's header says what of it is missing.
 
-## What step A put here for later steps
+## Conventions added by step B (the battle)
+
+**Pictures.** A picture (an `IntArray` of ARGB) is `uint32_t`, each value the Kotlin `Int`'s 32 bits
+(`0xAARRGGBB`), and so is a colour taken from one (`BattleBandBuilder_rgb`, `backdrop`): no signed overflow in
+`0xFF shl 24`. Colour maths on them is done on `uint32_t` with the Kotlin's shifts and masks.
+
+**Per-call arrays.** What the Kotlin allocates on every call of a painter is storage of the object, made once in
+`Class_init` (`BattleBandBuilder.palette`, `.placed`, `.joined`; a heap part, like the frame's tiles, allocated there
+and freed by `Class_free`), with a comment saying where its bound comes from. A Kotlin function that returns a fresh
+array the caller keeps (`TextBlock`: `topText`, `levelUpWindow`, `levelUpPanel`) fills the caller's buffer instead.
+A Kotlin function that returns a shared buffer ("valid until the next call": `build`, `compose`) returns a pointer
+to the object's own, and a test that keeps two copies them (the Kotlin test's `.copyOf()`).
+
+**Lists in a value.** A `List` field of a value that is kept and compared (`BandState`) is an array of a named bound
+and `fieldSize`; `Class_equals` compares the first `fieldSize` items. A `List<Int>` of the game's text bytes passed
+to a function is a `struct ByteArray` (a view); `a + b` of such lists is joined into the object's storage.
+
+**Snapshots and live reads.** A `ByteBuffer` snapshot is the `const struct Gen3Mem*` (`Snapshot_ramOffset` then
+`Snapshot_get`, which reads the slot's byte at that offset from the parts mem points at, so a read across the end of
+IWRAM or EWRAM goes on as it did in the slot). The emu thread's `read8` / `read32` lambdas are `gen3_read8` /
+`gen3_read32` (`gen3_mem.h`) on a `const struct Gen3Mem*`: IWRAM, EWRAM or the ROM, 0 anywhere else.
+
+**Lambdas.** A constructor's lambda parameters are function pointers that take one context the constructor is given
+(`BattleMoveNames`, `BattleMoveType`, called with `moves`).
+
+**Throws.** Where the Kotlin would throw on data no game gives (an index outside an array, a negative `take`), the C
+reads 0 or leaves the pixel, and says so at the place ("Kotlin: throws"). `kt_shr` is the arithmetic shift of a value
+that may be negative.
+
+**Order.** `enum BattleMode` is declared in `Gen3Battle.h` before its includes, because `Gen3BattleLayout.h` (which
+`Gen3Game.h` includes) takes it.
+
+## What steps A and B put here for later steps
 
 Parts of files whose step comes later, each in the file it will finally live in, the rest of the file to come in
 its order:
 
 | File | Has | Rest from |
 |---|---|---|
-| `Gen3BattleLayout.h/.c` | `BandWindow` (fields), `BandWindow_BAND_ROWS`, `BattleWindows`, `BattleWindows_FRLG` / `_EMERALD` / `_RS` | step B |
+| `Snapshot.h/.c` (step B) | `IWRAM_SIZE`, `EWRAM_SIZE`, `OFF_IWRAM`, `OFF_EWRAM`, `OFF_BAND`, `ramOffset`; the C's `Snapshot_get` | the step that needs the rest |
 | `Frontend.h` | `TopRequest` | step F |
 | `Gen3Frontend.h/.c` | `Gen3Frontend_BAND`, `Gen3Frontend_TopRequests` (`_init`, `_of`, `_whole`) | step F |
 | `TopScreenController.h` | all but `NativeTopScreenCore` (the `TopScreenCore` on `emu_*`) | step F |
