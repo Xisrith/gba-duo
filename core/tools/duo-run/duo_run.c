@@ -217,6 +217,11 @@ static unsigned g_bottomNew;   /* bottom frames with a picture */
 static unsigned g_bottomSame;  /* of those, pictures that were the one before, pixel for pixel */
 static unsigned g_bottomNull;  /* bottom frames that were NULL */
 static unsigned g_bottomNone;  /* retro_run calls without a bottom frame */
+static const char* g_bottomKind; /* this retro_run's bottom frame: "new", "null", or "none" */
+
+/* --frames-log: one line a frame. --screens-at: new canvases for a core that takes them at run time, between frames. */
+static bool g_framesLog;
+static void (*g_setScreens)(unsigned, unsigned, unsigned, unsigned);
 
 static double g_runMs;
 static double g_runMsMax;
@@ -332,8 +337,10 @@ static void bottom_refresh(const void* data, unsigned width, unsigned height, si
 			fail("a NULL bottom frame (%ux%u) with no picture of that size before it", width, height);
 		}
 		++g_bottomNull;
+		g_bottomKind = "null";
 		return;
 	}
+	g_bottomKind = "new";
 	bool same = sameSize;
 	for (unsigned y = 0; same && y < height; ++y) {
 		same = memcmp(g_bottomFrame.pixels + (size_t) y * width, (const uint8_t*) data + y * pitch,
@@ -709,6 +716,17 @@ static struct AtList g_shotsBottom; /* the bottom canvas */
 static struct AtList g_rects;
 static struct AtList g_states;
 static struct AtList g_snaps;
+static struct AtList g_screensAt;
+
+/* "TWxTH,BWxBH" into the canvases (bottom 0x0: no bottom screen). */
+static void screens_parse(const char* value) {
+	char end;
+	if (sscanf(value, "%ux%u,%ux%u%c", &g_topW, &g_topH, &g_bottomW, &g_bottomH, &end) != 4 || !g_topW || !g_topH ||
+	    !g_bottomW != !g_bottomH) {
+		fail("--screens wants TWxTH,BWxBH (284x160,213x160; 0x0: no bottom screen)");
+	}
+	g_screens = true;
+}
 static struct AtList g_crcs;
 static unsigned g_crcEvery;
 
@@ -833,9 +851,20 @@ static void shots_write(const struct AtList* list, const char* name, unsigned fr
 
 /* Runs frame number `frame` (from 1): the script's keys, retro_run; then does what was asked for after it. */
 static void frame_run(unsigned frame) {
+	for (unsigned i = 0; i < g_screensAt.count; ++i) {
+		if (g_screensAt.at[i].frame == frame) {
+			screens_parse(g_screensAt.at[i].text);
+			if (!g_setScreens) {
+				fail("--screens-at needs a core that takes its canvases at run time");
+			}
+			g_setScreens(g_topW, g_topH, g_bottomW, g_bottomH);
+			printf("screens %u: top %ux%u, bottom %ux%u\n", frame, g_topW, g_topH, g_bottomW, g_bottomH);
+		}
+	}
 	g_keys = keys_at(frame);
 	g_videoCalls = 0;
 	g_bottomCalls = 0;
+	g_bottomKind = "none";
 	g_inRun = true;
 	double from = now_ms();
 	g_core.run();
@@ -857,6 +886,10 @@ static void frame_run(unsigned frame) {
 		if (g_screens && g_bottomW && g_bottomH) {
 			fail("the core gave no bottom frame in a retro_run");
 		}
+	}
+
+	if (g_framesLog) {
+		printf("run %u top %ux%u bottom %s\n", frame, g_frame.w, g_frame.h, g_twoFrame ? g_bottomKind : "-");
 	}
 
 	bool print = g_crcEvery && frame % g_crcEvery == 0;
@@ -932,9 +965,14 @@ static void usage(void) {
 	        "                       have been built with them. Makes the pictures \"top\", \"bottom\" and \"stacked\":\n"
 	        "                       the two canvases, the same from a two-frame and from a stacked core, and both as\n"
 	        "                       a stacked core lays them out\n"
+	        "  --screens-at FRAME:TWxTH,BWxBH  a two-frame core that takes sizes at run time: new canvases before FRAME\n"
+	        "                       is run (a second display coming or going); may repeat\n"
+	        "  --frames-log         print a line a frame: the top frame's size, and a two-frame core's bottom frame\n"
+	        "                       (new, null, none)\n"
 	        "  --no-bottom-frames   a two-frame core: do not take its bottom frames, as a frontend that knows nothing of\n"
 	        "                       duo.h; the game must then stay whole on the top\n"
-	        "  --shot FRAME:FILE    write the standard video frame after FRAME frames, as .bmp or .png (may repeat)\n"
+	        "  --shot FRAME:FILE    write the standard video frame after FRAME frames, as .bmp, .png or .pix (the Gen III\n"
+	        "                       tests' format, every pixel's 32 bits as the core gave them) (may repeat)\n"
 	        "  --shot-top FRAME:FILE     the same of the top canvas (needs --screens)\n"
 	        "  --shot-bottom FRAME:FILE  the same of the bottom canvas (needs --screens)\n"
 	        "  --crc FRAME          print the pictures' CRC32s after FRAME frames (may repeat)\n"
@@ -967,7 +1005,7 @@ int main(int argc, char** argv) {
 	for (int i = 1; i < argc; ++i) {
 		const char* option = argv[i];
 		bool flag = strcmp(option, "--info") == 0 || strcmp(option, "--mem") == 0 || strcmp(option, "--verbose") == 0 ||
-		            strcmp(option, "--no-bottom-frames") == 0;
+		            strcmp(option, "--no-bottom-frames") == 0 || strcmp(option, "--frames-log") == 0;
 		const char* value = NULL;
 		if (!flag) {
 			if (i + 1 >= argc) {
@@ -1001,12 +1039,11 @@ int main(int argc, char** argv) {
 			key_script_parse(script);
 			free(script);
 		} else if (strcmp(option, "--screens") == 0) {
-			char end;
-			if (sscanf(value, "%ux%u,%ux%u%c", &g_topW, &g_topH, &g_bottomW, &g_bottomH, &end) != 4 || !g_topW ||
-			    !g_topH || !g_bottomW != !g_bottomH) {
-				fail("--screens wants TWxTH,BWxBH (284x160,213x160; 0x0: no bottom screen)");
-			}
-			g_screens = true;
+			screens_parse(value);
+		} else if (strcmp(option, "--screens-at") == 0) {
+			at_add(&g_screensAt, value, true);
+		} else if (strcmp(option, "--frames-log") == 0) {
+			g_framesLog = true;
 		} else if (strcmp(option, "--shot") == 0) {
 			at_add(&g_shots, value, true);
 		} else if (strcmp(option, "--shot-top") == 0) {
@@ -1053,6 +1090,10 @@ int main(int argc, char** argv) {
 	memcpy(&set_bottom_refresh, &(symbol_t) { library_symbol("retro_duo_set_bottom_refresh") }, sizeof(symbol_t));
 	memcpy(&set_screens, &(symbol_t) { library_symbol("retro_duo_set_screens") }, sizeof(symbol_t));
 	g_twoFrame = set_bottom_refresh != NULL;
+	g_setScreens = set_screens;
+	if (g_screensAt.count && (!g_screens || !g_twoFrame)) {
+		fail("--screens-at needs --screens and a two-frame core");
+	}
 
 	struct retro_system_info system = { 0 };
 	g_core.get_system_info(&system);

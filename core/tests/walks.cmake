@@ -1,0 +1,113 @@
+# The walks of walk.cmake: for each game, a state fixture (GEN3_SAVES/<game>/<state>.ss, or "-" for power-on), keys
+# that walk through its screens, the frames to run, the checks, and the frames whose stacked picture's CRC32 must stay
+# what walk_crcs.cmake recorded when the pictures were looked at (core/tests/README.md). Read by tests/CMakeLists.txt
+# (W_<game>_WALKS) and by walk.cmake.
+#
+# walk(<game> <name> STATE <state or -> FRAMES <n> [KEYS <script>] [CHECKS <check>...] [CRC_FRAMES <frame>...])
+macro(walk game name)
+    cmake_parse_arguments(walk_arg "" "STATE;FRAMES;KEYS" "CHECKS;CRC_FRAMES" ${ARGN})
+    list(APPEND W_${game}_WALKS ${name})
+    set(W_${game}_${name}_STATE "${walk_arg_STATE}")
+    set(W_${game}_${name}_FRAMES "${walk_arg_FRAMES}")
+    set(W_${game}_${name}_KEYS "${walk_arg_KEYS}")
+    set(W_${game}_${name}_CHECKS "${walk_arg_CHECKS}")
+    set(W_${game}_${name}_CRC_FRAMES "${walk_arg_CRC_FRAMES}")
+endmacro()
+
+# ---- FireRed and Emerald: the same walks (their menus take the same keys), each from its own fixtures ----
+
+foreach(game firered emerald)
+    if(game STREQUAL "firered")
+        set(route route1_grass)
+        set(bag_route bag_route1_grass)
+    else()
+        set(route route101_grass)
+        set(bag_route bag_route101_grass)
+    endif()
+
+    # A battle's command menu: the split takes two loops (SplitGate), the top is the widened battle picture from the
+    # third frame. The bottom is black on the first frame (no snapshot before the frontend's first afterFrames, as in
+    # the old app), kept on the second (the battle's state must hold two snapshots: SCREEN_CHANGE_SNAPSHOTS), the
+    # commands from the third. The move menu (A), back (B), the cursor moved; the bottom stands still between keys.
+    walk(${game} battle STATE wild_action_menu FRAMES 200 KEYS "20:A 60:B 90:RIGHT 120:DOWN 150:LEFT"
+        CHECKS 1:size=240x160 2:size=240x160 3-200:size=wide 1:new 2:null 3:new 5-19:still 10:picture 30:picture
+               30:bottomdiff=10 45-59:still 100:bottomdiff=10 100:picture 180:picture
+        CRC_FRAMES 10 30 80 100 130 180)
+
+    # The move menu from the state (no command screen seen yet: an empty text box, as the Kotlin draws it).
+    walk(${game} moves STATE wild_move_menu FRAMES 90 KEYS "40:RIGHT"
+        CHECKS 3-90:size=wide 10:picture 60:bottomdiff=10
+        CRC_FRAMES 10 60)
+
+    # The battle's intro: the scene splits once it is the battle's, widened; the message prints on the bottom.
+    walk(${game} intro STATE wild_battle_intro FRAMES 200
+        CHECKS 100:picture 200:size=wide 200:picture
+        CRC_FRAMES 20 45 70 100 130 200)
+
+    # The Bag from a battle: BAG chosen, the top holds the battle picture (and its width) while the Bag is mirrored,
+    # rebuilt on the bottom; back to the commands.
+    walk(${game} battle_bag STATE bag_wild_action_menu FRAMES 330 KEYS "20:RIGHT 40:A 200:B"
+        CHECKS 3-330:size=wide 30:picture 150:picture 150:top=60 190:top=60 150:bottomdiff=30 330:picture
+        CRC_FRAMES 30 50 60 150 250 330)
+
+    # The party from a battle: POKéMON chosen, the party menu rebuilt on the bottom while the top holds.
+    walk(${game} battle_party STATE party6_action_menu FRAMES 330 KEYS "20:DOWN 40:A 200:B"
+        CHECKS 3-330:size=wide 150:picture 150:top=60 330:picture
+        CRC_FRAMES 30 60 150 250 330)
+
+    # The Bag from the overworld: START, BAG; another pocket and back; an item's menu; TOSS and its quantity box,
+    # one more; back to the list; the Bag closed, the idle party back. The top holds the start menu meanwhile.
+    walk(${game} bag STATE ${bag_route} FRAMES 450
+        KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:LEFT 210:A 250:DOWN 265:DOWN 280:A 310:UP 340:B 360:B"
+        CHECKS 1-450:size=240x160 30:picture 140:picture 140:top=70 165:bottomdiff=140 195:bottom=140 240:bottomdiff=140
+               300:bottomdiff=240 330:bottomdiff=300 350:bottom=140 450:picture
+        CRC_FRAMES 30 80 100 140 165 195 240 300 330 350 380 450)
+
+    # The party from the overworld: START, POKéMON; the cursor moved; a Pokémon's menu; back; closed.
+    walk(${game} party STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:DOWN 230:A 300:B 340:B"
+        CHECKS 1-450:size=240x160 30:picture 150:picture 150:top=90 210:bottomdiff=150 250:bottomdiff=210 450:picture
+        CRC_FRAMES 30 100 150 210 250 310 350 450)
+
+    # The idle party, standing still.
+    walk(${game} idle STATE party3_grass FRAMES 120 CHECKS 1-120:size=240x160 30:picture 10-120:still
+        CRC_FRAMES 30)
+
+    # The overworld with one Pokémon, and the popups' fixtures, as they come up.
+    walk(${game} route STATE ${route} FRAMES 60 CHECKS 60:picture 60:size=240x160 CRC_FRAMES 60)
+    walk(${game} pop_grass STATE pop_grass FRAMES 60 CHECKS 60:picture CRC_FRAMES 60)
+    walk(${game} pop_battle STATE pop_battle FRAMES 60 CHECKS 60:picture 60:size=wide CRC_FRAMES 60)
+
+    # From power-on, no save: the placeholder (the party menu's background, faded with the game) through the intro and
+    # the title screen.
+    walk(${game} power_on STATE - FRAMES 1500 KEYS "900-1500/60:A" CHECKS 1-1500:size=240x160 600:picture 1500:picture
+        CRC_FRAMES 300 600 900 1200 1500)
+endforeach()
+
+# A level gained: the attack, the messages, the level-up window on the bottom (page 1, the gains; page 2, the stats;
+# never on the top, which holds), the battle's end with its fade, the overworld's idle party.
+walk(firered levelup STATE levelup_ready FRAMES 2400 KEYS "20:A 50:A 200-2160/45:A"
+    CHECKS 3-1900:size=wide 2400:size=240x160 1930:picture 1980:bottomdiff=1930 2400:picture
+    CRC_FRAMES 1880 1930 1980 2040 2100 2400)
+walk(emerald levelup STATE levelup_ready FRAMES 1000 KEYS "20:A 50:A 200-700/45:A"
+    CHECKS 3-600:size=wide 1000:size=240x160 530:picture 580:bottomdiff=530 1000:picture
+    CRC_FRAMES 480 530 580 640 700 1000)
+
+# FireRed's rival battle: a trainer's intro.
+walk(firered rival_intro STATE rival_battle_intro FRAMES 200 CHECKS 100:picture 200:picture CRC_FRAMES 50 100 150 200)
+
+# ---- Ruby and Sapphire: the battle band from the game's own pixels (BattleScreen.composeLive) ----
+
+foreach(game ruby sapphire)
+    # Not widened (no battle look for them): the top is the scene's 240x112, the band rebuilt on the bottom.
+    walk(${game} battle STATE wild_action_menu FRAMES 120 KEYS "40:A 80:B"
+        CHECKS 3-120:size=240x112 10:picture 60:bottomdiff=10 110:picture CRC_FRAMES 10 60 110)
+    walk(${game} moves STATE wild_move_menu FRAMES 60 CHECKS 3-60:size=240x112 30:picture CRC_FRAMES 30)
+    walk(${game} intro STATE wild_battle_intro FRAMES 200 CHECKS 200:size=240x112 200:picture CRC_FRAMES 100 200)
+    # Outside a battle: the whole frame on the top, the bottom black.
+    walk(${game} route STATE route101_grass FRAMES 60 CHECKS 1-60:size=240x160 60:black 2-60:still CRC_FRAMES 60)
+endforeach()
+
+# ---- a game with no frontend of its own: the plain frontend, black bottom, the whole frame on the top ----
+
+walk(advancewars power_on STATE - FRAMES 900 KEYS "300:START 400:START 500:A 600:A"
+    CHECKS 1-900:size=240x160 1:new 2-900:still 900:black CRC_FRAMES 900)

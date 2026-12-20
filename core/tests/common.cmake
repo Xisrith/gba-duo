@@ -6,6 +6,9 @@ file(MAKE_DIRECTORY "${SCRATCH}")
 
 set(firered_rom_name "Pokemon - FireRed Version (USA, Europe) (Rev 1)")
 set(emerald_rom_name "Pokemon - Emerald Version (USA, Europe)")
+set(ruby_rom_name "Pokemon - Ruby Version (USA, Europe) (Rev 2)")
+set(sapphire_rom_name "Pokemon - Sapphire Version (USA, Europe) (Rev 2)")
+set(advancewars_rom_name "Advance Wars (USA) (Rev 1)") # a game with no frontend of its own
 
 # Sets ROM_NAME and ROM for GAME (firered or emerald), or skips the test.
 macro(need_rom)
@@ -189,6 +192,42 @@ macro(need_state variable name)
         message("SKIP: no ${SAVES}/${name}.ss")
         return()
     endif()
-    file(COPY "${SAVES}/${name}.ss" DESTINATION "${SCRATCH}")
-    set(${variable} "${SCRATCH}/${name}.ss")
+    # A copy named after the game too, made every time: file(COPY) leaves a file with the same time stamp alone, and
+    # two games' fixtures of one name can have one.
+    file(COPY_FILE "${SAVES}/${name}.ss" "${SCRATCH}/${GAME}_${name}.ss")
+    set(${variable} "${SCRATCH}/${GAME}_${name}.ss")
 endmacro()
+
+# ---- the frontend's screens (walk.cmake) ----
+
+# From OUTPUT's "run <frame> top <W>x<H> bottom <kind>" lines (duo-run --frames-log), RUN_TOP and RUN_BOTTOM: lists
+# whose item <frame> - 1 is that frame's top frame size and bottom frame ("new", "null", "none"; "-" from a stacked
+# core).
+function(frames_log)
+    string(REGEX MATCHALL "run [0-9]+ top [0-9]+x[0-9]+ bottom [a-z-]+" lines "${OUTPUT}")
+    set(tops "")
+    set(bottoms "")
+    foreach(line IN LISTS lines)
+        string(REGEX MATCH "top ([0-9]+x[0-9]+) bottom ([a-z-]+)" _ "${line}")
+        list(APPEND tops "${CMAKE_MATCH_1}")
+        list(APPEND bottoms "${CMAKE_MATCH_2}")
+    endforeach()
+    set(RUN_TOP "${tops}" PARENT_SCOPE)
+    set(RUN_BOTTOM "${bottoms}" PARENT_SCOPE)
+endfunction()
+
+# The value of RUN_TOP or RUN_BOTTOM (list) for frame into <variable>.
+function(run_at list frame variable)
+    math(EXPR index "${frame} - 1")
+    list(GET ${list} ${index} value)
+    set(${variable} "${value}" PARENT_SCOPE)
+endfunction()
+
+# From OUTPUT's "<picture> <frame> <W>x<H> crc=<crc>" line (duo-run --crc): <crc> into <variable>.
+function(picture_crc picture frame variable)
+    if(NOT OUTPUT MATCHES "\n${picture} ${frame} [0-9]+x[0-9]+ crc=([0-9A-F]+) colors=([0-9]+)")
+        message(FATAL_ERROR "no ${picture} picture after frame ${frame} in duo-run's output")
+    endif()
+    set(${variable} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+    set(${variable}_COLORS "${CMAKE_MATCH_2}" PARENT_SCOPE)
+endfunction()

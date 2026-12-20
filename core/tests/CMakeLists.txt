@@ -63,6 +63,48 @@ duo_test(emerald_old_states old_states.cmake -DGAME=emerald)
 duo_test(battle_top_source battle_top_source.cmake
     "-DAPP=${PROJECT_SOURCE_DIR}/../app/src/main/cpp" "-DEMU=${PROJECT_SOURCE_DIR}/emu")
 
+# ---- milestone 3: the Gen III frontend inside retro_run ----
+# Each walk of walks.cmake through a game's screens (walk.cmake), on this target's canvases; on a target that takes
+# its canvases at run time, some of them also on the RG DS Plus's 256x192 canvases (the widened picture capped to 256,
+# the 213x160 layouts centred).
+
+include(walks.cmake)
+foreach(game firered emerald ruby sapphire advancewars)
+    foreach(walk IN LISTS W_${game}_WALKS)
+        duo_test(${game}_${walk} walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=${screens}"
+            -DTWO_FRAME=${bottom_refresh})
+    endforeach()
+endforeach()
+if(DUO_SCREENS STREQUAL "RUNTIME")
+    foreach(game firered emerald)
+        foreach(walk battle battle_bag bag party)
+            duo_test(${game}_${walk}_256x192 walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=256x192,256x192"
+                -DTWO_FRAME=${bottom_refresh})
+        endforeach()
+    endforeach()
+endif()
+
+foreach(game firered emerald)
+    # The same walks on both desktop targets give the same stacked frame after every frame.
+    duo_test(${game}_two_outputs two_outputs.cmake -DGAME=${game} "-DSCREENS=${screens}"
+        "-DOTHER_RUN=${other}/duo-run${CMAKE_EXECUTABLE_SUFFIX}"
+        "-DOTHER_CORE=${other}/duoboy_libretro${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    # A state round-trips with the frontend running and a split on.
+    duo_test(${game}_split_state_roundtrip split_state.cmake -DGAME=${game} "-DSCREENS=${screens}")
+    if(DUO_SCREENS STREQUAL "RUNTIME")
+        # No bottom screen; the canvases changing while the game runs.
+        duo_test(${game}_no_bottom no_bottom.cmake -DGAME=${game})
+        duo_test(${game}_screens_change screens_change.cmake -DGAME=${game})
+    endif()
+endforeach()
+
+# The bottom canvas against the verified painters (gen3/CrossCheckTest.c), on this target's canvases, and on 256x192
+# (the pictures centred) where the target takes its canvases at run time.
+duo_test(cross_check cross_check.cmake "-DSCREENS=${screens}" "-DGEN3_TESTS=$<TARGET_FILE:gen3-tests>")
+if(DUO_SCREENS STREQUAL "RUNTIME")
+    duo_test(cross_check_256x192 cross_check.cmake "-DSCREENS=256x192,256x192" "-DGEN3_TESTS=$<TARGET_FILE:gen3-tests>")
+endif()
+
 # ---- milestone 2: the Gen III tests (gen3/, README.md) ----
 # The Kotlin tests of the old app translated, one gen3/<Kotlin test class>.c each, linked straight to core/gen3 and
 # core/gfx (duo_gen3): no emulator and no core in between. They read GEN3_ROMS, GEN3_CAPTURES and GEN3_REFERENCE
