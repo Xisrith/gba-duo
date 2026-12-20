@@ -193,7 +193,7 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
   130 tests (the 100 of the old filter, 27 in the three classes the old filter missed, 3
   new fade pixel tests), 0 failures, 1 skipped. No assertion was changed (checked in the
   diff); `app/src/main` is untouched.
-- **Undo:** delete the folder; revert `5cdef32` to take the writing out of the tests.
+- **Undo:** delete the folder; revert `dc2a425` to take the writing out of the tests.
 
 ## D18. 2026-12-19 (M2a): the two fades
 
@@ -516,7 +516,7 @@ started from research states. Before the D31 change:
 
 ## D34. 2026-12-20 (M5, the measurable part): final numbers on the Retroid
 
-Final debug APK (commit `41dd6f7`), built from clean and installed by the orchestrator
+Final debug APK (commit `68f8a27`), built from clean and installed by the orchestrator
 under the device lock, smoothing on, colour correction on:
 
 | Run | Frames a second (mean, min to max) | `retro_run` avg, longest | Late | Underruns |
@@ -606,7 +606,7 @@ picture, sound and buttons good.
   again. `adb uninstall` or `pm clear` of the debug package would delete it.
 - **Deleted from the repository:** `app/` (the Kotlin app and its tests), the engines only
   it used (`engine/glslang`, `engine/spirv-cross`, `engine/rcheevos`) and the root Gradle
-  build. Its last commit is `191a7ef`; the reference pictures the Kotlin tests wrote stay
+  build. Its last commit is `0afa124`; the reference pictures the Kotlin tests wrote stay
   in `D:\projects\gba-duo-research\duoboy-ref\` and `core/tests/README.md` says how to
   write them again from that commit. The test that compared `core/emu/battle_top.c` with
   the old app's file went with it.
@@ -615,4 +615,18 @@ picture, sound and buttons good.
   controller's `size` and `aspect` calls, D20). Removing them means editing translated
   tests and one generated reference file, which is a change to the oracle's record, so it
   was not done as part of deleting the old app.
-- **Undo:** `git revert` the deletion commit, or check out `191a7ef`.
+- **Undo:** `git revert` the deletion commit, or check out `0afa124`.
+
+## D37. 2026-12-20: history rewritten once, before the first push
+
+- **Question:** the user asked for a pull request, which publishes the branch to a public
+  repository. Two lines of this log, from its first two commits, held a local Windows
+  user folder name.
+- **Chose:** before anything was pushed, rewrite the branch's 59 unpublished commits so
+  that those two lines never contain it (only this file changed, in every commit; the
+  final tree is identical). Commit hashes changed, so the hashes quoted in this log and
+  the READMEs were updated to the new ones in the same sitting. Hashes quoted in earlier
+  chat reports are the old ones.
+- **Kept locally, never pushed:** branch `duoboy-before-scrub` with the old history.
+- **Undo:** `git branch -f duoboy duoboy-before-scrub` (before the pull request is
+  merged).

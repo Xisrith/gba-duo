@@ -1,7 +1,7 @@
 # duoboy: implementation spec for the GBADuo rewrite
 
 **Date:** 2026-12-19
-**Status:** built. Milestones 0 to 5 were reached on 2026-12-20 and the old app was deleted that day (its last commit is `191a7ef`). The text below is the spec as written on 2026-12-19, before anything was built; what was decided while building is in [duoboy-decisions.md](duoboy-decisions.md).
+**Status:** built. Milestones 0 to 5 were reached on 2026-12-20 and the old app was deleted that day (its last commit is `0afa124`). The text below is the spec as written on 2026-12-19, before anything was built; what was decided while building is in [duoboy-decisions.md](duoboy-decisions.md).
 Time, memory and speed figures are estimates or targets, not measurements.
 
 ## 1. Goal

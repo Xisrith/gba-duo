@@ -9,7 +9,7 @@ and the party between battles, while the top screen keeps the battle scene or th
 the top screen with the bottom screen black.
 
 duoboy is the rewrite of this repository's earlier Kotlin app, a fork of [GBADuo](https://github.com/khumam/gba-duo)
-by khumam. The Kotlin app was removed when the rewrite reached parity on 2026-12-20; its last commit is `191a7ef`.
+by khumam. The Kotlin app was removed when the rewrite reached parity on 2026-12-20; its last commit is `0afa124`.
 The rewrite's spec is [docs/rewrite-spec.md](docs/rewrite-spec.md) and the choices made along the way are in
 [docs/duoboy-decisions.md](docs/duoboy-decisions.md).
 

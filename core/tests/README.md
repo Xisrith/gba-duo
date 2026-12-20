@@ -11,7 +11,7 @@ The other files of this folder are the tests of the built core, which drive `duo
 
 **The old app and its Kotlin tests were deleted at the ship gate (2026-12-20).** The reference they wrote stays
 where it is (`GEN3_REFERENCE`, this machine's folder is below) and is all the C tests need. To write it again, check
-out commit `191a7ef`, the last one with `app/` and the root Gradle build (`git worktree add <folder> 191a7ef`), and
+out commit `0afa124`, the last one with `app/` and the root Gradle build (`git worktree add <folder> 0afa124`), and
 run the command below there. The paths under `app/` in this section are that commit's.
 
 In Git Bash from that checkout's root, into an **empty** folder outside the repository:
