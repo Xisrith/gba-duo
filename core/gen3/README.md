@@ -224,7 +224,7 @@ Parts of files whose step came later, each in the file it finally lives in. All 
 | `MenuFade.h/.c` | D, E | complete |
 | `Gen3Frontend.h/.c` | A (`BAND`, `TopRequests`) | complete (F: `Gen3Frontend`, `Session`, `LateBottom`, `detect`, `widenFor`) |
 | `TopScreenController.h/.c` | A | complete; `NativeTopScreenCore` is in `libretro/frontend_run.c` (it calls `emu_*`, which `duo_gen3` does not link: the Gen III tests run without the core) |
-| `gfx/ScreenFit.h/.c`, `gfx/AspectRatio.h` | A | dropped features kept for the oracle's tests (D20); in the core, the controller's `setAspectOverride` goes to a view that does nothing |
+| `gfx/ScreenFit.h/.c`, `gfx/AspectRatio.h` | A | dropped features kept for the oracle's tests (D20); in the core, the controller's `setAspectOverride` goes to a view that does nothing. `ScreenFit` is whole since the APK's follow-up: `prescale` and `isWholeNumber` are what the APK's top screen smooths a fractional scale by (`ScreenFitTest`) |
 
 ## Files of step F
 

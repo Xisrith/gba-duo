@@ -1,4 +1,4 @@
-/* ScreenFit.c: translated from app/src/main/java/com/khumam/gbaduo/emu/ScreenFit.kt, viewport alone (ScreenFit.h). */
+/* ScreenFit.c: translated from app/src/main/java/com/khumam/gbaduo/emu/ScreenFit.kt (the comments are in ScreenFit.h). */
 #include "ScreenFit.h"
 
 #include "kotlin.h"
@@ -41,4 +41,14 @@ struct ViewportSize ScreenFit_viewport(int32_t surfaceWidth, int32_t surfaceHeig
 	int32_t scaleX = max_int(1, kt_float_to_int(floorf((float) box.width / (float) videoWidth)));
 	int32_t scaleY = max_int(1, kt_float_to_int(floorf((float) box.height / (float) videoHeight)));
 	return (struct ViewportSize) { videoWidth * scaleX, videoHeight * scaleY };
+}
+
+int32_t ScreenFit_prescale(const struct ViewportSize* viewport, int32_t videoWidth, int32_t videoHeight) {
+	float x = (float) viewport->width / (float) videoWidth;
+	float y = (float) viewport->height / (float) videoHeight;
+	return max_int(1, kt_float_to_int(ceilf(x >= y ? x : y)));
+}
+
+bool ScreenFit_isWholeNumber(const struct ViewportSize* viewport, int32_t videoWidth, int32_t videoHeight) {
+	return viewport->width % videoWidth == 0 && viewport->height % videoHeight == 0;
 }
