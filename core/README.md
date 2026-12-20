@@ -188,7 +188,7 @@ canvas, or no callback set) the game is whole on the top, nothing is cut and the
 | `emu/` | the only code that includes mGBA: `emu.c` (load, run, audio, states), `picture.c` (split, mirror, hold, kept picture: the old app's `core.c` picture paths), `battle_top.c` (the widened battle picture, the old app's file unchanged) |
 | `include/` | `duo.h`, the two-screen contract shared with frontends; `duo_screens.h`, the `RUNTIME` setter |
 | `targets/` | one `.cmake` file per target |
-| `gen3/`, `gfx/` | the Gen III frontend, translated from the old app's Kotlin (milestones 2 and 3); today `gen3_mem.h` alone |
+| `gen3/`, `gfx/` | the Gen III frontend, translated from the old app's Kotlin (milestones 2 and 3; step A so far), with its conventions: [gen3/README.md](gen3/README.md). `emu/SplitGate.c` is part of it too (no mGBA in it) |
 | `tools/duo-run/` | the headless runner |
 | `tools/common/` | CRC32 and the PNG writer, shared by `duo-run` and the Gen III test runner |
 | `tests/` | CTest scripts that drive `duo-run`; `duo_test.h`, the test entry |
