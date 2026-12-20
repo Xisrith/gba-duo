@@ -559,3 +559,20 @@ Close behind: D30 (colour correction on by default changes the look from the old
 default; "All files access" on an install without `adb` was never tried by hand) and D10
 (FireRed's 60 MB peak leaves 4 MB under the core's 64 MB target because of mGBA's copy of
 the ROM).
+
+## D35. 2026-12-20: the user's answers on the three decisions to read first
+
+The user tried duoboy on the Retroid on 2026-12-20, reported that everything looked good,
+and answered the three decisions:
+
+1. **D27 / D29, mirrored menus:** fine as built for now. Follow-up logged as
+   `issues/2026-12-20-rebuild-mirrored-menus-as-bottom-screens.md`: rebuild every mirrored
+   menu as a proper bottom screen with our own screen logic, then delete the mirror path.
+2. **D7, in-game saves:** fine as built for now. Follow-up logged as
+   `issues/2026-12-20-proper-libretro-api-support.md`: standard libretro behaviour (saves
+   through `RETRO_MEMORY_SAVE_RAM`, loading from bytes, cheats, memory maps, geometry).
+3. **D18, the fade by formula:** fine as built. No issue.
+
+The two issue files are in the main checkout's `issues/` folder
+(`D:\Projects\gba-duo\issues\`), which is where the project's open items live; that
+folder is not tracked by git.
