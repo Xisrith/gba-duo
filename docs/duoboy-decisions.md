@@ -303,3 +303,25 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
   logic around the calls (what is shown when) is translated as it is.
 - No Kotlin test draws through these calls, so they are checked when step F runs the game.
 - **Undo:** the functions are small and in one folder.
+
+## D25. 2026-12-20 (M3-D): step D choices
+
+- The step's sub-agent was stopped once by the account's 5-hour usage limit and resumed
+  with its files intact; no work was redone or lost.
+- All 168 newly compared files equal the Kotlin's (Bag 79, popups over the Bag 18, the
+  Bag's fade 71). 811 of 866 reference files are now matched; the rest are the party's 54
+  and one fade text for step F.
+- `theBottomScreenMockups` always runs in C (in Kotlin it runs only with a mockup folder):
+  it is the only test for 43 of the Bag's pictures.
+- `BagArt` decodes every item icon when the game loads, where the Kotlin decodes each on
+  first use, so nothing is allocated after load. The Bag's own memory is about 2.7 MB per
+  loaded game.
+- `BagPanel` loads its art at once on the calling thread, where the Kotlin used a
+  background thread. Loading takes 1.5 ms on this PC. Revisit only if the handheld shows a
+  hitch when a game starts.
+- No oracle and no committed test for `BagPanel.update`, `drawTo`, `prepare`, `take`,
+  `reset` (only `greyCursor` is tested), nor for `core/gfx/Canvas` against Android. Step F
+  exercises them in the running game.
+- A changed Bag frame costs about 0.3 ms on this PC (`BagScreen` build); an unchanged one
+  under 1 microsecond. On the handheld a changed frame may pass the spec's 1 ms average
+  target for that frame; the target is an average and is measured in M4.
