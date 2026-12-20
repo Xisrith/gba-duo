@@ -717,9 +717,6 @@ static void canvases_make(void) {
 	unsigned bottomX = (stackedW - g_bottomW) / 2;
 	g_bottom.have = false;
 	if (g_twoFrame) {
-		if (g_frame.w > g_topW || g_frame.h > g_topH) {
-			fail("a %ux%u top frame; the top canvas is %ux%u", g_frame.w, g_frame.h, g_topW, g_topH);
-		}
 		picture_black(&g_top, g_topW, g_topH);
 		picture_paste(&g_top, (g_topW - g_frame.w) / 2, (g_topH - g_frame.h) / 2, &g_frame, 0, 0, g_frame.w, g_frame.h);
 		picture_black(&g_stacked, stackedW, stackedH);
@@ -972,6 +969,9 @@ static void frame_run(unsigned frame) {
 	++g_runs;
 	if (g_videoCalls != 1 || !g_frame.have) {
 		fail("the core gave %u video frames in one retro_run", g_videoCalls);
+	}
+	if (g_twoFrame && g_screens && (g_frame.w > g_topW || g_frame.h > g_topH)) {
+		fail("a %ux%u top frame; the top canvas is %ux%u", g_frame.w, g_frame.h, g_topW, g_topH);
 	}
 	if (g_twoFrame && !g_bottomCalls) {
 		++g_bottomNone;

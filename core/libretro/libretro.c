@@ -70,7 +70,9 @@ static unsigned g_stackedH;
  * bottom canvas has a buffer of its own, BOTTOM_W pixels to a row. */
 static uint32_t g_bottom[BOTTOM_MAX_W * BOTTOM_MAX_H]; /* XRGB8888 */
 static retro_duo_refresh_t g_bottomRefresh;
-static bool g_bottomSent; /* the frontend has the canvas as it is now but for what the last painting changed */
+/* False until the frontend has been given the canvas at its size: the next bottom frame is then the picture, not NULL,
+ * whether painting changed it or not (the first frame of a game, a new callback, a new size). */
+static bool g_bottomSent;
 #define BOTTOM_PIXELS g_bottom
 #define BOTTOM_STRIDE BOTTOM_W
 #endif
