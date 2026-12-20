@@ -257,3 +257,21 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
   I did not repeat.
 - Kotlin oddities kept as they are: `theBagFromABattleAndBack` has an assertion that can
   never fail; `Gen3Text` reads one byte past a control code at the end of a string.
+
+## D22. 2026-12-19 (M3-B): step B choices
+
+- All 197 battle pictures (assets 17, battle screen 168, level-up 12) equal the Kotlin's;
+  82 translated tests pass. Step A's assets, LZ77 and font needed no fix and now have a
+  committed proof.
+- Not covered by any oracle or test, translated with the rest of their files:
+  `BattleScreen.composeLive` (the Ruby / Sapphire band), `Gen3Battle.isBattleScene`,
+  `inMenuTransition`, `mirrorPadding`. They are first exercised when step F runs the game.
+- Where the Kotlin would throw on data no game gives (an index outside an array), the C
+  reads 0 or skips the pixel and says so at the place. The alternative, aborting, is worse
+  inside an emulator's frame.
+- The Kotlin's battle painters have no cache: a redraw costs the same whether or not the
+  state changed (about 0.3 ms on this PC for a full redraw). "Redraw only when changed" is
+  the caller's comparison, which step F wires in (`Gen3Bottom` already does this in
+  Kotlin).
+- Kotlin oddity kept: `Gen3Text`'s control-code table lacks entries for 0x0B and 0x10 that
+  `BattleBandBuilder.CONTROL_ARGS` has.
