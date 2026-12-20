@@ -275,3 +275,31 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
   Kotlin).
 - Kotlin oddity kept: `Gen3Text`'s control-code table lacks entries for 0x0B and 0x10 that
   `BattleBandBuilder.CONTROL_ARGS` has.
+
+## D23. 2026-12-19 (M3-C): step C choices
+
+- 445 of the 463 popup reference files equal the Kotlin's; the other 18
+  (`theBagUnderAPopupIsTheGames`) and one value test need the Bag and are finished by
+  step D.
+- Fixed bounds replace the Kotlin's growing lists (no allocation per frame): a window
+  larger than 32x32 tiles, more than 4,224 layers, or a message of more than 1,040 words
+  is left out. No game data reaches any of them (the largest capture used 8% of the layer
+  pool).
+- The popups' scratch memory is allocated once per loaded game, about 4 MB (the sprite
+  pixel scratch alone is 2 MB). It counts against the 64 MB target and is measured with
+  the whole frontend in step F.
+- Kotlin oddities kept: a panel fill with colour index 0 is opaque; a popup cut to its
+  slot loses its "under" mark; a window's tile can be read from beyond where a GBA
+  background can reach.
+
+## D24. 2026-12-19 (M3-D onward): the Android drawing calls in `BagPanel`, `PartyScreen`, `Gen3Bottom`
+
+- **Question:** seven Kotlin files draw with Android (`Canvas`, `Bitmap`): the final scaled
+  copy to the screen, solid fills, and the fade overlay. The core has no Android and never
+  scales (handoff rule 5).
+- **Chose:** each Android drawing call becomes a plain function in `core/gfx` working in
+  game pixels on the bottom canvas: a solid fill, an unscaled copy at an offset, the fade
+  overlay (D18). The scale to screen pixels is the frontend's (the APK's GLES blit). The
+  logic around the calls (what is shown when) is translated as it is.
+- No Kotlin test draws through these calls, so they are checked when step F runs the game.
+- **Undo:** the functions are small and in one folder.
