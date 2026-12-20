@@ -18,9 +18,17 @@ int32_t Snapshot_get(const struct Gen3Mem* mem, int32_t offset) {
 	if (offset >= Snapshot_OFF_EWRAM && offset < Snapshot_OFF_BAND) {
 		return mem->ewram[offset - Snapshot_OFF_EWRAM];
 	}
-	if (mem->band && offset >= Snapshot_OFF_BAND &&
-	    offset - Snapshot_OFF_BAND < (int32_t) (GEN3_BAND_WIDTH * GEN3_BAND_MAX_ROWS * 4u)) {
-		return mem->band[offset - Snapshot_OFF_BAND];
+	if (offset >= Snapshot_OFF_BAND && offset < Snapshot_OFF_VRAM) {
+		return mem->band ? mem->band[offset - Snapshot_OFF_BAND] : 0;
+	}
+	if (offset >= Snapshot_OFF_VRAM && offset < Snapshot_OFF_PALETTE) {
+		return mem->vram ? mem->vram[offset - Snapshot_OFF_VRAM] : 0;
+	}
+	if (offset >= Snapshot_OFF_PALETTE && offset < Snapshot_OFF_OAM) {
+		return mem->palette ? mem->palette[offset - Snapshot_OFF_PALETTE] : 0;
+	}
+	if (offset >= Snapshot_OFF_OAM && offset < Snapshot_BYTES) {
+		return mem->oam ? mem->oam[offset - Snapshot_OFF_OAM] : 0;
 	}
 	return 0;
 }

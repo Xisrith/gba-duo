@@ -157,6 +157,12 @@ set(DUO_GEN3_SOURCES
     gen3/BattleBand.c
     gen3/BattleButtons.c
     gen3/BattleScreen.c
+    # step C
+    gen3/popup/GameWindows.c
+    gen3/popup/PopupLayout.c
+    gen3/popup/PopupParents.c
+    gen3/popup/Popups.c
+    gen3/popup/Reflow.c
     # the parts of later steps' files that steps A and B need (core/gen3/README.md)
     gen3/Gen3Frontend.c
     gen3/Snapshot.c

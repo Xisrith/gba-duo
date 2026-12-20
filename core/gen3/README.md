@@ -99,14 +99,39 @@ that may be negative.
 **Order.** `enum BattleMode` is declared in `Gen3Battle.h` before its includes, because `Gen3BattleLayout.h` (which
 `Gen3Game.h` includes) takes it.
 
-## What steps A and B put here for later steps
+## Conventions added by step C (the popups)
+
+**Sub-folders.** A Kotlin sub-package keeps its folder (`gen3/popup/Popups.kt` is `core/gen3/popup/Popups.c`); its
+files are included by that path (`#include "popup/Popups.h"`) and the include guard names it
+(`GEN3_POPUP_POPUPS_H`). Its tests stay in `core/tests/gen3/` (the runner's glob), named after the class.
+
+**A result the caller keeps and compares** (`Popups.Shown`: the one shown and a new one, compared with `equals`): a
+struct of the caller's with storage of its own, made once (`Popups_Shown_init`, freed by `Popups_Shown_free`) and
+filled by the reader (`Popups_read(..., out)`); its layers point into that storage, never into the reader's. What
+the Kotlin allocates as it goes and no game limit bounds exactly (the layers' pixels) is a pool of a named size
+(`Popups_SHOWN_PIXELS`); what does not fit is left out, and the header says so.
+
+**Window pictures.** `Pixels` is a view (`width`, `height`, `argb` on storage of the caller's; `Pixels_init` zeroes
+it as `IntArray` does); a tile (`Frame.tiles`, a `Strip.Row`'s) is its 64 pixels, `uint32_t[64]`. A window wider or
+taller than its BG's 32 x 32 tilemap is left out of `GameWindows.all` (no game has one), so every window picture fits
+`GameWindows_MAX_PIXELS`.
+
+**A generic class** (`Steady<T>`): the key is its bytes, compared as `==` (a `List<WindowKey>` its items, a
+`String` its characters), copied into the object (at most `Steady_KEY_BYTES`).
+
+**Scratch.** What a per-frame reader allocates on each call (its lists, the windows' pictures, the re-wrapped text)
+is one scratch struct its constructor allocates (`Popups_init`, `Reflow_init`), declared in the `.c` when only the
+`.c` uses it (`struct Popups_Scratch`).
+
+## What steps A to C put here for later steps
 
 Parts of files whose step comes later, each in the file it will finally live in, the rest of the file to come in
 its order:
 
 | File | Has | Rest from |
 |---|---|---|
-| `Snapshot.h/.c` (step B) | `IWRAM_SIZE`, `EWRAM_SIZE`, `OFF_IWRAM`, `OFF_EWRAM`, `OFF_BAND`, `ramOffset`; the C's `Snapshot_get` | the step that needs the rest |
+| `Snapshot.h/.c` (steps B, C) | the whole object; the C's `Snapshot_get` (VRAM, palettes and OAM from step C) | complete |
+| `bag/BagScreen.h` (step C) | the companion's `WIDTH` (PopupRomTest's canvas) | step D |
 | `Frontend.h` | `TopRequest` | step F |
 | `Gen3Frontend.h/.c` | `Gen3Frontend_BAND`, `Gen3Frontend_TopRequests` (`_init`, `_of`, `_whole`) | step F |
 | `TopScreenController.h` | all but `NativeTopScreenCore` (the `TopScreenCore` on `emu_*`) | step F |
