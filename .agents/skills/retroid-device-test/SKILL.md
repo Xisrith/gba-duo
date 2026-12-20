@@ -33,7 +33,15 @@ rm -rf D:/projects/gba-duo-research/coord/device.lock
 
 Build, install and launch commands, the debug extras (`state`, `keys`, `frames`, `ff`, `cc`, `smooth`) and the once-a-second stats line: `android/README.md`. In Git Bash set `MSYS_NO_PATHCONV=1` for `adb shell` commands with device paths.
 
-The research states for FireRed and Emerald are already in duoboy's storage as `files/states/<game>-<name>.ss` (for example `firered-wild_action_menu.ss`); load one with `--es state <file name>`.
+To start at a screen, copy a research state for FireRed or Emerald (`D:\projects\gba-duo-research\saves\<game>\<name>.ss`) into duoboy's storage and load it with `--es state <file name>`:
+
+```bash
+adb push "D:\projects\gba-duo-research\saves\firered\wild_action_menu.ss" /data/local/tmp/duoboy-state.ss
+adb shell "run-as com.xisrith.duoboy.dev cp /data/local/tmp/duoboy-state.ss files/states/firered-wild_action_menu.ss"
+adb shell rm /data/local/tmp/duoboy-state.ss
+```
+
+Name test states `<game>-<name>.ss`, and remove them when done (`run-as com.xisrith.duoboy.dev rm files/states/firered-*.ss files/states/emerald-*.ss`). `files/states/<ROM name>.ss` is the game's own save-state slot: the LeafGreen one is the user's.
 
 ## When the shell hides the app
 
