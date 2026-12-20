@@ -5,3 +5,7 @@
 #
 # Step A (milestone 2b): the one reference file of its test classes.
 TopScreenControllerTest/
+# Step B (milestone 3, the battle): the reference pictures of its test classes.
+Gen3AssetsRomTest/
+Gen3BattleScreenRomTest/
+Gen3LevelUpRomTest/
