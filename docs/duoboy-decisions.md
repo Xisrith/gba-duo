@@ -405,3 +405,23 @@ Each entry: the question, the options seen, the choice and why, and how to undo 
 - Not verified at all: LeafGreen in the running core (its tables are exercised only by the
   reference tests, and no LeafGreen save may be touched); the Ruby / Sapphire band's
   layout against anything.
+
+## D29. 2026-12-20 (M3-F): what D27 changes on screen
+
+- Built as decided: on the Retroid's 213x160 canvas a mirrored menu's bottom frame is the
+  game's whole 240x160 frame (tests compare it pixel for pixel with the game's frame); on
+  a 256x192 canvas nothing changes; a `FIXED` two-frame target with a canvas under 240x160
+  is refused at compile time, so rg-sp's "always exactly the canvas" rule cannot break
+  silently.
+- **One visible difference from the old app:** the old app filled the area around the
+  scaled mirror (53 screen rows above, 54 below on the Retroid) with the menu's own
+  padding colour, which faded with the game. That area is now outside the frame, so the
+  APK draws it black. `duo.h` has no way to pass a colour.
+  **Undo / improve:** add a border colour to the two-screen contract (the handoff's open
+  question 2 already raises it) and have the APK fill with it.
+- The old app's mirror path also fires for single frames while a rebuilt menu sets up
+  (for example one frame while the party menu opens), so the APK sees short runs of
+  240x160 frames between canvas-sized ones. Kotlin behaviour, kept.
+- How the old app placed the mirror, for the APK: scale `min(width / 240, height / 160)`
+  as a fraction (5.333 on the Retroid), size rounded (1280x853), centred with integer
+  division (y = 53), no filtering.
