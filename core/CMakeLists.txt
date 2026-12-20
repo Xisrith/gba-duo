@@ -172,6 +172,11 @@ set(DUO_GEN3_SOURCES
     gen3/bag/BagPanel.c
     gfx/Canvas.c
     gen3/MenuFade.c
+    # step E
+    gen3/party/PartyRelease.c
+    gen3/party/PartyArt.c
+    gen3/party/PartyState.c
+    gen3/party/PartyScreenBuilder.c
     # the parts of later steps' files that steps A and B need (core/gen3/README.md)
     gen3/Gen3Frontend.c
     gen3/Snapshot.c

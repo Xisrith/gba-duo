@@ -3,16 +3,6 @@
 # compared (expect_picture, expect_text) nor read as an input by any test. A step adds its test classes' prefixes
 # when it lands; at the end of milestone 3 this file is the one line "*".
 #
-# Step A (milestone 2b): the one reference file of its test classes.
-TopScreenControllerTest/
-# Step B (milestone 3, the battle): the reference pictures of its test classes.
-Gen3AssetsRomTest/
-Gen3BattleScreenRomTest/
-Gen3LevelUpRomTest/
-# Step C (milestone 3, the popups) and step D (its two tests of the Bag under the popups): PopupRomTest whole.
-PopupRomTest/
-# Step D (milestone 3, the Bag): the reference files of its test classes, and MenuFadePixelTest's two tests of
-# MenuFade.apply (its third, the overlay, comes with step F).
-BagScreenRomTest/
-MenuFadePixelTest/everyColourFadesAsTheGameBlendsIt/
-MenuFadePixelTest/otherPixelsKeepTheirAlphaAndLandOnGameColours/
+# Step E (the party) compared the last of the 866 reference files (PartyScreenRomTest/, and MenuFadePixelTest's
+# overlay text): every file of the manifest from here on.
+*
