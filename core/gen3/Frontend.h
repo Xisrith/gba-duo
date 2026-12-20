@@ -1,7 +1,8 @@
 /* Frontend.h: translated from app/src/main/java/com/khumam/gbaduo/frontend/Frontend.kt.
  *
- * Step A has only what TopScreenController needs: TopRequest. Step F translates the rest of the file here, in its
- * order (LoadedGame, Frontend, FrontendSession and TopFit before TopRequest; BottomPainter and BottomTarget after). */
+ * Step A has only what TopScreenController needs: TopRequest; step D added BottomTarget (BagPanel draws on it). Step F
+ * translates the rest of the file here, in its order (LoadedGame, Frontend, FrontendSession and TopFit before
+ * TopRequest; BottomPainter between TopRequest and BottomTarget). */
 #ifndef GEN3_FRONTEND_H
 #define GEN3_FRONTEND_H
 
@@ -23,6 +24,19 @@ struct TopRequest {
 	bool mirror; /* default false */
 	/** Copy the top's picture now, for a later [hold] (one from before a fade to black). */
 	bool keepTop; /* default false */
+};
+
+/* Step D: BagPanel.drawTo takes BottomTarget (BottomPainter, before it in the Kotlin, comes with step F). */
+
+/** The bottom screen's surface.
+ * C: an interface (called with self); the Kotlin's Canvas is the core's (gfx/Canvas.h, in game pixels), and the block
+ * a function with one context (core/gen3/README.md, "Lambdas"). */
+struct Canvas;
+
+struct BottomTarget {
+	void* self;
+	/** Draws [block] on the whole surface and shows it; false (nothing drawn) when the surface is gone or busy. */
+	bool (*draw)(void* self, void (*block)(void* context, const struct Canvas* canvas), void* context);
 };
 
 #endif

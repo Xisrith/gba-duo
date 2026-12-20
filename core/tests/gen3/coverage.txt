@@ -9,14 +9,8 @@ TopScreenControllerTest/
 Gen3AssetsRomTest/
 Gen3BattleScreenRomTest/
 Gen3LevelUpRomTest/
-# Step C (milestone 3, the popups): the reference files of PopupRomTest's tests that step C's code builds. Its
-# theBagUnderAPopupIsTheGames/ (the Bag's picture under the popups) comes with step D.
-PopupRomTest/windowsAndFramesAreTheGamesPixels/
-PopupRomTest/theBagsPopupsAreFoundAndPlaced/
-PopupRomTest/thePartysPopupsAreFoundAndPlaced/
-PopupRomTest/messagesAreReWrappedWhole/
-PopupRomTest/messageBoxesCloseWithTheirOwnFrameTurnedOver/
-PopupRomTest/otherPocketsMenusAreFoundAndPlaced/
+# Step C (milestone 3, the popups) and step D (its two tests of the Bag under the popups): PopupRomTest whole.
+PopupRomTest/
 # Step D (milestone 3, the Bag): the reference files of its test classes, and MenuFadePixelTest's two tests of
 # MenuFade.apply (its third, the overlay, comes with step F).
 BagScreenRomTest/

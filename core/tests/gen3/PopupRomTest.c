@@ -2,10 +2,9 @@
  * PopupReference.kt (app/src/test/java/com/khumam/gbaduo/gen3/popup/) that write its pictures and texts: here each
  * compares instead (expect_picture, expect_text), the text rebuilt byte for byte.
  *
- * Ported in step C: 6 of its 8 tests. The two that build the Bag's own picture or read its list window with the Bag's
- * code (theListsCursorIsGreyUnderAPopup: BagPanel.greyCursor; theBagUnderAPopupIsTheGames: BagScreen, BagReader,
- * BagArt, BagRelease, BagPanel.greyCursor) and the helpers only they use (roms, Loaded, loadBag) are ported by step D,
- * with the Bag, in their places below.
+ * Ported in step C: 6 of its 8 tests; step D the two that build the Bag's own picture or read its list window with the
+ * Bag's code (theListsCursorIsGreyUnderAPopup, theBagUnderAPopupIsTheGames) and the helpers only they use (roms,
+ * Loaded, loadBag), in their places below.
  *
  * Not translated (tests/README.md): the comparisons with the game's own frames (frame(), the .png captures:
  * windowsAndFramesAreTheGamesPixels' pixel check of every window and frame tile against the game's frame, the covered
@@ -14,6 +13,11 @@
  * reference (a reference run sets it), so they are compared here always. */
 #include "t.h"
 
+#include "Gen3Game.h"
+#include "bag/BagArt.h"
+#include "bag/BagPanel.h"
+#include "bag/BagReader.h"
+#include "bag/BagRelease.h"
 #include "bag/BagScreen.h"
 #include "popup/GameWindows.h"
 #include "popup/PopupParents.h"
@@ -708,10 +712,122 @@ TEST(otherPocketsMenusAreFoundAndPlaced) {
 	ASSERT_EQ_INT(BagScreen_WIDTH, grid->x + grid->width);
 }
 
-/* Step D: theListsCursorIsGreyUnderAPopup (it asserts BagPanel.greyCursor on the "bag" and "bag_ctx" snapshots of
- * each game: the Bag's code; no reference file). */
+TEST(theListsCursorIsGreyUnderAPopup) {
+	int checked = 0;
+	for (int gi = 0; gi < 2; ++gi) {
+		const char* game = games[gi];
+		const struct PopupParent* parent = bagParent(game); /* "firered" to FRLG_BAG, "emerald" to EMERALD_BAG */
+		struct T_Capture* list = snapshot(game, "bag");
+		if (!list) {
+			continue;
+		}
+		struct T_Capture* ctx = snapshot(game, "bag_ctx");
+		if (!ctx) {
+			continue;
+		}
+		t_context("%s", game);
+		ASSERT_FALSE(BagPanel_greyCursor(release(game), parent, &list->mem));
+		ASSERT_TRUE(BagPanel_greyCursor(release(game), parent, &ctx->mem));
+		t_context(NULL);
+		checked++;
+	}
+	ASSUME(checked > 0, "captures not here");
+}
 
-/* Step D: the fields roms, the class Loaded and loadBag (BagArt.load, BagScreen, BagReader, BagRelease.of), then
- * theBagUnderAPopupIsTheGames (BagReader.phase and .view, BagPanel.greyCursor, BagScreen.build; its pictures
- * PopupRomTest/theBagUnderAPopupIsTheGames/<game>/<name> and <name>.drawn, the latter the Bag's picture with
- * Popups.draw over it) and mock (the POPUP_MOCKS picture: not translated). */
+/* roms: GEN3_ROMS, read through t_rom. */
+
+/* private class Loaded(game, screen, reader). C: with the art the screen draws; one a game, made once for the run. */
+struct Loaded {
+	const struct Gen3Game* game;
+	struct BagArt* art;
+	struct BagScreen screen;
+	struct BagReader reader;
+};
+
+/* loadBag(file, code, revision): C: the ROM by its release ("firered", "emerald": the Kotlin's file). */
+static struct Loaded* loadBag(const char* file, const char* code, int32_t revision) {
+	static struct Loaded loaded[2];
+	static bool made[2];
+	int i = strcmp(file, "emerald") == 0 ? 1 : 0;
+	if (made[i]) {
+		return &loaded[i];
+	}
+	const struct T_Rom* bytes = t_rom(file);
+	if (!bytes) {
+		return NULL;
+	}
+	struct T_Capture* read = t_capture_blank();
+	read->mem.rom = bytes->bytes;
+	read->mem.romSize = bytes->size;
+	struct Loaded* l = &loaded[i];
+	l->game = Gen3Game_detect(code, revision);
+	ASSERT_NOT_NULL(l->game);
+	const struct BagRelease* r = BagRelease_of(l->game->name);
+	ASSERT_NOT_NULL(r);
+	ASSERT_NOT_NULL(l->game->ui);
+	l->art = BagArt_load(r, l->game->ui, &read->mem);
+	ASSERT_NOT_NULL(l->art);
+	ASSERT_TRUE(BagScreen_init(&l->screen, l->art));
+	ASSERT_NOT_NULL(l->game->menus);
+	BagReader_init(&l->reader, r, l->game->gMain, l->game->menus->paletteFade);
+	made[i] = true;
+	return l;
+}
+
+/**
+ * The Bag under a popup is the game's: the list's rows and the grey cursor match the game's frame (FireRed: the
+ * list's left part where the game has it; Emerald: the list 24 pixels left), and the reader calls it a popup.
+ */
+TEST(theBagUnderAPopupIsTheGames) {
+	int checked = 0;
+	struct {
+		const char* first;
+		struct Loaded* second;
+		/* third: the rectangle of the check against the game's frame (not translated) */
+	} bags[] = {
+		{ "firered", loadBag("firered", "BPRE", 1) },
+		{ "emerald", loadBag("emerald", "BPEE", 0) },
+	};
+	for (int b = 0; b < 2; ++b) {
+		const char* game = bags[b].first;
+		struct Loaded* l = bags[b].second;
+		if (!l) {
+			continue;
+		}
+		const char* const names[] = { "bag_ctx", "bag_qty2", "bag_tossyn", "keyitems_ctx", "tmhm_ctx", "berries_ctx" };
+		for (int n = 0; n < 6; ++n) {
+			const char* name = names[n];
+			struct T_Capture* snap = snapshot(game, name);
+			if (!snap) {
+				continue;
+			}
+			t_context("%s %s", game, name);
+			ASSERT_EQ_INT(BagReader_Phase_POPUP, BagReader_phase(&l->reader, &snap->mem));
+			const struct PopupParent* parent = strcmp(game, "emerald") == 0 ? &PopupParents_EMERALD_BAG : &PopupParents_FRLG_BAG;
+			struct BagView* v = t_alloc(sizeof(*v));
+			ASSERT_TRUE(BagReader_view(&l->reader, &snap->mem, v)); /* !! */
+			v->greyCursor = BagPanel_greyCursor(release(game), parent, &snap->mem); /* .copy(greyCursor = ..) */
+			ASSERT_TRUE(v->popup);
+			const uint32_t* ours = BagScreen_build(&l->screen, v);
+			expect_picture(t_format("PopupRomTest/theBagUnderAPopupIsTheGames/%s/%s", game, name), ours, BagScreen_WIDTH,
+			               BagScreen_HEIGHT);
+			/* val f = frame(game, name), covered, the rows compared with the game's frame and assertEquals(.., 0, bad):
+			 * not translated */
+			/* if (mocks != null): the picture drawn is in the reference (a reference run sets POPUP_MOCKS): compared always */
+			{
+				uint32_t* pic = t_alloc(BagScreen_WIDTH * BagScreen_HEIGHT * sizeof(uint32_t));
+				memcpy(pic, ours, BagScreen_WIDTH * BagScreen_HEIGHT * sizeof(uint32_t)); /* ours.copyOf() */
+				struct Popups* p = popupsOf(release(game));
+				Popups_draw(p, readShown(release(game), snap, parent, BagScreen_WIDTH), pic, BagScreen_WIDTH, BagScreen_HEIGHT);
+				expect_picture(t_format("PopupRomTest/theBagUnderAPopupIsTheGames/%s/%s.drawn", game, name), pic,
+				               BagScreen_WIDTH, BagScreen_HEIGHT);
+				/* mock(pic).write(..): not translated */
+			}
+			t_context(NULL);
+			checked++;
+		}
+	}
+	ASSUME(checked > 0, "ROMs or captures not here");
+}
+
+/* mock(pic): the POPUP_MOCKS picture, not translated. */

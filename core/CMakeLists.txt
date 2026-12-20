@@ -169,6 +169,8 @@ set(DUO_GEN3_SOURCES
     gen3/bag/BagShowing.c
     gen3/bag/BagArt.c
     gen3/bag/BagScreen.c
+    gen3/bag/BagPanel.c
+    gfx/Canvas.c
     gen3/MenuFade.c
     # the parts of later steps' files that steps A and B need (core/gen3/README.md)
     gen3/Gen3Frontend.c
