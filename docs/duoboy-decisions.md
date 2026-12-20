@@ -495,3 +495,67 @@ started from research states. Before the D31 change:
   60 MB peak for FireRed.
 - `retro_run` is slower at normal speed than under fast-forward (5.8 ms against 2.9 ms):
   the CPU clocks down when the load is light. It is not a limit.
+
+## D33. 2026-12-20 (M4): the top screen's smoothing, as built (corrects D31's wording)
+
+- The old app did **not** use linear filtering. At a scale that is not a whole number it
+  drew the frame unfiltered at the scale rounded up (7x for 6.75x), then made each screen
+  pixel the average of exactly the area it covers; its own comment says linear filtering
+  was rejected because edges wiggle when the picture moves. The colour correction came
+  before the averaging.
+- **Built:** the same result on the top screen (within 0.63 of 255 a channel of the old
+  two-pass method computed from the desktop core's picture; every screen pixel that lies
+  inside one game pixel is exact). Skipped at whole-number scales, as in the old app. The
+  bottom screen and the mirrored menu stay unfiltered, as in the old app.
+- `ScreenFit.prescale` and `isWholeNumber` were translated into `core/gfx/ScreenFit.c`
+  with the Kotlin's `ScreenFitTest` (11 tests).
+- The colour correction is computed at higher precision than the old app's shader asked
+  for, so "within 1.5 of 255" is against the formula, not against the old app's screen.
+- **Undo:** debug extra `--ei smooth 0` shows the unsmoothed picture; removing the pass is
+  one switch in `android/app/src/main/c/video.c`.
+
+## D34. 2026-12-20 (M5, the measurable part): final numbers on the Retroid
+
+Final debug APK (commit `41dd6f7`), built from clean and installed by the orchestrator
+under the device lock, smoothing on, colour correction on:
+
+| Run | Frames a second (mean, min to max) | `retro_run` avg, longest | Late | Underruns |
+|---|---|---|---|---|
+| FireRed overworld, 60 s | 59.727, 59.46 to 59.99 | 5.84 ms, 9.64 ms | 0 | 0 |
+| FireRed battle, 30 s | 59.717, 59.45 to 59.96 | 6.59 ms, 13.07 ms | 0 | 0 |
+| Emerald overworld, 60 s | 59.728, 59.47 to 59.86 | 3.82 ms, 8.33 ms | 0 | 0 |
+| FireRed fast-forward 2x, 15 s | 119.46 (2.00x) | 2.92 ms, 3.57 ms | 0 | 0 |
+| Emerald battle fast-forward 2x, 15 s | 119.43 (2.00x) | 2.72 ms, 6.01 ms | 0 | 0 |
+
+- Ship gate item 2 (full speed at 59.7 frames a second, fast-forward at least 2x): met in
+  these runs for both games. The sub-agent measured a fast-forward ceiling near 6x for
+  FireRed and 9.5x for Emerald.
+- App memory: total PSS 110 to 111 MB (about 58 MB window buffers, 16 MB mapped ROM,
+  10 MB native heap).
+- Both screens looked at by the orchestrator in screenshots: FireRed battle (widened top,
+  command menu below), Emerald battle, Emerald overworld (idle party below).
+- These are scripted runs from save states with injected keys. They are not the hands-on
+  checklist (ship gate item 3), which is the user's.
+
+## Read these three first
+
+The decisions I am least sure of, most doubtful first:
+
+1. **D27 / D29, mirrored menus.** On the Retroid a mirrored full-screen menu (summary
+   screen, Pokédex) leaves the core as a 240x160 bottom frame that the APK scales to fit.
+   This bends the two-screen contract's "the bottom frame is always the canvas" for
+   canvases smaller than the game's frame, and the area around the menu is now black where
+   the old app used the menu's own colour.
+2. **D7, where the in-game save lives.** The core writes `<ROM name>.sav` in the save
+   directory itself and gives standard libretro frontends nothing through
+   `retro_get_memory_data`. That follows the spec's wording, but rg-sp's launcher will not
+   save for this core until one side changes.
+3. **D18, the fade of the battle, party and black screens.** The old app's Android overlay
+   is reproduced by a formula that no test could compare with a real device's pixels. Any
+   error is at most one step a channel during a fade, but it is the one place where "equal
+   to the old app" rests on reasoning alone.
+
+Close behind: D30 (colour correction on by default changes the look from the old app's
+default; "All files access" on an install without `adb` was never tried by hand) and D10
+(FireRed's 60 MB peak leaves 4 MB under the core's 64 MB target because of mGBA's copy of
+the ROM).
