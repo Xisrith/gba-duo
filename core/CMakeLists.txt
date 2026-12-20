@@ -133,13 +133,31 @@ if(MINGW)
     target_link_options(duoboy_libretro PRIVATE -static)
 endif()
 
+# ---- the Gen III frontend (spec 7): core/gen3 and core/gfx, the old app's Kotlin translated file by file ----
+# A library of its own, so that the tests (tests/gen3) link the very objects the core does, without the emulator.
+# A translated file is added to this list; until the first one is, the library is its headers alone. Nothing
+# links it into duoboy_libretro yet: that is milestone 3, step F.
+
+set(DUO_GEN3_SOURCES
+    )
+if(DUO_GEN3_SOURCES)
+    add_library(duo_gen3 STATIC ${DUO_GEN3_SOURCES})
+    set_target_properties(duo_gen3 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_compile_options(duo_gen3 PRIVATE -Wall -Wextra ${DUO_SECTION_FLAGS})
+    target_compile_definitions(duo_gen3 PRIVATE ${DUO_DEFINITIONS})
+    target_include_directories(duo_gen3 PUBLIC gen3 gfx)
+else()
+    add_library(duo_gen3 INTERFACE)
+    target_include_directories(duo_gen3 INTERFACE gen3 gfx)
+endif()
+
 # ---- duo-run and the tests: on the build machine only ----
 
 if(NOT CMAKE_CROSSCOMPILING)
-    add_executable(duo-run tools/duo-run/duo_run.c)
+    add_executable(duo-run tools/duo-run/duo_run.c tools/common/png.c)
     set_target_properties(duo-run PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_compile_options(duo-run PRIVATE -Wall -Wextra)
-    target_include_directories(duo-run PRIVATE include tests)
+    target_include_directories(duo-run PRIVATE include tests tools/common)
     target_include_directories(duo-run SYSTEM PRIVATE "${MGBA_DIR}/src/platform/libretro")
     target_link_libraries(duo-run PRIVATE ${CMAKE_DL_LIBS})
     if(MINGW)

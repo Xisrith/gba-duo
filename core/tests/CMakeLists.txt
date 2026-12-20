@@ -1,4 +1,5 @@
-# The tests of the built core: each is a CMake script that drives duo-run.
+# The tests of the built core: each is a CMake script that drives duo-run. (The Gen III tests, which link core/gen3
+# without the core, are at the end of this file.)
 #
 # They need files that are never in the repository, named by two environment variables read when a test runs:
 #   GEN3_ROMS   the folder of the ROMs ("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba",
@@ -101,3 +102,51 @@ if(DUO_TEST_DRIVER)
         endif()
     endforeach()
 endif()
+
+# ---- milestone 2: the Gen III tests (gen3/, README.md) ----
+# The Kotlin tests of the old app translated, one gen3/<Kotlin test class>.c each, linked straight to core/gen3 and
+# core/gfx (duo_gen3): no emulator and no core in between. They read GEN3_ROMS, GEN3_CAPTURES and GEN3_REFERENCE
+# (the pictures the Kotlin tests wrote) when they run; a test whose files are missing counts as skipped.
+
+file(GLOB gen3_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/gen3/*Test.c")
+set(gen3_scratch "${PROJECT_SOURCE_DIR}/build/scratch/tests-${DUO_TARGET}/gen3")
+
+# gen3_program(<name> <source>...): a program beside duo-run, with the tests' header and the shared PNG writer.
+function(gen3_program name)
+    add_executable(${name} ${ARGN} "${PROJECT_SOURCE_DIR}/tools/common/png.c")
+    set_target_properties(${name} PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_compile_options(${name} PRIVATE -Wall -Wextra)
+    target_compile_definitions(${name} PRIVATE "T_SCRATCH=\"${gen3_scratch}\"")
+    target_include_directories(${name} PRIVATE gen3 "${PROJECT_SOURCE_DIR}/tools/common")
+    target_link_libraries(${name} PRIVATE duo_gen3)
+    if(MINGW)
+        target_link_options(${name} PRIVATE -static)
+    endif()
+endfunction()
+
+gen3_program(gen3-tests gen3/runner.c ${gen3_tests})
+gen3_program(gen3-selftest gen3/runner.c gen3/selftest/SelfTest.c)
+gen3_program(gen3-selftest-fixture gen3/selftest/fixture.c)
+
+# One CTest test a class: gen3_<class> runs "<class>.*". 77: every test of the class was skipped.
+foreach(source ${gen3_tests})
+    get_filename_component(class "${source}" NAME_WE)
+    add_test(NAME gen3_${class} COMMAND gen3-tests "${class}.*")
+    set_tests_properties(gen3_${class} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+
+# The reference folder is whole (every file of its manifest there, its size and CRC32 right), and every reference
+# file under a prefix listed in gen3/coverage.txt was compared by a test.
+add_test(NAME gen3_reference COMMAND gen3-tests --verify-reference)
+add_test(NAME gen3_coverage COMMAND gen3-tests --quiet --coverage "${CMAKE_CURRENT_SOURCE_DIR}/gen3/coverage.txt")
+# The runner itself: it passes what is right and fails what is wrong (on made-up files), and it reads this
+# machine's ROMs and captures.
+add_test(NAME gen3_selftest COMMAND ${CMAKE_COMMAND}
+    "-DSELFTEST=$<TARGET_FILE:gen3-selftest>"
+    "-DFIXTURE=$<TARGET_FILE:gen3-selftest-fixture>"
+    "-DSCRATCH=${gen3_scratch}-selftest"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/gen3/selftest.cmake")
+add_test(NAME gen3_selftest_real_files COMMAND gen3-selftest --scratch "${gen3_scratch}-selftest-real" "SelfTest.theReal*")
+set_tests_properties(gen3_reference gen3_coverage gen3_selftest_real_files PROPERTIES SKIP_RETURN_CODE 77)

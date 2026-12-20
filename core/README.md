@@ -49,11 +49,14 @@ Build both desktop presets first (one test runs the same script on both cores), 
 ```powershell
 $env:GEN3_ROMS = "D:/games/roms/Nintendo Game Boy Advanced"
 $env:GEN3_SAVES = "D:/projects/gba-duo-research/saves"
+$env:GEN3_CAPTURES = "D:/projects/gba-duo-research/captures"
+$env:GEN3_REFERENCE = "D:/projects/gba-duo-research/duoboy-ref"
 ctest --preset desktop
 ctest --preset desktop-two
 ```
 
-About 70 s each. Tests whose ROMs (`GEN3_ROMS`) or save fixtures (`GEN3_SAVES`) are missing are skipped, not failed;
+About 70 s each. Tests whose ROMs (`GEN3_ROMS`), save fixtures (`GEN3_SAVES`), captures (`GEN3_CAPTURES`) or
+Kotlin reference pictures (`GEN3_REFERENCE`) are missing are skipped, not failed;
 `ctest --preset desktop -V` prints why. Fixtures are copied before use. The tests write pictures and saves under
 `build/scratch/tests-<preset>/<test>/`.
 
@@ -69,6 +72,7 @@ About 70 s each. Tests whose ROMs (`GEN3_ROMS`) or save fixtures (`GEN3_SAVES`) 
 | `*_two_outputs` | the stacked frame equals the two frames laid out the same way, after every frame |
 | `*_bottom_frames` (`desktop-two`; skipped on `desktop`) | an unchanged bottom canvas goes out as `NULL` |
 | `*_256x192`, `*_no_bottom` (`desktop-two` only) | the RG DS Plus's canvases (the widened picture capped to 256); no bottom screen |
+| `gen3_*` | milestone 2: the Gen III tests, which link `core/gen3` without the core and compare its pictures with the Kotlin reference: [tests/README.md](tests/README.md) |
 
 ## Run a game
 
@@ -184,8 +188,11 @@ canvas, or no callback set) the game is whole on the top, nothing is cut and the
 | `emu/` | the only code that includes mGBA: `emu.c` (load, run, audio, states), `picture.c` (split, mirror, hold, kept picture: the old app's `core.c` picture paths), `battle_top.c` (the widened battle picture, the old app's file unchanged) |
 | `include/` | `duo.h`, the two-screen contract shared with frontends; `duo_screens.h`, the `RUNTIME` setter |
 | `targets/` | one `.cmake` file per target |
+| `gen3/`, `gfx/` | the Gen III frontend, translated from the old app's Kotlin (milestones 2 and 3); today `gen3_mem.h` alone |
 | `tools/duo-run/` | the headless runner |
+| `tools/common/` | CRC32 and the PNG writer, shared by `duo-run` and the Gen III test runner |
 | `tests/` | CTest scripts that drive `duo-run`; `duo_test.h`, the test entry |
+| `tests/gen3/` | the Gen III tests and their runner ([tests/README.md](tests/README.md)) |
 
 Pixel order: mGBA draws `0x00BBGGRR` into the stage buffer, and `battle_top.c` works in that order. Each pixel is
 swapped to XRGB8888 once, in `emu/picture.c`, on its way from the stage buffer into the top picture or the band.

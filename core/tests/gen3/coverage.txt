@@ -1,0 +1,6 @@
+# The reference pictures that must all be compared (tests/README.md). One key prefix a line; "*" alone: every file.
+# The CTest test gen3_coverage fails when a reference file whose name starts with a listed prefix was neither
+# compared (expect_picture, expect_text) nor read as an input by any test. A step adds its test classes' prefixes
+# when it lands; at the end of milestone 3 this file is the one line "*".
+#
+# Milestone 2a: nothing is translated yet, nothing is required.
