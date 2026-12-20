@@ -13,7 +13,8 @@ import java.io.File;
  * ({@code "20:A 60:B 90:RIGHT"});</li>
  * <li>{@code frames} (int): freeze the game after that many frames, counted from there (0 or absent: run on);</li>
  * <li>{@code ff} (int): fast-forward locked on at that speed (0 or 1: off; absent: as it is);</li>
- * <li>{@code cc} (int): the colour correction off (0) or on (1; absent: as it is).</li>
+ * <li>{@code cc} (int): the colour correction off (0) or on (1; absent: as it is);</li>
+ * <li>{@code smooth} (int): the top screen's smoothing off (0) or on (1; absent: as it is).</li>
  * </ul>
  * Every intent with one of these extras starts a new count: the script and the freeze of the one before are gone (as they
  * are when a game starts). An intent with none of them changes nothing.
@@ -21,7 +22,7 @@ import java.io.File;
 final class DebugExtras {
     static void apply(Intent intent, File states) {
         if (intent == null || !(intent.hasExtra("state") || intent.hasExtra("keys") || intent.hasExtra("frames")
-                || intent.hasExtra("ff") || intent.hasExtra("cc"))) {
+                || intent.hasExtra("ff") || intent.hasExtra("cc") || intent.hasExtra("smooth"))) {
             return;
         }
         String state = intent.getStringExtra("state");
@@ -29,10 +30,10 @@ final class DebugExtras {
             state = new File(states, state).getPath();
         }
         debug(state, intent.getStringExtra("keys"), intent.getIntExtra("frames", 0), intent.getIntExtra("ff", -1),
-                intent.getIntExtra("cc", -1));
+                intent.getIntExtra("cc", -1), intent.getIntExtra("smooth", -1));
     }
 
-    private static native void debug(String state, String keys, int frames, int fast, int correction);
+    private static native void debug(String state, String keys, int frames, int fast, int correction, int smooth);
 
     private DebugExtras() {
     }

@@ -111,7 +111,7 @@ static struct {
 	bool pending;
 	char state[PATH_SIZE];
 	char keys[2048];
-	int frames, fast, correction;
+	int frames, fast, correction, smooth;
 } g_debug;
 
 struct KeyEvent {
@@ -380,6 +380,9 @@ static void take(bool playing) {
 		}
 		if (g_debug.correction >= 0) {
 			video_set_color_correction(g_debug.correction != 0);
+		}
+		if (g_debug.smooth >= 0) {
+			video_set_smooth(g_debug.smooth != 0);
 		}
 	}
 #endif
@@ -742,9 +745,9 @@ JNIEXPORT void JNICALL Java_com_xisrith_duoboy_Native_setFastForward(JNIEnv* env
 /* The debug build's extras (DebugExtras.java), for the running game or the one about to start: load a state file
  * (NULL: none), then press the script's keys (NULL: none) at its frames, counted from here, and freeze after `frames`
  * frames (0: run on); fast: fast-forward locked on at that speed (0 or 1: off; negative: as it is); correction: the
- * colour correction off (0) or on (1; negative: as it is). */
+ * colour correction, smooth: the top screen's smoothing, off (0) or on (1; negative: as it is). */
 JNIEXPORT void JNICALL Java_com_xisrith_duoboy_DebugExtras_debug(JNIEnv* env, jclass class, jstring state, jstring keys,
-                                                                 jint frames, jint fast, jint correction) {
+                                                                 jint frames, jint fast, jint correction, jint smooth) {
 	(void) class;
 	pthread_mutex_lock(&g_lock);
 	string_copy(env, state, g_debug.state, sizeof(g_debug.state));
@@ -752,6 +755,7 @@ JNIEXPORT void JNICALL Java_com_xisrith_duoboy_DebugExtras_debug(JNIEnv* env, jc
 	g_debug.frames = frames;
 	g_debug.fast = fast;
 	g_debug.correction = correction;
+	g_debug.smooth = smooth;
 	g_debug.pending = true;
 	pthread_mutex_unlock(&g_lock);
 }

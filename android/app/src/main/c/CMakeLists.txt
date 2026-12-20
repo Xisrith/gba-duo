@@ -14,9 +14,11 @@ add_library(duoboy SHARED
     main.c
     video.c
     audio.c
-    # The old app's rule for the two screens' scales and canvases, and where a bottom picture goes (spec 9).
+    # The old app's rules for the two screens' scales and canvases, where a bottom picture goes, and when the top is
+    # smoothed (spec 9).
     "${CORE_DIR}/gfx/ScreenProfile.c"
-    "${CORE_DIR}/gfx/BottomFit.c")
+    "${CORE_DIR}/gfx/BottomFit.c"
+    "${CORE_DIR}/gfx/ScreenFit.c")
 set_target_properties(duoboy PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_options(duoboy PRIVATE -Wall -Wextra -fvisibility=hidden)
 target_compile_definitions(duoboy PRIVATE _GNU_SOURCE DUOBOY_DEBUG_EXTRAS=$<BOOL:${DUOBOY_DEBUG_EXTRAS}>)

@@ -25,6 +25,8 @@ void video_set_window(int screen, ANativeWindow* window);
 void video_set_scales(float topScale, int bottomScale, unsigned bottomCanvasW, unsigned bottomCanvasH);
 /* The GBA colour correction of the blit, on (the app's fixed choice) or off (a debug extra). */
 void video_set_color_correction(bool on);
+/* The top's smoothing at a scale that is not a whole number, on (as the old app drew it) or off (a debug extra). */
+void video_set_smooth(bool on);
 /* A new picture for the screen (XRGB8888, pitch bytes to a row), copied. w or h 0: no picture, the screen black. */
 void video_frame(int screen, const void* data, unsigned w, unsigned h, size_t pitch);
 /* Draws the screen's last picture and shows it; without always: only when it or the window changed since the last. */

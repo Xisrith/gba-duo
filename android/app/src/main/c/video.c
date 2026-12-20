@@ -1,9 +1,19 @@
 /* video.c: the two screens. Each is a window with an EGL surface of its own; one GLES2 context draws both, on the
- * emulation thread: the screen black, then the screen's last picture as one textured rectangle, nearest-neighbour, at
- * the screen's scale and centred (spec 9). The GBA colour correction is in the fragment shader. */
+ * emulation thread: the screen black, then the screen's last picture as one textured rectangle at the screen's scale,
+ * centred (spec 9). The GBA colour correction is in the fragment shader.
+ *
+ * The bottom is drawn nearest-neighbour: its scale is a whole number, and the old app drew a mirrored menu unfiltered.
+ * The top is drawn as the old app's GameView drew it (emu/GameView.kt drawPicture, drawPrescaled; shaders/blit): at a
+ * scale that is not a whole number (6.75 on the Retroid), nearest-neighbour would give columns and rows of 6 or 7
+ * screen pixels, which shimmer as the game scrolls, so each screen pixel is the average of exactly the area it covers
+ * of the colour-corrected picture. The old app got there by drawing the picture, corrected, nearest-neighbour at the
+ * next whole scale (ScreenFit.prescale) into an offscreen texture and averaging each screen pixel's footprint in that.
+ * A whole-number copy holds nothing its source does not, so here the offscreen texture is the corrected picture at its
+ * own size and the footprint is averaged in it: the same areas of the same colours, a 49th of the texture. */
 #include "app.h"
 
 #include "BottomFit.h"
+#include "ScreenFit.h"
 
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -13,6 +23,9 @@
 /* The largest picture a screen is given: the core's largest bottom canvas (duo_screens.h). */
 #define PICTURE_MAX_W 512
 #define PICTURE_MAX_H 384
+
+/* The old app's limit on its whole-scale offscreen texture (GameView.kt): past it the picture was drawn unsmoothed. */
+#define MAX_PRESCALE_SIDE 4096
 
 struct Screen {
 	EGLSurface surface;
@@ -32,7 +45,15 @@ static EGLContext g_context = EGL_NO_CONTEXT;
 static int g_current = -1; /* the screen whose surface is current */
 static GLuint g_program;
 static GLint g_correction;
+static GLint g_flip;
 static bool g_colorCorrection = true;
+/* The top's smoothing: the program that averages a screen pixel's footprint, and the corrected picture it reads. */
+static GLuint g_areaProgram;
+static GLint g_areaSource, g_areaTarget;
+static GLuint g_corrected, g_correctedTarget;
+static unsigned g_correctedW, g_correctedH;
+static bool g_smooth = true;  /* off: a debug extra, for screenshots that hold the core's own pixels */
+static bool g_smoothBroken;   /* the GPU does not draw into a texture: the top is drawn unsmoothed */
 static float g_topScale = 1.0f;
 static int g_bottomScale = 1;
 static unsigned g_canvasW, g_canvasH;
@@ -40,8 +61,9 @@ static unsigned g_canvasW, g_canvasH;
 static const char g_vertexShader[] =
 	"attribute vec2 corner;\n"
 	"varying vec2 uv;\n"
+	"uniform float flip;\n" /* 1: the texture's first row is the top of what is drawn (a screen); 0: its bottom */
 	"void main() {\n"
-	"	uv = vec2(corner.x, 1.0 - corner.y);\n"
+	"	uv = vec2(corner.x, mix(corner.y, 1.0 - corner.y, flip));\n"
 	"	gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);\n"
 	"}\n";
 
@@ -68,6 +90,34 @@ static const char g_fragmentShader[] =
 	"		c = pow(clamp(m * lin, 0.0, 1.0), vec3(1.0 / 2.5 + darken * 0.125));\n"
 	"	}\n"
 	"	gl_FragColor = vec4(c, 1.0);\n"
+	"}\n";
+
+/* The old app's shaders/blit/fragment.glsl, for a source that is the picture at its own size instead of a whole-number
+ * copy of it: the screen pixel's footprint in the picture is under one game pixel wide, so it lies in at most two game
+ * pixels each way, and its average is those four colours weighted by the share of the footprint in each. */
+static const char g_areaShader[] =
+	"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+	"precision highp float;\n"
+	"#else\n"
+	"precision mediump float;\n"
+	"#endif\n"
+	"varying vec2 uv;\n"
+	"uniform sampler2D picture;\n" /* the corrected picture, sampled without filtering */
+	"uniform vec2 sourceSize;\n"    /* its size in game pixels */
+	"uniform vec2 targetSize;\n"    /* its size on the screen */
+	"void main() {\n"
+	"	vec2 ratio = sourceSize / targetSize;\n"      /* game pixels under one screen pixel (under 1) */
+	"	vec2 lo = uv * sourceSize - ratio * 0.5;\n"   /* the screen pixel's footprint, in game pixels */
+	"	vec2 hi = lo + ratio;\n"
+	"	vec2 first = floor(lo);\n"
+	"	vec2 next = max(hi - (first + 1.0), 0.0) / ratio;\n" /* the share of the footprint past the first game pixel */
+	"	vec2 texel = 1.0 / sourceSize;\n"
+	"	vec2 at = (first + 0.5) * texel;\n"
+	"	vec3 a = texture2D(picture, at).rgb;\n"
+	"	vec3 b = texture2D(picture, at + vec2(texel.x, 0.0)).rgb;\n"
+	"	vec3 c = texture2D(picture, at + vec2(0.0, texel.y)).rgb;\n"
+	"	vec3 d = texture2D(picture, at + texel).rgb;\n"
+	"	gl_FragColor = vec4(mix(mix(a, b, next.x), mix(c, d, next.x), next.y), 1.0);\n"
 	"}\n";
 
 static const GLfloat g_corners[] = { 0, 0, 1, 0, 0, 1, 1, 1 };
@@ -111,16 +161,26 @@ static GLuint shader_make(GLenum type, const char* source) {
 	return shader;
 }
 
-/* With a surface current for the first time: the one program, and the rectangle's corners. */
+static GLuint program_link(const char* fragmentShader) {
+	GLuint program = glCreateProgram();
+	glAttachShader(program, shader_make(GL_VERTEX_SHADER, g_vertexShader));
+	glAttachShader(program, shader_make(GL_FRAGMENT_SHADER, fragmentShader));
+	glBindAttribLocation(program, 0, "corner");
+	glLinkProgram(program);
+	glUseProgram(program);
+	glUniform1i(glGetUniformLocation(program, "picture"), 0);
+	glUniform1f(glGetUniformLocation(program, "flip"), 1.0f);
+	return program;
+}
+
+/* With a surface current for the first time: the two programs, and the rectangle's corners. */
 static void program_make(void) {
-	g_program = glCreateProgram();
-	glAttachShader(g_program, shader_make(GL_VERTEX_SHADER, g_vertexShader));
-	glAttachShader(g_program, shader_make(GL_FRAGMENT_SHADER, g_fragmentShader));
-	glBindAttribLocation(g_program, 0, "corner");
-	glLinkProgram(g_program);
-	glUseProgram(g_program);
+	g_areaProgram = program_link(g_areaShader);
+	g_areaSource = glGetUniformLocation(g_areaProgram, "sourceSize");
+	g_areaTarget = glGetUniformLocation(g_areaProgram, "targetSize");
+	g_program = program_link(g_fragmentShader);
 	g_correction = glGetUniformLocation(g_program, "correction");
-	glUniform1i(glGetUniformLocation(g_program, "picture"), 0);
+	g_flip = glGetUniformLocation(g_program, "flip");
 	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, g_corners);
 	glEnableVertexAttribArray(0);
 	glDisable(GL_DITHER);
@@ -185,6 +245,11 @@ void video_set_color_correction(bool on) {
 	g_screens[SCREEN_BOTTOM].dirty = true;
 }
 
+void video_set_smooth(bool on) {
+	g_smooth = on;
+	g_screens[SCREEN_TOP].dirty = true;
+}
+
 void video_frame(int screen, const void* data, unsigned w, unsigned h, size_t pitch) {
 	struct Screen* s = &g_screens[screen];
 	if (w > PICTURE_MAX_W || h > PICTURE_MAX_H) {
@@ -223,6 +288,41 @@ static struct Placement placement(int screen, int w, int h, int sw, int sh) {
 	return (struct Placement) { x, y, x + pw, y + ph };
 }
 
+static void texture_make(GLuint* texture) {
+	glGenTextures(1, texture);
+	glBindTexture(GL_TEXTURE_2D, *texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
+/* The offscreen texture of the top's smoothing at the picture's size; false (and the smoothing off for good) when the
+ * GPU will not draw into it. Leaves it bound. */
+static bool corrected_make(unsigned w, unsigned h) {
+	if (!g_corrected) {
+		texture_make(&g_corrected);
+		glGenFramebuffers(1, &g_correctedTarget);
+	}
+	glBindTexture(GL_TEXTURE_2D, g_corrected);
+	if (w == g_correctedW && h == g_correctedH) {
+		return true;
+	}
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) w, (GLsizei) h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	glBindFramebuffer(GL_FRAMEBUFFER, g_correctedTarget);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_corrected, 0);
+	bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	if (!complete) {
+		LOGE("video: offscreen %ux%u not renderable, the top is drawn unsmoothed", w, h);
+		g_smoothBroken = true;
+		return false;
+	}
+	g_correctedW = w;
+	g_correctedH = h;
+	return true;
+}
+
 void video_present(int screen, bool always) {
 	struct Screen* s = &g_screens[screen];
 	if (s->surface == EGL_NO_SURFACE || (!always && !s->dirty) || !make_current(screen)) {
@@ -237,12 +337,7 @@ void video_present(int screen, bool always) {
 	glClear(GL_COLOR_BUFFER_BIT);
 	if (s->w && s->h) {
 		if (!s->texture) {
-			glGenTextures(1, &s->texture);
-			glBindTexture(GL_TEXTURE_2D, s->texture);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			texture_make(&s->texture);
 		} else {
 			glBindTexture(GL_TEXTURE_2D, s->texture);
 		}
@@ -258,8 +353,32 @@ void video_present(int screen, bool always) {
 			}
 		}
 		struct Placement at = placement(screen, (int) s->w, (int) s->h, sw, sh);
-		glViewport(at.left, sh - at.bottom, at.right - at.left, at.bottom - at.top);
+		struct ViewportSize size = { Placement_width(&at), Placement_height(&at) };
+		/* GameView's rule: smoothed unless the scale is a whole number or its whole-scale texture would be too large. */
+		int32_t factor = ScreenFit_prescale(&size, (int32_t) s->w, (int32_t) s->h);
+		bool smooth = screen == SCREEN_TOP && g_smooth && !g_smoothBroken &&
+		              !ScreenFit_isWholeNumber(&size, (int32_t) s->w, (int32_t) s->h) &&
+		              (int32_t) s->w * factor <= MAX_PRESCALE_SIDE && (int32_t) s->h * factor <= MAX_PRESCALE_SIDE;
+		glUseProgram(g_program);
 		glUniform1f(g_correction, g_colorCorrection ? 1.0f : 0.0f);
+		if (smooth && corrected_make(s->w, s->h)) {
+			/* The picture, corrected, into the offscreen texture at its own size (first row first)... */
+			glBindTexture(GL_TEXTURE_2D, s->texture);
+			glBindFramebuffer(GL_FRAMEBUFFER, g_correctedTarget);
+			glViewport(0, 0, (GLsizei) s->w, (GLsizei) s->h);
+			glUniform1f(g_flip, 0.0f);
+			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			/* ...and each screen pixel the average of the area of it that it covers. */
+			glBindTexture(GL_TEXTURE_2D, g_corrected);
+			glUseProgram(g_areaProgram);
+			glUniform2f(g_areaSource, (GLfloat) s->w, (GLfloat) s->h);
+			glUniform2f(g_areaTarget, (GLfloat) size.width, (GLfloat) size.height);
+		} else {
+			glBindTexture(GL_TEXTURE_2D, s->texture);
+			glUniform1f(g_flip, 1.0f);
+		}
+		glViewport(at.left, sh - at.bottom, size.width, size.height);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	}
 	eglSwapBuffers(g_display, s->surface);
@@ -283,5 +402,12 @@ void video_close(void) {
 	g_context = EGL_NO_CONTEXT;
 	g_current = -1;
 	g_program = 0;
+	g_areaProgram = 0;
+	g_corrected = 0;
+	g_correctedTarget = 0;
+	g_correctedW = 0;
+	g_correctedH = 0;
 	g_colorCorrection = true;
+	g_smooth = true;
+	g_smoothBroken = false;
 }
