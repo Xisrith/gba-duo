@@ -81,7 +81,9 @@ bool emu_state_load(const void* data, size_t size);
 void emu_compose(void);
 
 /* The picture, for the top screen: emu_video_width() x emu_video_height() pixels, emu_video_width() to a row,
- * XRGB8888. 240x160: the game's frame. 240 x y: a split's rows above y. 284x160: a split's widened battle picture. */
+ * XRGB8888. 240x160: the game's frame. 240 x y: a split's rows above y. 284x160: a split's widened battle picture.
+ * The X byte is not for reading: it is what mGBA left there (its marks of the layer a pixel came from), as in the
+ * old app. */
 const uint32_t* emu_picture(void);
 unsigned emu_video_width(void);
 unsigned emu_video_height(void);
