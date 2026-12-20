@@ -1,0 +1,191 @@
+/* Gen3Assets.h: translated from app/src/main/java/com/khumam/gbaduo/gen3/Gen3Assets.kt. */
+#ifndef GEN3_ASSETS_H
+#define GEN3_ASSETS_H
+
+#include "gen3_mem.h"
+#include "kotlin.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/** A font in the ROM: [glyphBytes] per glyph (64 = 16x16, 32 = 8x16), 2 bits a pixel; one width byte per glyph. */
+struct FontAddress {
+	int32_t id;
+	int64_t glyphs;
+	int64_t widths;
+	int32_t glyphBytes;
+	int32_t count; /* default 0x200 */
+};
+
+/* The most fonts a release lists (every one lists 3). */
+#define Gen3UiAddresses_MAX_FONTS 3
+
+/**
+ * Where the battle UI's art lives in one ROM release (pret's symbol files for that exact release, each checked by
+ * rebuilding the game's battle windows and comparing them with its own frames in a headless mGBA: identical pixels).
+ */
+struct Gen3UiAddresses {
+	/** gBattleInterface_Textbox_Gfx / _Pal / _Tilemap (LZ77): the battle text box's tiles, 2 palettes, 32x64 map. */
+	int64_t textboxTiles;
+	int64_t textboxPalette;
+	int64_t textboxTilemap;
+	/** sStandardBattleWindowTemplates (8 bytes each) and sTextOnWindowsInfo_Normal (12 bytes each). */
+	int64_t windowTemplates;
+	int64_t windowTexts;
+	/** gFontInfos: 12 bytes each, maxLetterHeight at +5. */
+	int64_t fontInfos;
+	int32_t fontInfoCount;
+	struct FontAddress fonts[Gen3UiAddresses_MAX_FONTS];
+	int32_t fontsSize;
+	int64_t battleMenuText;
+	int64_t ppText;
+	int64_t typeText;
+	int64_t dynamicColorsText;
+	/** gTypeNames: 7 bytes each. */
+	int64_t typeNames;
+	/** gPPTextPalette: the PP colours by how much is left (4 states x 2 colours). */
+	int64_t ppPalette;
+	/** The player's window frames (Options > FRAME): {tiles (9 of them), palette} pointers, [userFrameCount] of them. */
+	int64_t userFrames;
+	int32_t userFrameCount;
+	/** gBattleWindowTextPalette (LZ77) for palette 5; null where the game sets it in code (FR/LG: battle_bg.c). */
+	int64_t windowTextPalette;
+	bool hasWindowTextPalette;
+	/** sTextPrinters (RAM, 0x24 bytes each, indexed by window): the message's printing progress. */
+	int64_t textPrinters;
+	/** gSaveBlock2Ptr (RAM): the options, with the window frame type, at +0x14. */
+	int64_t saveBlock2Ptr;
+	/** The window the move's type is printed in (B_WIN_MOVE_TYPE: 8 in FR/LG, 10 in Emerald). */
+	int32_t typeWindow;
+	/**
+	 * The level-up window's stat names (FR / LG sLevelUpWindowStatNames, Emerald sLvlUpStatStrings: six pointers in the
+	 * window's order, MAX. HP .. SPEED) and its plus and minus signs.
+	 */
+	int64_t levelUpStatNames;
+	int64_t levelUpPlus;
+	int64_t levelUpMinus;
+	/** FONT_NORMAL's id: what the level-up window prints in (FR / LG 2, Emerald 1). */
+	int32_t normalFont;
+	/** FR / LG print a gain as " n" from 12 after the sign (6 for two digits), Emerald as "n" from 18 (12). */
+	bool levelUpGainSpaced;
+	/**
+	 * The battle buttons' art: the party menu's slot boxes (gPartyMenuBg_Gfx / _Pal, LZ77, and sSlotTilemap_WideNoHP,
+	 * 18x3 tile numbers) and the summary screen's type icons (gMenuInfoElements_Gfx, a 128-pixel-wide sheet of 4bpp
+	 * tiles; gMenuInfoElements2_Pal; sMenuInfoIcons: width, height and first tile per icon, a type's at type + 1).
+	 */
+	int64_t partyBgTiles;
+	int64_t partyBgPalette;
+	int64_t slotWideNoHp;
+	int64_t menuInfoTiles;
+	int64_t menuInfoPalette;
+	int64_t menuInfoIcons;
+};
+
+/* ---- Gen3UiAddresses' companion object ---- */
+
+extern const struct Gen3UiAddresses Gen3UiAddresses_FIRERED_11;
+extern const struct Gen3UiAddresses Gen3UiAddresses_LEAFGREEN_11;
+extern const struct Gen3UiAddresses Gen3UiAddresses_EMERALD;
+
+struct WindowTemplate {
+	int32_t left;
+	int32_t top;
+	int32_t width;
+	int32_t height;
+	int32_t palette;
+};
+
+struct WindowText {
+	int32_t fill;
+	int32_t font;
+	int32_t x;
+	int32_t y;
+	int32_t letterSpacing;
+	int32_t lineSpacing;
+	int32_t fg;
+	int32_t bg;
+	int32_t shadow;
+};
+
+struct Gen3Font {
+	struct ByteArray glyphs;
+	struct ByteArray widths;
+	int32_t glyphBytes;
+	int32_t height;
+};
+
+int32_t Gen3Font_width(const struct Gen3Font* font, int32_t glyph);
+
+/** 0 empty, 1 the letter, 2 its shadow, 3 the glyph's background; [x] 0..15, [y] 0..15. */
+int32_t Gen3Font_pixel(const struct Gen3Font* font, int32_t glyph, int32_t x, int32_t y);
+
+/* Sizes the Kotlin lists have (the C arrays' bounds). */
+#define Gen3Assets_WINDOWS 24
+#define Gen3Assets_TYPES 18
+#define Gen3Assets_MAX_FRAMES 20 /* userFrameCount: FR / LG 10, Emerald 20 */
+#define Gen3Assets_STAT_NAMES 6
+#define Gen3Assets_PARTY_PALETTES 11
+#define Gen3Assets_SLOT_TILES (18 * 3)
+#define Gen3Assets_MENU_INFO_ICONS 24
+
+/* An entry of fonts (a Map<Int, Gen3Font>, in its order). */
+struct Gen3AssetsFont {
+	int32_t key;
+	struct Gen3Font value;
+};
+
+/**
+ * The battle UI's art for one game, read from its ROM once at game start and never again: the text box's tiles,
+ * palettes and map, the window layouts and text styles, the fonts, the menu strings, type names, PP colours and every
+ * window frame the Options menu offers. Immutable, so the bottom screen can build its pictures from it on any thread.
+ *
+ * C: the decompressed arrays (tiles, partyBgTiles) are allocated and freed with Gen3Assets_free; every other
+ * ByteArray and List<Int> of bytes points into the ROM (the Kotlin's copies of it).
+ */
+struct Gen3Assets {
+	struct ByteArray tiles;
+	int32_t textboxPalette[32];
+	int32_t tilemap[0x800];
+	struct WindowTemplate templates[Gen3Assets_WINDOWS];
+	struct WindowText texts[Gen3Assets_WINDOWS];
+	struct Gen3AssetsFont fonts[Gen3UiAddresses_MAX_FONTS];
+	int32_t fontsSize;
+	struct ByteArray battleMenu;
+	struct ByteArray ppLabel;
+	struct ByteArray typeLabel;
+	struct ByteArray dynamicColors;
+	struct ByteArray typeNames[Gen3Assets_TYPES];
+	int32_t ppPalette[16];
+	struct ByteArray frameTiles[Gen3Assets_MAX_FRAMES];
+	int32_t frameTilesSize;
+	int32_t framePalettes[Gen3Assets_MAX_FRAMES][16];
+	int32_t framePalettesSize;
+	int32_t windowTextPalette[16];
+	int32_t typeWindow;
+	/** The level-up window's six stat names in its order (MAX. HP, ATTACK, DEFENSE, SP. ATK, SP. DEF, SPEED), its signs. */
+	struct ByteArray levelUpStatNames[Gen3Assets_STAT_NAMES];
+	struct ByteArray levelUpPlus;
+	struct ByteArray levelUpMinus;
+	int32_t normalFont;
+	bool levelUpGainSpaced;
+	/** The party menu's background tiles (4bpp) and its 11 palettes (BGR555): the slot boxes' art and colours. */
+	struct ByteArray partyBgTiles;
+	int32_t partyBgPalette[Gen3Assets_PARTY_PALETTES * 16];
+	/** The wide slot box without an HP bar: 18 x 3 tile numbers into [partyBgTiles]. */
+	int32_t slotWideNoHp[Gen3Assets_SLOT_TILES];
+	/** The summary screen's icon sheet (4bpp tiles, 16 a row), its palette, and each icon's width, height and first tile. */
+	struct ByteArray menuInfoTiles;
+	int32_t menuInfoPalette[16];
+	int32_t menuInfoIcons[Gen3Assets_MENU_INFO_ICONS][3];
+};
+
+/* fonts[id]: NULL when the map has no such key. */
+const struct Gen3Font* Gen3Assets_fontsGet(const struct Gen3Assets* assets, int32_t id);
+
+/** Reads everything from the ROM through [rom] (bus address, length); null if any piece is missing or bad.
+ * C: the ROM is mem's (gen3_rom_bytes); the result is allocated (Gen3Assets_free), NULL for null. */
+struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct Gen3Mem* mem);
+
+void Gen3Assets_free(struct Gen3Assets* assets);
+
+#endif

@@ -1,25 +1,23 @@
 ---
 name: retroid-device-test
-description: Safely install, run, and screenshot GBADuo dev builds on the Retroid Pocket Duo Lite via ADB without corrupting the user's LeafGreen save or interrupting active gameplay. Use whenever testing on the physical device.
+description: Safely install, run, and screenshot duoboy builds on the Retroid Pocket Duo Lite via ADB without harming the user's LeafGreen save or interrupting active gameplay. Use whenever testing on the physical device.
 ---
 
 # Retroid Device Testing Protocol
 
-## Non-negotiable safety rules
+## Safety rules
 
-1. **NEVER touch LeafGreen on the device.** The user's real playthrough save lives in `com.khumam.gbaduo.dev` under `files/games/gba/leafgreen [BPGE-DAFFECEC]`.
-   - Never launch LeafGreen on the device.
-   - Never run `push-dev.sh --saves`.
-   - Never modify or delete `leafgreen [BPGE-DAFFECEC]`.
-   - Use **FireRed and Emerald** test states only.
-2. **Confirm device availability first.** Installing or `am force-stop` kills the running game. Unless the user explicitly said the device is free in this thread, **ask before running `adb install` or `am force-stop`**, and park your work as "built & unit-tested, ready for device check."
+1. **The LeafGreen saves stay as they are.** The user's real playthrough is in duoboy's storage (`com.xisrith.duoboy.dev`: `files/saves/Pokemon - LeafGreen Version (USA, Europe) (Rev 1).sav` and the `.ss` in `files/states`); the old app `com.khumam.gbaduo.dev` holds the original it was copied from. Test with **FireRed and Emerald** only, and launch only those.
+2. **duoboy's data survives every test.** Install with `adb install -r`. `adb uninstall` and `pm clear` of a duoboy package delete the saves: leave them to the user.
+3. **Only duoboy's packages.** Install, launch and stop `com.xisrith.duoboy` and `com.xisrith.duoboy.dev`; leave every other app, the old GBADuo ones included, running and untouched.
+4. **Confirm the device is free first.** Installing or `am force-stop` ends the running game. Unless the user said the device is free in this thread, ask, and park your work as "built and tested, ready for device check."
+5. **Look before launching.** `adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity"`. A game in front may hold unsaved progress: leave it and ask.
 
-## Device lock (when multiple workers exist)
+## Device lock
 
-Always acquire the lock before touching `adb`, and release it when done:
+One agent uses the device at a time. Acquire before the first `adb` command that changes the device (wait if the lock is younger than 20 minutes; older is stale):
 
 ```bash
-# Acquire (wait 60s if taken; treat lock older than 20 min as stale)
 mkdir D:/projects/gba-duo-research/coord/device.lock
 echo "<branch-or-task> $(date -Iseconds)" > D:/projects/gba-duo-research/coord/device.lock/owner
 ```
@@ -27,32 +25,23 @@ echo "<branch-or-task> $(date -Iseconds)" > D:/projects/gba-duo-research/coord/d
 Release when finished:
 
 ```bash
-adb shell am force-stop com.khumam.gbaduo.dev
+adb shell am force-stop com.xisrith.duoboy.dev
 rm -rf D:/projects/gba-duo-research/coord/device.lock
 ```
 
-## Install and launch test states
+## Install, launch, test states
 
-1. Install your worktree's debug APK first:
+Build, install and launch commands, the debug extras (`state`, `keys`, `frames`, `ff`, `cc`, `smooth`) and the once-a-second stats line: `android/README.md`. In Git Bash set `MSYS_NO_PATHCONV=1` for `adb shell` commands with device paths.
 
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+The research states for FireRed and Emerald are already in duoboy's storage as `files/states/<game>-<name>.ss` (for example `firered-wild_action_menu.ss`); load one with `--es state <file name>`.
 
-2. Launch FireRed or Emerald from research save states using `D:\projects\gba-duo-research\tools\play-dev.sh` (Git Bash / WSL):
+## When the shell hides the app
 
-```bash
-# Cold launch from in-game save (title screen -> Continue)
-D:/projects/gba-duo-research/tools/play-dev.sh firered
-D:/projects/gba-duo-research/tools/play-dev.sh emerald
+Booted into GammaOS Nano, the Cocoon shell (`rip.moth.cocoonshell`) stays drawn over an app started by `adb shell am start`: the game runs (the stats line shows it) but screenshots show the shell. Verify on the PC with `duo-run` instead, or ask the user to start duoboy from the shell.
 
-# Jump straight into a saved state (see D:/projects/gba-duo-research/saves/<game>/*.ss)
-D:/projects/gba-duo-research/tools/play-dev.sh firered wild_action_menu
-D:/projects/gba-duo-research/tools/play-dev.sh emerald wild_move_menu
-```
+## Screenshots
 
-## Capturing verification screenshots
-
-- Save screenshots under `D:/projects/gba-duo-research/shots-<feature>/` (outside the git repo).
-- Capture both displays when checking dual-screen layout (list displays with `adb shell dumpsys SurfaceFlinger --display-id`, then `adb exec-out screencap -d <display_id> -p > shot.png`).
-- Always verify both **FireRed** and **Emerald** before reporting a fix as device-verified. Note explicitly if LeafGreen was only verified via symbol addresses / unit tests.
+- Save under `D:/projects/gba-duo-research/shots-duoboy/<feature>/` (outside the repo).
+- Capture both displays: `adb exec-out screencap -d <display id> -p > shot.png`, ids from `adb shell dumpsys SurfaceFlinger --display-id` (top is the 1920x1080 one).
+- With `--ei cc 0 --ei smooth 0` a screenshot holds the core's own pixels, so it can be compared with `duo-run`'s picture of the same frame.
+- Verify both **FireRed** and **Emerald** before reporting a change as device-verified, and say that LeafGreen was checked by tests only.

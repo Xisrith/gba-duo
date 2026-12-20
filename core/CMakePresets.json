@@ -1,0 +1,123 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DUO_TARGET": "${presetName}"
+      }
+    },
+    {
+      "name": "desktop",
+      "displayName": "desktop: stacked frame, MSYS2 UCRT64 gcc",
+      "inherits": "base",
+      "environment": {
+        "PATH": "C:/msys64/ucrt64/bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "C:/msys64/ucrt64/bin/gcc.exe"
+      }
+    },
+    {
+      "name": "desktop-two",
+      "displayName": "desktop-two: two frames, sizes from duo-run, MSYS2 UCRT64 gcc",
+      "inherits": "desktop"
+    },
+    {
+      "name": "android",
+      "displayName": "android: two frames, arm64-v8a, NDK 27.2.12479018",
+      "inherits": "base",
+      "environment": {
+        "PATH": "C:/msys64/ucrt64/bin;$penv{PATH}"
+      },
+      "toolchainFile": "$env{ANDROID_HOME}/ndk/27.2.12479018/build/cmake/android.toolchain.cmake",
+      "cacheVariables": {
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-30"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "desktop",
+      "configurePreset": "desktop"
+    },
+    {
+      "name": "desktop-two",
+      "configurePreset": "desktop-two"
+    },
+    {
+      "name": "android",
+      "configurePreset": "android"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "desktop",
+      "configurePreset": "desktop",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "desktop-two",
+      "configurePreset": "desktop-two",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "desktop",
+      "displayName": "desktop: configure and build",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "desktop"
+        },
+        {
+          "type": "build",
+          "name": "desktop"
+        }
+      ]
+    },
+    {
+      "name": "desktop-two",
+      "displayName": "desktop-two: configure and build",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "desktop-two"
+        },
+        {
+          "type": "build",
+          "name": "desktop-two"
+        }
+      ]
+    },
+    {
+      "name": "android",
+      "displayName": "android: configure and build",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "android"
+        },
+        {
+          "type": "build",
+          "name": "android"
+        }
+      ]
+    }
+  ]
+}

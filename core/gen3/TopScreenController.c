@@ -1,0 +1,90 @@
+/* TopScreenController.c: translated from app/src/main/java/com/khumam/gbaduo/frontend/TopScreenController.kt (the
+ * comments on the class and the public functions are in TopScreenController.h). The Kotlin's Log.i lines are left
+ * out, each where it was: the core has no log for the frontend yet (step F). */
+#include "TopScreenController.h"
+
+static void applySplit(struct TopScreenController* c);
+static void applyMirror(struct TopScreenController* c);
+
+void TopScreenController_init(struct TopScreenController* controller, const struct TopScreenCore* core,
+                              const struct TopScreenView* view) {
+	controller->core = core;
+	controller->view = view;
+	SplitGate_init(&controller->splitGate);
+	controller->splitApplied = SplitGate_NONE;
+	controller->hold = false;
+	controller->mirror = false;
+	controller->holdApplied = false;
+	controller->mirrorApplied = false;
+	controller->widen = NULL;
+	controller->widenBand = SplitGate_NONE;
+}
+
+void TopScreenController_apply(struct TopScreenController* controller) {
+	applyMirror(controller);
+	applySplit(controller);
+}
+
+void TopScreenController_step(struct TopScreenController* controller, const struct TopRequest* request) {
+	if (request->band != SplitGate_NONE) {
+		controller->widenBand = request->band;
+		controller->widen = request->widen;
+	}
+	SplitGate_step(&controller->splitGate, request->band);
+	controller->hold = request->hold;
+	controller->mirror = request->mirror;
+	if (request->keepTop) {
+		controller->core->keepTop(controller->core->self);
+	}
+}
+
+/** Between frames: the split [splitGate] settled on, applied to the core and both screens. */
+static void applySplit(struct TopScreenController* c) {
+	const struct TopScreenCore* core = c->core;
+	if (c->holdApplied) {
+		return; // the picture keeps its size (and the split its state) while a menu holds it
+	}
+	int32_t wanted = c->splitGate.band;
+	if (wanted == c->splitApplied) {
+		return;
+	}
+	// A Gen III battle's scene is widened with its own background to fill the screen (native battle_top.c).
+	const struct BattleTop* top = wanted != SplitGate_NONE && wanted == c->widenBand ? c->widen : NULL;
+	core->setBattleTop(core->self, top ? top->period : 0, top ? top->dx : 0, top ? top->dy : 0);
+	core->setSplit(core->self, SplitGate_y(wanted), SplitGate_rows(wanted));
+	// Refused (the core is mirroring): asked again next loop.
+	c->splitApplied = wanted != SplitGate_NONE && !core->splitOn(core->self) ? SplitGate_NONE : wanted;
+	bool on = c->splitApplied != SplitGate_NONE;
+	int32_t width = core->videoWidth(core->self); /* the Kotlin's arguments, left to right (C leaves the order open) */
+	int32_t height = core->videoHeight(core->self);
+	c->view->setVideoSize(c->view->self, width, height);
+	static const enum AspectRatio original = AspectRatio_ORIGINAL;
+	c->view->setAspectOverride(c->view->self, on ? &original : NULL);
+	/* Log.i(TAG, "split: ...") */
+}
+
+/**
+ * Between frames, before the split: the menu's mirror and hold, applied to the core. While it holds, the top
+ * picture stays as it is (split or not, at its size) and the split waits; while it mirrors, the bottom screen draws
+ * the game's whole frame from the snapshot channel. Mirroring wins over the battle split.
+ */
+static void applyMirror(struct TopScreenController* c) {
+	const struct TopScreenCore* core = c->core;
+	bool hold = c->hold;
+	bool mirror = c->mirror;
+	if (hold == c->holdApplied && mirror == c->mirrorApplied) {
+		return;
+	}
+	if (hold && !c->holdApplied) {
+		core->holdTop(core->self, true);
+	}
+	if (mirror != c->mirrorApplied) {
+		core->setMirror(core->self, mirror);
+	}
+	if (!hold && c->holdApplied) {
+		core->holdTop(core->self, false);
+	}
+	c->holdApplied = hold;
+	c->mirrorApplied = mirror;
+	/* Log.i(TAG, "menu: mirror=$mirror hold=$hold") */
+}

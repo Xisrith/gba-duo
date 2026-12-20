@@ -1,0 +1,17 @@
+// The duoboy APK: a project of its own, so that it stands when app/ and the root Gradle files are deleted.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "duoboy"
+include ":app"

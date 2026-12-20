@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The dev build installs beside the release; a different name tells them apart. -->
-    <string name="app_name">GBADuo Dev</string>
-</resources>
