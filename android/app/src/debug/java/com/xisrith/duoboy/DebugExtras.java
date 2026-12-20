@@ -15,12 +15,13 @@ import java.io.File;
  * <li>{@code ff} (int): fast-forward locked on at that speed (0 or 1: off; absent: as it is);</li>
  * <li>{@code cc} (int): the colour correction off (0) or on (1; absent: as it is).</li>
  * </ul>
- * Every intent with a game or with one of these extras starts a new count: the script and the freeze of the one before
- * are gone.
+ * Every intent with one of these extras starts a new count: the script and the freeze of the one before are gone (as they
+ * are when a game starts). An intent with none of them changes nothing.
  */
 final class DebugExtras {
     static void apply(Intent intent, File states) {
-        if (intent == null) {
+        if (intent == null || !(intent.hasExtra("state") || intent.hasExtra("keys") || intent.hasExtra("frames")
+                || intent.hasExtra("ff") || intent.hasExtra("cc"))) {
             return;
         }
         String state = intent.getStringExtra("state");
