@@ -17,3 +17,7 @@ PopupRomTest/thePartysPopupsAreFoundAndPlaced/
 PopupRomTest/messagesAreReWrappedWhole/
 PopupRomTest/messageBoxesCloseWithTheirOwnFrameTurnedOver/
 PopupRomTest/otherPocketsMenusAreFoundAndPlaced/
+# Step D (milestone 3, the Bag): the reference files of its test classes, and MenuFadePixelTest's two tests of
+# MenuFade.apply (its third, the overlay, comes with step F).
+MenuFadePixelTest/everyColourFadesAsTheGameBlendsIt/
+MenuFadePixelTest/otherPixelsKeepTheirAlphaAndLandOnGameColours/
