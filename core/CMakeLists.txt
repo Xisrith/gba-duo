@@ -135,20 +135,24 @@ endif()
 
 # ---- the Gen III frontend (spec 7): core/gen3 and core/gfx, the old app's Kotlin translated file by file ----
 # A library of its own, so that the tests (tests/gen3) link the very objects the core does, without the emulator.
-# A translated file is added to this list; until the first one is, the library is its headers alone. Nothing
+# A translated file is added to this list (core/gen3/README.md). It also takes the files of core/emu that the
+# frontend uses and that include no mGBA (SplitGate.c): emu/ is on its include path for their headers. Nothing
 # links it into duoboy_libretro yet: that is milestone 3, step F.
 
 set(DUO_GEN3_SOURCES
+    # step A
+    emu/SplitGate.c
+    gfx/ScreenProfile.c
+    gfx/BottomFit.c
+    gfx/ScreenFit.c
     )
-if(DUO_GEN3_SOURCES)
-    add_library(duo_gen3 STATIC ${DUO_GEN3_SOURCES})
-    set_target_properties(duo_gen3 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-    target_compile_options(duo_gen3 PRIVATE -Wall -Wextra ${DUO_SECTION_FLAGS})
-    target_compile_definitions(duo_gen3 PRIVATE ${DUO_DEFINITIONS})
-    target_include_directories(duo_gen3 PUBLIC gen3 gfx)
-else()
-    add_library(duo_gen3 INTERFACE)
-    target_include_directories(duo_gen3 INTERFACE gen3 gfx)
+add_library(duo_gen3 STATIC ${DUO_GEN3_SOURCES})
+set_target_properties(duo_gen3 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(duo_gen3 PRIVATE -Wall -Wextra ${DUO_SECTION_FLAGS})
+target_compile_definitions(duo_gen3 PRIVATE ${DUO_DEFINITIONS})
+target_include_directories(duo_gen3 PUBLIC gen3 gfx emu)
+if(NOT WIN32)
+    target_link_libraries(duo_gen3 PUBLIC m)
 endif()
 
 # ---- duo-run and the tests: on the build machine only ----
