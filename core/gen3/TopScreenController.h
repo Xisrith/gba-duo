@@ -67,7 +67,7 @@ void TopScreenController_apply(struct TopScreenController* controller);
 /** After the frames of one loop: the frontend's [request] for the next loops. */
 void TopScreenController_step(struct TopScreenController* controller, const struct TopRequest* request);
 
-/* Not translated yet: NativeTopScreenCore (TopScreenCore on the loaded core, emu_* here), which step F adds where it
- * wires the controller into retro_run. */
+/* NativeTopScreenCore (TopScreenCore on the loaded core) is in libretro/frontend_run.c, on emu_*: duo_gen3 links no
+ * emulator, so the Gen III tests run without the core. */
 
 #endif

@@ -179,20 +179,75 @@ a translucent colour (`MenuFade.paint`'s overlay) is `Canvas_drawColorOver`, the
 C-only `Class_prepare` calls it at once, for the core to call while the game loads (`PartyScreen_prepare`): render then
 finds everything made and allocates nothing.
 
-## What steps A to E put here for later steps
+## Conventions added by step F (the shell)
 
-Parts of files whose step comes later, each in the file it will finally live in, the rest of the file to come in
-its order:
+**Interfaces with a value.** A Kotlin interface's `val` is a field of the struct beside its functions
+(`FrontendSession.topFit`). A Kotlin `object` is one instance: a `const` struct (`PlainFrontend`, also as its session
+`PlainFrontend_session`) or file statics (`Gen3Native`). A class that implements an interface holds the interface's
+struct as its first field, `self` the object (`Gen3Bottom.painter`, `Gen3Frontend.frontend`, the `Session`'s
+`session`).
 
-| File | Has | Rest from |
+**The screens.** `Frontend.start` and `screensChanged` take a `ScreenProfile` with only what the frontends read of it
+(`topCanvas`, `hasBottom`, `bottomCanvas`): the core has its two canvases in game pixels, not Android's displays
+(`libretro/frontend_run.c` makes it). A painter's `resize` gets the bottom canvas and scale 1.
+
+**Made once, started again.** What the Kotlin makes per bottom screen opened (`newBottomPainter`: a new `LateBottom`,
+which makes a new `Gen3Bottom` with a new `PartyScreen` and `BagPanel`) is made once in `start`, and "new" is a C-only
+`restart` on the same storage (`Gen3Bottom_restart`, `PartyScreen_restart`, `BagPanel_restart`): every field at the
+constructor's value, what was loaded for the same battle kept. What the Kotlin loads when the bottom screen first
+appears (`Session.screensChanged`'s `Gen3Battle.load`) or on the painter's first frames (`newBandBuilder`, the Bag's
+and the party's art) is loaded in `start` (`Gen3Bottom_prepare`): nothing is allocated once the game has loaded.
+
+**The snapshot channel.** `Gen3Native` is the old `snapshot.c` without the copy: `snapshotPublish` (C only, called by
+the core after each frame) makes the running game's `struct Gen3Mem` the newest snapshot while the channel is on, and
+`snapshotAcquire` gives it once (`NULL`: none since the last call), as the slots did. The band in it is in mGBA's
+order, as the slot held it; `Gen3Bottom` converts it as `Bitmap.copyPixelsFromBuffer` did.
+
+**Android drawing in Gen3Bottom.** As in D and E: `drawColor` (SRC, or an opaque colour) is `Canvas_drawColor`,
+`MenuFade.paint` blends, `drawBitmap` copies unscaled at the place `BottomFit` gives at scale 1. The mirrored frame,
+which the Kotlin scaled to the screen's width (5.33 screen pixels a game pixel on the Retroid), is copied at one canvas
+pixel a game pixel, centred: on a 213-wide canvas its middle 213 columns show.
+
+**A deliberate departure** (decision D11): `Gen3Frontend_widenFor` has no width test; the line says so.
+
+## What steps A to E put here for step F
+
+Parts of files whose step came later, each in the file it finally lives in. All are complete now:
+
+| File | Steps | Now |
 |---|---|---|
-| `Snapshot.h/.c` (steps B, C) | the whole object; the C's `Snapshot_get` (VRAM, palettes and OAM from step C) | complete |
-| `bag/BagScreen.h` (step C) | the companion's `WIDTH` (PopupRomTest's canvas) | complete (step D) |
-| `Frontend.h` | `TopRequest`; `BottomTarget` (step D, for `BagPanel.drawTo`) | step F |
-| `MenuFade.h/.c` (steps D, E) | the whole file (step D `FULL`, `amount`, `color`, `apply`; step E the data class, `paint`, `FAST_FADE`, `CLEAR`, both `of`, for `PartyScreen`) | complete |
-| `Gen3Frontend.h/.c` | `Gen3Frontend_BAND`, `Gen3Frontend_TopRequests` (`_init`, `_of`, `_whole`) | step F |
-| `TopScreenController.h` | all but `NativeTopScreenCore` (the `TopScreenCore` on `emu_*`) | step F |
-| `gfx/ScreenFit.h/.c`, `gfx/AspectRatio.h` | `ViewportSize`, `ScreenFit_viewport`; the entries of `AspectRatio`, their ratio and names | not needed further |
+| `Snapshot.h/.c` | B, C | complete; step F: `Gen3Native` publishes the running game's memory as the slot |
+| `bag/BagScreen.h` | C, D | complete |
+| `Frontend.h` | A (`TopRequest`), D (`BottomTarget`) | complete (F: `LoadedGame`, `Frontend`, `FrontendSession`, `TopFit`, `BottomPainter`) |
+| `MenuFade.h/.c` | D, E | complete |
+| `Gen3Frontend.h/.c` | A (`BAND`, `TopRequests`) | complete (F: `Gen3Frontend`, `Session`, `LateBottom`, `detect`, `widenFor`) |
+| `TopScreenController.h/.c` | A | complete; `NativeTopScreenCore` is in `libretro/frontend_run.c` (it calls `emu_*`, which `duo_gen3` does not link: the Gen III tests run without the core) |
+| `gfx/ScreenFit.h/.c`, `gfx/AspectRatio.h` | A | dropped features kept for the oracle's tests (D20); in the core, the controller's `setAspectOverride` goes to a view that does nothing |
+
+## Files of step F
+
+| Kotlin | C | Notes |
+|---|---|---|
+| `gen3/Gen3Bottom.kt` | `Gen3Bottom.h/.c` | its Android drawing as above; the builder, the band's Bitmap and the menu's copy are the painter's own storage |
+| `gen3/Gen3Frontend.kt` | `Gen3Frontend.h/.c` | the art in `start` |
+| `frontend/Frontend.kt` | `Frontend.h` | interfaces as structs; `LoadedGame`'s `read8`, `read32` are `gen3_read8`, `gen3_read32` on its memory |
+| `frontend/Frontends.kt` | `Frontends.h/.c` | the Gen III frontend made in the caller's storage |
+| `frontend/plain/PlainFrontend.kt` | `plain/PlainFrontend.h/.c` | |
+| `frontend/TopScreenController.kt` (`NativeTopScreenCore`) | `libretro/frontend_run.c` | |
+| `gen3/Gen3Native.kt` | `Gen3Native.h/.c` | `romBytes` is `gen3_rom_bytes` |
+| `emu/EmuThread.kt`, `screens/BottomSurface.kt` | `libretro/frontend_run.c`, `libretro/libretro.c` | not translated: their order of calls, as `core/README.md` lists it |
+
+## What is verified, and how
+
+- Steps A to E: every reference picture and text of the Kotlin tests (866 files) equal, by the translated tests.
+- Step F: `Gen3FrontendTest` and `FrontendsTest` translated. No Kotlin test builds a picture through `Gen3Bottom`, so
+  its pictures are checked in the running core: the walks (`tests/walks.cmake`, every screen of FireRed and Emerald,
+  Ruby's and Sapphire's band, a plain game; sizes, `NULL` frames, CRCs recorded after looking), and `cross_check`,
+  which rebuilds 14 of the running core's bottom canvases from the same frame's memory with the verified painters'
+  calls and finds them equal pixel for pixel, at 213x160 and centred on 256x192.
+- Not verified by any picture: LeafGreen in the running core (its tables are the reference tests' only), and the
+  branches no walk reaches (`Gen3Bottom.renderMirror`'s plain mirror is seen on the summary screen but not compared;
+  `darkGap`'s hold of a black picture; `PartyScreen`'s fill and new-session branches by eye only).
 
 ## Behaviour kept from the Kotlin that a reader may trip on
 

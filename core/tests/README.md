@@ -4,7 +4,8 @@ The Gen III frontend in `core/gen3` and `core/gfx` is the old app's Kotlin trans
 ([rewrite-spec.md](../../docs/rewrite-spec.md) 7 and 8.1). The Kotlin code is the oracle: a translated file is done
 when every picture its C code builds equals the Kotlin picture, all 32 bits of every pixel. The Kotlin tests write
 those pictures once (part 1); the C tests in `gen3/` are the same tests translated, and compare (part 2).
-The other files of this folder are the tests of the built core, which drive `duo-run` ([core/README.md](../README.md)).
+The other files of this folder are the tests of the built core, which drive `duo-run` (part 3, and
+[core/README.md](../README.md)).
 
 ## 1. The reference: written by the Kotlin tests
 
@@ -127,3 +128,43 @@ Add the key prefixes of the step's test classes to `gen3/coverage.txt`, one a li
 then on `gen3_coverage` fails while a reference file under a listed prefix is not compared or read by any test, and
 names the files. It also fails for a prefix that matches no reference file. At the end of milestone 3 the file is
 the one line `*`: the whole manifest.
+
+## 3. The frontend in the running core
+
+No Kotlin test builds a picture through `Gen3Bottom` (the shell of step F), `BagPanel.update`, `PartyScreen.render` or
+the live band, so there is no reference for the bottom canvas of the running game. These tests stand in for it.
+
+### The walks (`walk.cmake`, `walks.cmake`, `walk_crcs.cmake`)
+
+A walk is a state fixture (or power-on), keys through a game's screens, and checks: the top frame's size on a frame or
+a span (`size=wide` is the widened battle picture as the canvas shows it), the bottom frame new or `NULL` (two-frame
+cores), the bottom canvas black or a picture, the top or bottom canvas the same as (or not) at another frame. The
+comment at the top of `walk.cmake` lists them. Each walk also names frames whose stacked picture's CRC32 must be the
+one `walk_crcs.cmake` recorded, the same from both desktop cores; their top and bottom pictures are left in
+`build/scratch/tests-<preset>/<game>_<walk>/` to look at.
+
+To add a walk: write it in `walks.cmake` (`walk(<game> <name> STATE ... FRAMES ... KEYS ... CHECKS ... CRC_FRAMES ...)`),
+run it (`ctest --preset desktop -R <game>_<name>`): it fails and prints `stacked CRCs: set(W_<game>_<name>_CRCS ...)`.
+Look at the pictures in its scratch folder; when they are right, put that line in `walk_crcs.cmake`. A walk that
+fails on a CRC after a change of the code means a picture changed: look at it, and record the new line only if the new
+picture is the right one.
+
+### The cross-check (`cross_check.cmake`, `gen3/CrossCheckTest.c`)
+
+For FireRed and Emerald, seven screens each (a battle's commands, the Bag's list, an item's menu, the toss quantity
+box, the party menu, a Pokémon's menu, the idle party), reached by walks: after the case's frame `duo-run` writes the
+game's memory as a `.snap` (`--snap`, from `retro_serialize`) and the core's bottom canvas as a `.pix`, into
+`build/scratch/tests-<preset>/cross_check/cross/`. Then `gen3-tests CrossCheckTest.*` runs with `GEN3_CAPTURES` set to
+that folder: each test builds the screen from the memory with the calls the Kotlin tests make (the pictures the
+reference matched), lays it on a canvas of the `.pix`'s size as the painter's drawing calls do, and compares every
+pixel. Under its own name (`gen3_CrossCheckTest`, with the research captures) every test is skipped.
+
+### The rest
+
+`two_outputs.cmake` (the same walks on both desktop cores, the stacked frame after every frame), `split_state.cmake`
+(a state round-trip with a split on), `no_bottom.cmake` and `screens_change.cmake` (`desktop-two`: no bottom screen,
+and the canvases changing while the game runs, with `duo-run --screens-at`). They replace milestone 1's tests, which
+made the picture paths' calls by hand through a test entry in the core (`DUO_TEST_DRIVER`, gone in step F): the
+frontend makes every one of those calls now. No longer checked by a test: the split's limits (`emu_set_split`
+refusing a split under 64 rows or a band past the frame: the frontend only ever asks for 112 + 48 or none, so no
+caller reaches them) and a hold whose kept picture has another size than the picture (not put back).
