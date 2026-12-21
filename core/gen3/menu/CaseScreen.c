@@ -217,6 +217,9 @@ static bool isDescWindow(enum CaseScreen_Kind kind, const struct GameWindow* w) 
 	if (kind == CaseScreen_BERRY_POUCH) {
 		return w->top >= 14 && w->left >= 4 && w->width >= 18;
 	}
+	if (kind == CaseScreen_TM_CASE) {
+		return w->top >= 12 && w->left >= 11 && w->width >= 14;
+	}
 	return false;
 }
 
@@ -277,8 +280,12 @@ void CaseScreen_build(struct CaseScreen* s, const struct Gen3Battle* battle, con
 	                          &s->scratch, s->pixels);
 
 	/* Draw reflowed bottom description text (unless hidden under a popup). */
-	if (descWin && !hasPopup && kind == CaseScreen_BERRY_POUCH) {
-		MenuLayers_blitWindowReflow(&gw, descWin, 36, 115, 175, 3, 15, &s->scratch, s->pixels);
+	if (descWin && !hasPopup) {
+		if (kind == CaseScreen_BERRY_POUCH) {
+			MenuLayers_blitWindowReflow(&gw, descWin, 36, 115, 175, 3, 15, &s->scratch, s->pixels);
+		} else if (kind == CaseScreen_TM_CASE) {
+			MenuLayers_blitWindowReflow(&gw, descWin, 90, 99, 121, 4, 15, &s->scratch, s->pixels);
+		}
 	}
 
 	/* Overlay any active framed popups (USE / GIVE / EXIT, messages, quantities, YES/NO) via Popups. */
