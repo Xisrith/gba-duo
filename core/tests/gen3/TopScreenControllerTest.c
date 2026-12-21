@@ -75,6 +75,7 @@ struct FakeCore {
 	int32_t period;
 	int32_t splitY;
 	bool widened;
+	int32_t titleMode;
 	bool mirror;
 	bool hold;
 	struct TopScreenCore core; /* the interfaces it implements, self = the fake */
@@ -128,12 +129,18 @@ static void fake_keepTop(void* self) {
 
 static int32_t fake_videoWidth(void* self) {
 	struct FakeCore* f = self;
-	return f->widened ? 284 : 240;
+	return f->widened || f->titleMode != TitleTop_NONE ? 284 : 240;
 }
 
 static int32_t fake_videoHeight(void* self) {
 	struct FakeCore* f = self;
 	return f->widened ? 160 : f->splitY > 0 ? f->splitY : 160;
+}
+
+static void fake_setTitleTop(void* self, int32_t mode) {
+	struct FakeCore* f = self;
+	f->titleMode = mode;
+	log_add(f->log, "titleTop(%d)", (int) mode);
 }
 
 static void fake_setVideoSize(void* self, int32_t width, int32_t height) {
@@ -149,7 +156,7 @@ static void fake_setAspectOverride(void* self, const enum AspectRatio* aspect) {
 static void FakeCore_init(struct FakeCore* f, struct Log* log) {
 	*f = (struct FakeCore) { .log = log };
 	f->core = (struct TopScreenCore) { f, fake_setBattleTop, fake_setSplit, fake_splitOn, fake_setMirror, fake_holdTop,
-	                                   fake_keepTop, fake_videoWidth, fake_videoHeight };
+	                                   fake_keepTop, fake_videoWidth, fake_videoHeight, NULL, fake_setTitleTop };
 	f->view = (struct TopScreenView) { f, fake_setVideoSize, fake_setAspectOverride };
 }
 
@@ -477,4 +484,63 @@ TEST(anyRunMakesTheCallsTheOldLoopMade) {
 	}
 	t_context(NULL);
 	expect_text(key, recorded);
+}
+
+static void fake_recordTop(void* self, bool active) {
+	struct FakeCore* f = self;
+	log_add(f->log, "record(%s)", active ? "true" : "false");
+}
+
+TEST(recordTopOnlyActivatesDuringSettledBattleAction) {
+	setUp();
+	core.core.recordTop = fake_recordTop;
+
+	/* Overworld settled: never records even if battleAction were accidentally true. */
+	MenuMirror_step(&menus, false, false, true, true, false, false);
+	MenuMirror_step(&menus, false, false, true, true, false, false);
+	ASSERT_TRUE(menus.keep);
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, false, &menus, true));
+	ASSERT_EQ_STR("keep record(false)", log_joined(&log_));
+
+	/* Battle scene settled, non-ACTION mode (e.g. MESSAGE/MOVES): does not record. */
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, false));
+	ASSERT_EQ_STR("keep record(false)", log_joined(&log_));
+
+	/* Battle scene settled, ACTION mode: records. */
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, true));
+	ASSERT_EQ_STR("keep record(true)", log_joined(&log_));
+
+	/* Battle scene fading out to Bag (opening): hold=true, keep=false -> stops recording. */
+	MenuMirror_step(&menus, false, true, true, false, false, false);
+	ASSERT_TRUE(menus.hold);
+	ASSERT_FALSE(menus.keep);
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, true));
+	ASSERT_EQ_STR("record(false)", log_joined(&log_));
+}
+
+TEST(titleSequenceAndMainMenuWidenWithoutSnapping) {
+	setUp();
+	/* Intro (whole) -> Title screen -> Main Menu -> Overworld (whole): stays 284x160 across title & Main Menu. */
+	log_.size = 0;
+	TopScreenController_apply(&controller);
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_title(&requests, TitleTop_FRLG_MODE));
+	ASSERT_EQ_STR("", log_joined(&log_));
+
+	log_.size = 0;
+	TopScreenController_apply(&controller);
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_title(&requests, TitleTop_MAIN_MENU_MODE));
+	ASSERT_EQ_STR("titleTop(1) size(284x160)", log_joined(&log_));
+
+	log_.size = 0;
+	TopScreenController_apply(&controller);
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_whole(&requests));
+	ASSERT_EQ_STR("titleTop(3) size(284x160)", log_joined(&log_));
+
+	log_.size = 0;
+	TopScreenController_apply(&controller);
+	ASSERT_EQ_STR("titleTop(0) size(240x160)", log_joined(&log_));
 }

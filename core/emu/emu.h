@@ -42,12 +42,29 @@ enum {
 typedef void (*emu_log_t)(int level, const char* message);
 void emu_set_log(emu_log_t log);
 
-/* Loads the GBA ROM at romPath (mapped from the file, not copied) and the in-game save at savePath (created when
- * missing; mGBA writes it back as the game saves). savePath NULL: the save lives in memory only and is lost.
- * False when either cannot be opened or the file is not a GBA ROM; nothing stays loaded then. */
-bool emu_load(const char* romPath, const char* savePath);
+/* Loads the GBA ROM from romPath (mapped from the file, not copied) when available, or falls back to copying romData
+ * (romSize bytes) into an anonymous mapping when no readable path is given. The in-game save lives in an anonymous
+ * buffer exposed via emu_save_data() / emu_save_size() (RETRO_MEMORY_SAVE_RAM); the frontend owns save file I/O.
+ * False when the ROM cannot be opened or is not a GBA ROM; nothing stays loaded then. */
+bool emu_load(const char* romPath, const void* romData, size_t romSize);
 void emu_unload(void);
 void emu_reset(void);
+
+/* The in-game save RAM buffer (RETRO_MEMORY_SAVE_RAM) and its current size in bytes. Valid from emu_load to
+ * emu_unload; NULL / 0 when no game is loaded. */
+void* emu_save_data(void);
+size_t emu_save_size(void);
+
+/* GBA bus memory descriptors for RETRO_ENVIRONMENT_SET_MEMORY_MAPS. */
+#define EMU_MEMORY_MAP_COUNT 11
+struct EmuMemoryRegion {
+	void* ptr;
+	size_t start;
+	size_t len;
+	size_t select;
+	bool readonly;
+};
+size_t emu_memory_maps(struct EmuMemoryRegion out[EMU_MEMORY_MAP_COUNT]);
 
 /* Runs one frame with these keys held, into the stage buffer (spec 6.5, step 1). The picture and the band are as
  * they were until emu_compose. */
@@ -112,6 +129,31 @@ bool emu_split_on(void);
  * in a target built with DUO_BATTLE_WIDE 0. */
 void emu_set_battle_top(int period, int dx, int dy);
 
+/* How a Gen III release lays out its overworld in RAM, for widening the overworld top screen to 284x160
+ * (overworld_top.h). Passed to emu_set_overworld_top (NULL disables). */
+struct EmuOverworldTop {
+	uint32_t gMain;
+	uint32_t inBattleOffset;
+	uint32_t overworldCb2;
+	uint32_t backupMapLayout;
+	uint32_t mapHeader;
+	uint32_t saveBlock1Ptr;
+	uint32_t objectEvents;
+	uint32_t sprites;
+	uint32_t spriteCoordOffset;
+	uint16_t primaryMetatiles;
+	bool isFrlg;
+	uint32_t helpActive;
+};
+
+/* Between frames: enable or disable Gen III overworld top-screen widening (284x160). NULL disables. Does nothing
+ * in a target built with DUO_BATTLE_WIDE 0. */
+void emu_set_overworld_top(const struct EmuOverworldTop* config);
+
+/* Between frames: widen a Gen III title screen or Main Menu to 284x160 (battle_top.h's TitleTopMode; 0 = off).
+ * Takes effect immediately when not split, mirrored or held. Does nothing in a target built with DUO_BATTLE_WIDE 0. */
+void emu_set_title_top(int mode);
+
 /* Between frames: mirror on or off. While on, the whole frame goes to the band (for the bottom screen) and the
  * picture is not touched, so it stays frozen at its size. The split keeps its state and is refused while it is on. */
 void emu_set_mirror(bool on);
@@ -123,5 +165,9 @@ void emu_hold_top(bool on);
 /* Between frames, while not held or mirrored: keep a copy of the picture as it is now for emu_hold_top (one from
  * before a fade to black). */
 void emu_keep_top(void);
+
+/* Between frames, while not held or mirrored: record the current battle top picture into the idle loop ring buffer
+ * while active (settled BattleMode_ACTION), for playback in a loop during emu_hold_top; reset once inactive. */
+void emu_record_top(bool active);
 
 #endif

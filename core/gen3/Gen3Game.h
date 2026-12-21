@@ -10,7 +10,10 @@
 #include <stdint.h>
 
 struct BattleTop;
+struct Gen3BattleTransition;
 struct Gen3LevelUp;
+struct OverworldTop;
+struct TitleTop;
 
 /**
  * Where the battle lives in one Gen III ROM release. RAM addresses from the pret decompilations and the GBADuo packs;
@@ -35,6 +38,10 @@ struct Gen3Game {
 	int64_t execFlags;
 	int64_t actionCursor;
 	int64_t moveCursor;
+	/** gBattleCommunication (RAM): [0] MULTIUSE_STATE, [1] CURSOR_POSITION (0 YES, 1 NO); 0 when not mapped (R/S). */
+	int64_t battleCommunication;
+	/** gMultiUsePlayerCursor (RAM): Emerald's CONTROLLER_YESNOBOX cursor (0 YES, 1 NO); 0 elsewhere. */
+	int64_t yesNoCursor;
 	/** gDisplayedStringBattle: the battle message being printed, placeholders already filled in. */
 	int64_t battleText;
 	/** ROM: gMoveNames (13 bytes each) and gBattleMoves (12 bytes each). */
@@ -50,6 +57,12 @@ struct Gen3Game {
 	const struct Gen3LevelUp* levelUp;
 	/** How the top screen widens the battle scene with its background; null: it is not widened (R/S). */
 	const struct BattleTop* battleTop;
+	/** Overworld-to-battle transition addresses (gTasks, Task_BattleTransition, gBattleTypeFlags); null: none (R/S). */
+	const struct Gen3BattleTransition* battleTransition;
+	/** How the top screen widens the overworld to 284x160 (native overworld_top.c); null: not widened (R/S). */
+	const struct OverworldTop* overworldTop;
+	/** Title screen and Main Menu callbacks for the widened 284x160 top screen; null: not widened (R/S). */
+	const struct TitleTop* titleTop;
 };
 
 /* ---- companion object ---- */
@@ -86,6 +99,49 @@ bool BattleTop_equals(const struct BattleTop* a, const struct BattleTop* b);
 extern const struct BattleTop BattleTop_FRLG;
 extern const struct BattleTop BattleTop_EMERALD;
 
+/** RAM layout for widening the Gen III overworld top screen to 284x160 (native overworld_top.c). */
+struct OverworldTop {
+	uint32_t gMain;
+	uint32_t inBattleOffset;
+	uint32_t overworldCb2;
+	uint32_t backupMapLayout;
+	uint32_t mapHeader;
+	uint32_t saveBlock1Ptr;
+	uint32_t objectEvents;
+	uint32_t sprites;
+	uint32_t spriteCoordOffset;
+	uint16_t primaryMetatiles;
+	bool isFrlg;
+};
+
+extern const struct OverworldTop OverworldTop_FRLG;
+extern const struct OverworldTop OverworldTop_EMERALD;
+
+/** Widened title sequence / Main Menu mode values (kept in sync with battle_top.h's enum TitleTopMode). */
+#define TitleTop_NONE 0
+#define TitleTop_FRLG_MODE 1
+#define TitleTop_EMERALD_MODE 2
+#define TitleTop_MAIN_MENU_MODE 3
+#define TitleTop_EDGE_EXTEND_MODE 4
+
+/**
+ * Callbacks (gMain.callback2) of the title screen and Main Menu for one release, so the top screen can widen to
+ * 284x160 across the title screen and Main Menu without snapping to 240x160 in between. Boot intro stays 240x160.
+ */
+struct TitleTop {
+	/** TitleTop_FRLG_MODE or TitleTop_EMERALD_MODE: which title screen renderer to use. */
+	int32_t titleMode;
+	int64_t titleInitCb2;
+	int64_t titleMainCb2;
+	/** Optional fade-out callback between title screen and Main Menu (Emerald CB2_GoToMainMenu; 0 if none). */
+	int64_t titleExitCb2;
+	int64_t menuInitCb2;
+	int64_t menuMainCb2;
+};
+
+extern const struct TitleTop TitleTop_FRLG;
+extern const struct TitleTop TitleTop_EMERALD;
+
 /**
  * The level-up stat window (pret's Cmd_drawlvlupbox) in one release. Checked in a headless mGBA by levelling up from the
  * research battle states (gba-duo-research/tools/trace.py): the script's bytes, the window's states frame by frame, and
@@ -111,5 +167,18 @@ struct Gen3LevelUp {
 
 /** The drawlvlupbox command: printstring (3 bytes) and setbyte (6) after the fanfare (3). */
 int64_t Gen3LevelUp_drawBox(const struct Gen3LevelUp* levelUp);
+
+/**
+ * Where the overworld-to-battle transition state lives in one release (read-only).
+ * Checked against the release's own ROM and live wild/trainer battle transitions in headless mGBA.
+ */
+struct Gen3BattleTransition {
+	/** gTasks: 16 tasks, 0x28 bytes each (func at +0, isActive at +4, s16 data[0..15] at +8). */
+	int64_t tasks;
+	/** Task_BattleTransition: active in gTasks while the overworld battle transition animation runs. */
+	int64_t transitionTask;
+	/** gBattleTypeFlags (u32): bit 3 (0x08) is BATTLE_TYPE_TRAINER. */
+	int64_t battleTypeFlags;
+};
 
 #endif

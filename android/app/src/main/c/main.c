@@ -49,7 +49,7 @@ static bool g_paused;    /* the emulation thread's answer to g_pause */
 
 static char g_romPath[PATH_SIZE];
 static char g_saveDirectory[PATH_SIZE];
-static char g_savePath[PATH_SIZE]; /* the in-game save the core keeps: <save directory>/<ROM name>.sav */
+static char g_savePath[PATH_SIZE]; /* the in-game save: <save directory>/<ROM name>.sav */
 
 /* The two windows as Java last gave them, and whether the emulation thread has yet to take each. */
 static ANativeWindow* g_window[SCREEN_COUNT];
@@ -84,6 +84,10 @@ static unsigned g_tap[16];        /* frames each bit is still held for after its
 static int g_speed = 1;           /* frames per shown frame now: 1, or the fast-forward speed */
 static unsigned g_frame;          /* retro_run calls since the game or a debug extra's state was loaded */
 static unsigned g_bottomCanvasW, g_bottomCanvasH;
+static uint8_t* g_saveShadow;     /* last save RAM bytes written to or loaded from disk */
+static size_t g_saveShadowSize;
+static int64_t g_lastSaveCheck;
+#define SAVE_CHECK_INTERVAL_NS 2000000000LL /* flush dirty save RAM at least every 2 seconds */
 static struct {
 	int64_t from;
 	unsigned runs;
@@ -221,6 +225,9 @@ static bool environment(unsigned command, void* data) {
 		return true;
 	case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
 	case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+	case RETRO_ENVIRONMENT_SET_GEOMETRY:
+	case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
+	case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
 		return true;
 	default:
 		return false; /* the core has no options and asks for nothing else */
@@ -236,8 +243,8 @@ static void video_refresh(const void* data, unsigned width, unsigned height, siz
 	}
 }
 
-/* The bottom frame, before the top frame of the same retro_run: the bottom canvas, or the game's 240x160 frame while a
- * menu is mirrored; NULL: the picture the screen already shows. */
+/* The bottom frame, before the top frame of the same retro_run: the bottom canvas; NULL: the picture the screen
+ * already shows. */
 static void bottom_refresh(const void* data, unsigned width, unsigned height, size_t pitch) {
 	if (data) {
 		video_frame(SCREEN_BOTTOM, data, width, height, pitch);
@@ -323,13 +330,71 @@ static bool state_load(const char* path) {
 	return ok;
 }
 
-/* The in-game save's bytes, which the core writes into its mapping of the file as the game saves, onto the disk. */
-static void save_sync(void) {
-	int file = open(g_savePath, O_RDONLY);
-	if (file >= 0) {
-		fsync(file);
-		close(file);
+/* Loads an existing .sav file into the core's RETRO_MEMORY_SAVE_RAM buffer and snapshots it for dirty detection. */
+static void save_load(void) {
+	free(g_saveShadow);
+	g_saveShadow = NULL;
+	g_saveShadowSize = 0;
+
+	void* mem = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+	size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+	if (!mem || !size) {
+		return;
 	}
+	FILE* file = fopen(g_savePath, "rb");
+	if (file) {
+		size_t got = fread(mem, 1, size, file);
+		fclose(file);
+		LOGI("save: loaded %zu bytes from %s", got, g_savePath);
+	}
+	g_saveShadow = malloc(size);
+	if (g_saveShadow) {
+		memcpy(g_saveShadow, mem, size);
+		g_saveShadowSize = size;
+	}
+	g_lastSaveCheck = now_ns();
+}
+
+/* Atomically writes RETRO_MEMORY_SAVE_RAM to g_savePath if its bytes changed since the last load or flush. */
+static void save_flush(void) {
+	const void* mem = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+	size_t size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+	if (!mem || !size) {
+		return;
+	}
+	if (g_saveShadow && size <= g_saveShadowSize && memcmp(mem, g_saveShadow, size) == 0) {
+		return;
+	}
+	char temp[PATH_SIZE + 8];
+	snprintf(temp, sizeof(temp), "%s.tmp", g_savePath);
+	FILE* file = fopen(temp, "wb");
+	bool ok = file && fwrite(mem, 1, size, file) == size && fflush(file) == 0 && fsync(fileno(file)) == 0;
+	if (file) {
+		ok = fclose(file) == 0 && ok;
+	}
+	ok = ok && rename(temp, g_savePath) == 0;
+	if (!ok) {
+		remove(temp);
+		LOGE("save: failed to write %s", g_savePath);
+		return;
+	}
+	if (!g_saveShadow || size > g_saveShadowSize) {
+		uint8_t* grown = realloc(g_saveShadow, size);
+		if (grown) {
+			g_saveShadow = grown;
+			g_saveShadowSize = size;
+		}
+	}
+	if (g_saveShadow && size <= g_saveShadowSize) {
+		memcpy(g_saveShadow, mem, size);
+	}
+	LOGI("save: wrote %zu bytes to %s", size, g_savePath);
+}
+
+static void save_free(void) {
+	free(g_saveShadow);
+	g_saveShadow = NULL;
+	g_saveShadowSize = 0;
 }
 
 /* Under g_lock: what the main thread left for the emulation thread. playing: the game is loaded (a state can be). */
@@ -355,7 +420,7 @@ static void take(bool playing) {
 		w = w > 512 ? 512 : w; /* the core's largest bottom canvas (duo_screens.h) */
 		h = h > 384 ? 384 : h;
 		retro_duo_set_screens((unsigned) profile.topCanvas.width, (unsigned) profile.topCanvas.height, w, h);
-		video_set_scales(profile.topScale, profile.hasBottom ? profile.bottomScale : 1, w, h);
+		video_set_scales(profile.topScale, profile.hasBottom ? profile.bottomScale : 1);
 		if (w != g_bottomCanvasW || h != g_bottomCanvasH) {
 			g_bottomCanvasW = w;
 			g_bottomCanvasH = h;
@@ -448,6 +513,9 @@ static void* emu_thread(void* unused) {
 	pthread_mutex_unlock(&g_lock);
 	struct retro_game_info game = { .path = g_romPath };
 	bool loaded = retro_load_game(&game);
+	if (loaded) {
+		save_load();
+	}
 	pthread_mutex_lock(&g_lock);
 	g_loaded = loaded ? 1 : -1;
 	pthread_cond_broadcast(&g_changed);
@@ -478,7 +546,7 @@ static void* emu_thread(void* unused) {
 			g_paused = paused;
 			if (paused) {
 				audio_stop(); /* what is queued does not play on after the game stopped */
-				save_sync();
+				save_flush();
 			} else {
 				audio_start();
 				next = now_ns();
@@ -527,6 +595,10 @@ static void* emu_thread(void* unused) {
 		 * the time of one. A loop that fell far behind does not run to catch up. */
 		next += period;
 		int64_t now = now_ns();
+		if (now - g_lastSaveCheck >= SAVE_CHECK_INTERVAL_NS) {
+			g_lastSaveCheck = now;
+			save_flush();
+		}
 		stats_log(now, info.timing.fps);
 		if (now < next) {
 			sleep_until(next);
@@ -537,7 +609,9 @@ static void* emu_thread(void* unused) {
 	}
 
 	audio_stop();
-	retro_unload_game(); /* closes the save; the core logs its own stats line */
+	save_flush();
+	retro_unload_game(); /* the core logs its own stats line */
+	save_free();
 	retro_deinit();
 	video_close();
 	return NULL;

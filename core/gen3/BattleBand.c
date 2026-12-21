@@ -103,7 +103,8 @@ bool BandState_equals(const struct BandState* a, const struct BandState* b) {
 	       a->moveCursor == b->moveCursor && a->pp == b->pp && a->maxPp == b->maxPp && a->moveType == b->moveType &&
 	       intsEqual(a->pps, a->ppsSize, b->pps, b->ppsSize) &&
 	       intsEqual(a->maxPps, a->maxPpsSize, b->maxPps, b->maxPpsSize) && a->levelUpPage == b->levelUpPage &&
-	       intsEqual(a->levelUpStats, a->levelUpStatsSize, b->levelUpStats, b->levelUpStatsSize);
+	       intsEqual(a->levelUpStats, a->levelUpStatsSize, b->levelUpStats, b->levelUpStatsSize) &&
+	       a->yesNoCursor == b->yesNoCursor;
 }
 
 /* state.text as a List */
@@ -168,6 +169,7 @@ const uint32_t* BattleBandBuilder_build(struct BattleBandBuilder* b, const struc
 	switch (state->mode) {
 	case BattleMode_MESSAGE:
 	case BattleMode_LEVEL_UP:
+	case BattleMode_YES_NO:
 		screen = 0;
 		break;
 	case BattleMode_ACTION:
@@ -180,7 +182,8 @@ const uint32_t* BattleBandBuilder_build(struct BattleBandBuilder* b, const struc
 	drawScreen(b, screen, pal);
 	switch (state->mode) {
 	case BattleMode_MESSAGE:
-	case BattleMode_LEVEL_UP: {
+	case BattleMode_LEVEL_UP:
+	case BattleMode_YES_NO: {
 		/* state.text.take(state.printed) (Kotlin: throws for a negative count; none here) */
 		int32_t take = kt_coerce_in(state->printed, 0, state->textSize);
 		int32_t size = BattleBandBuilder_visibleLines((struct ByteArray) { state->text, take }, b->visible);

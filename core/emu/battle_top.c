@@ -51,6 +51,7 @@
 /* A line's registers as the line was drawn. */
 struct Line {
     uint16_t dispcnt;
+    uint16_t bg0cnt, bg0hofs, bg0vofs;
     uint16_t bg3cnt;
     uint16_t hofs;
     uint16_t vofs;
@@ -76,6 +77,9 @@ static void follow_scanline(struct GBAVideoRenderer* renderer, int y) {
         const uint16_t* io = f->gba->memory.io;
         struct Line* l = &f->lines[y];
         l->dispcnt = io[REG_DISPCNT >> 1];
+        l->bg0cnt = io[REG_BG0CNT >> 1];
+        l->bg0hofs = io[REG_BG0HOFS >> 1];
+        l->bg0vofs = io[REG_BG0VOFS >> 1];
         l->bg3cnt = io[REG_BG3CNT >> 1];
         l->hofs = io[REG_BG3HOFS >> 1];
         l->vofs = io[REG_BG3VOFS >> 1];
@@ -1106,4 +1110,225 @@ void battle_top_compose(const struct BattleTopLook* look, const color_t* frame, 
         }
     }
     if (ready) draw_wipe_copies(&d, lines, out, bgAlpha);
+}
+
+/* ---- widened title sequence and Main Menu (284x160) -------------------------------------- */
+
+static inline uint8_t title_window_control(const struct Line* l, int edgeX, int y) {
+    if (!(l->dispcnt & 0xE000)) return 0x3F;
+    if ((l->dispcnt & 0x2000) && inside(l->win0h, edgeX, GBA_VIDEO_HORIZONTAL_PIXELS) &&
+        inside(l->win0v, y, GBA_VIDEO_VERTICAL_PIXELS)) {
+        return (uint8_t) (l->winin & 0x3F);
+    }
+    if ((l->dispcnt & 0x4000) && inside(l->win1h, edgeX, GBA_VIDEO_HORIZONTAL_PIXELS) &&
+        inside(l->win1v, y, GBA_VIDEO_VERTICAL_PIXELS)) {
+        return (uint8_t) ((l->winin >> 8) & 0x3F);
+    }
+    return (uint8_t) (l->winout & 0x3F);
+}
+
+static void title_bg_init(struct Art* a, int bg, uint16_t cnt, uint16_t hofs, uint16_t vofs) {
+    a->bg = bg;
+    a->priority = cnt & 3;
+    a->tiles = ((cnt >> 2) & 3) * 0x4000u;
+    a->map = ((cnt >> 8) & 31) * 0x800u;
+    a->w = (cnt & 0x4000) ? 512 : 256;
+    a->h = (cnt & 0x8000) ? 512 : 256;
+    a->full = (cnt & 0x80) != 0;
+    a->hofs = hofs & 0x1FF;
+    a->vofs = vofs & 0x1FF;
+}
+
+/* One pixel of regular BG [a] at screen (x, y); clamped to [clampX] when clampX >= 0 (Emerald BG0 sky gradient). */
+static int title_bg_pixel(const uint8_t* vram, const struct Art* a, int x, int y, int clampX) {
+    int sx = clampX >= 0 ? clampX : x;
+    int mx = (sx + a->hofs) & (a->w - 1);
+    int my = (y + a->vofs) & (a->h - 1);
+    int tx = mx >> 3;
+    int ty = my >> 3;
+    uint32_t at = a->map + (uint32_t) ((tx >> 5) + (ty >> 5) * (a->w >> 8)) * 0x800u +
+                  (uint32_t) ((ty & 31) * 32 + (tx & 31)) * 2u;
+    if (at + 1 >= 0x10000u) return 0;
+    uint16_t entry = (uint16_t) (vram[at] | vram[at + 1] << 8);
+    int fx = (entry & 0x400) ? 7 - (mx & 7) : (mx & 7);
+    int fy = (entry & 0x800) ? 7 - (my & 7) : (my & 7);
+    if (a->full) {
+        uint32_t t = a->tiles + (uint32_t) (entry & 0x3FF) * 64u + (uint32_t) (fy * 8 + fx);
+        return t < 0x10000u ? vram[t] : 0;
+    }
+    uint32_t t = a->tiles + (uint32_t) (entry & 0x3FF) * 32u + (uint32_t) (fy * 4 + (fx >> 1));
+    int pair = t < 0x10000u ? vram[t] : 0;
+    int index = (fx & 1) ? pair >> 4 : pair & 15;
+    return index ? (((entry >> 12) << 4) | index) : 0;
+}
+
+/* Priority-3 sprites that reach the left or right margin (flames in FireRed, leaves/wind in LeafGreen).
+ * Also emits +/-240px tiled copies into the +22px side margins so FireRed's rising flames fill the margins cleanly. */
+static void title_sprites_update(const uint16_t* oam, uint16_t dispcnt, struct Sprites* out) {
+    out->count = 0;
+    out->linear = (dispcnt & 0x40) != 0;
+    if (!(dispcnt & 0x1000)) return;
+    static const int shifts[3] = { 0, -GBA_VIDEO_HORIZONTAL_PIXELS, GBA_VIDEO_HORIZONTAL_PIXELS };
+    for (int i = SPRITES - 1; i >= 0; i--) {
+        uint16_t a0 = oam[i * 4];
+        uint16_t a1 = oam[i * 4 + 1];
+        uint16_t a2 = oam[i * 4 + 2];
+        bool affine = (a0 & 0x100) != 0;
+        if (!affine && (a0 & 0x200)) continue;
+        if (((a0 >> 10) & 3) >= 2) continue;
+        int shape = a0 >> 14;
+        int size = a1 >> 14;
+        if (shape == 3) continue;
+        int priority = (a2 >> 10) & 3;
+        if (priority != 3) continue;
+        struct Sprite base;
+        base.sw = SPRITE_W[shape][size];
+        base.sh = SPRITE_H[shape][size];
+        bool twice = affine && (a0 & 0x200);
+        base.w = twice ? base.sw * 2 : base.sw;
+        base.h = twice ? base.sh * 2 : base.sh;
+        base.x = a1 & 0x1FF;
+        if (base.x >= 256) base.x -= 512;
+        base.y = a0 & 0xFF;
+        if (base.y + base.h > 256) base.y -= 256;
+        if (base.y >= GBA_VIDEO_VERTICAL_PIXELS || base.y + base.h <= 0) continue;
+        base.affine = affine;
+        if (affine) {
+            int group = (a1 >> 9) & 31;
+            base.pa = (int16_t) oam[group * 16 + 3];
+            base.pb = (int16_t) oam[group * 16 + 7];
+            base.pc = (int16_t) oam[group * 16 + 11];
+            base.pd = (int16_t) oam[group * 16 + 15];
+            base.hflip = base.vflip = false;
+        } else {
+            base.hflip = (a1 & 0x1000) != 0;
+            base.vflip = (a1 & 0x2000) != 0;
+        }
+        base.full = (a0 & 0x2000) != 0;
+        base.tile = a2 & 0x3FF;
+        base.bank = base.full ? 0 : (a2 >> 12) << 4;
+        base.priority = priority;
+        base.semi = ((a0 >> 10) & 3) == 1;
+        for (int k = 0; k < 3 && out->count < SPRITES; k++) {
+            int sx = base.x + shifts[k];
+            if (sx >= BATTLE_TOP_W - BATTLE_TOP_LEFT || sx + base.w <= -BATTLE_TOP_LEFT) continue;
+            if (sx >= 0 && sx + base.w <= GBA_VIDEO_HORIZONTAL_PIXELS) continue;
+            if (k > 0 && (sx < 0 && sx + base.w > 0)) continue;
+            if (k > 0 && (sx < GBA_VIDEO_HORIZONTAL_PIXELS && sx + base.w > GBA_VIDEO_HORIZONTAL_PIXELS)) continue;
+            struct Sprite* s = &out->s[out->count++];
+            *s = base;
+            s->x = sx;
+        }
+    }
+}
+
+/* Compose up to 2 background layers, an optional sprite pixel, and the backdrop with GBA priority and blending. */
+static color_t title_compose_pixel(const struct Draw* d, const struct Line* l, uint8_t control, const struct Art* bgs,
+                                   int bgCount, const int* bgIdx, const struct ObjPx* obj, color_t alpha) {
+    if (l->dispcnt & 0x80) return 0xFFFFFF;
+    int layer[4];
+    int rank[4];
+    color_t color[4];
+    int count = 0;
+    for (int i = 0; i < bgCount; i++) {
+        if (bgIdx[i] && (control & (1 << bgs[i].bg))) {
+            layer[count] = bgs[i].bg;
+            rank[count] = bgs[i].priority * 8 + 1 + bgs[i].bg;
+            color[count++] = d->colors[bgIdx[i]];
+        }
+    }
+    if (obj && obj->index && (control & 0x10)) {
+        layer[count] = 4;
+        rank[count] = obj->priority * 8;
+        color[count++] = d->colors[obj->index];
+    }
+    layer[count] = 5; /* backdrop */
+    rank[count] = 99;
+    color[count++] = d->colors[0];
+    for (int i = 1; i < count; i++) {
+        for (int j = i; j > 0 && rank[j] < rank[j - 1]; j--) {
+            int t = layer[j]; layer[j] = layer[j - 1]; layer[j - 1] = t;
+            t = rank[j]; rank[j] = rank[j - 1]; rank[j - 1] = t;
+            color_t c = color[j]; color[j] = color[j - 1]; color[j - 1] = c;
+        }
+    }
+    color_t out = color[0];
+    int effect = (l->bldcnt >> 6) & 3;
+    bool under = count > 1 && (l->bldcnt & (0x100 << layer[1])) != 0;
+    if (layer[0] == 4 && obj && obj->semi && under && (control & 0x20)) {
+        out = mColorMix5Bit(clamp16(l->bldalpha >> 8 & 0x1F), color[1], clamp16(l->bldalpha & 0x1F), out) & 0xFFFFFF;
+    } else if (effect && (control & 0x20) && (l->bldcnt & (1 << layer[0]))) {
+        if (effect == 1) {
+            if (under) {
+                out = mColorMix5Bit(clamp16(l->bldalpha >> 8 & 0x1F), color[1], clamp16(l->bldalpha & 0x1F), out) &
+                      0xFFFFFF;
+            }
+        } else {
+            int y = clamp16(l->bldy & 0x1F);
+            out = effect == 2 ? brighten(out, y) : darken(out, y);
+        }
+    }
+    return out | (layer[0] != 5 ? alpha : 0);
+}
+
+static void title_draw_margin(const struct Draw* d, const struct Sprites* sprites, enum TitleTopMode mode,
+                              const struct Line* l, int y, int x0, int x1, color_t* to, color_t alpha) {
+    int edgeX = x0 < 0 ? 0 : GBA_VIDEO_HORIZONTAL_PIXELS - 1;
+    uint8_t control = title_window_control(l, edgeX, y);
+    if (l->dispcnt & 0x80) {
+        for (int x = x0; x < x1; x++) to[x + BATTLE_TOP_LEFT] = 0xFFFFFF;
+        return;
+    }
+    struct Art bgs[2];
+    int clamp[2] = { -1, -1 };
+    int bgCount = 0;
+    int videoMode = l->dispcnt & 7;
+    if (mode == TITLE_TOP_FRLG && videoMode == 0) {
+        if (l->dispcnt & 0x400) title_bg_init(&bgs[bgCount++], 2, l->artcnt[1], l->arthofs[1], l->artvofs[1]);
+        if (l->dispcnt & 0x800) title_bg_init(&bgs[bgCount++], 3, l->bg3cnt, l->hofs, l->vofs);
+    } else if (mode == TITLE_TOP_EMERALD && videoMode == 1) {
+        if (l->dispcnt & 0x100) {
+            clamp[bgCount] = edgeX; /* BG0 cols 0 and 29 are pure sky gradient; cols 30-31 are empty */
+            title_bg_init(&bgs[bgCount++], 0, l->bg0cnt, l->bg0hofs, l->bg0vofs);
+        }
+        if (l->dispcnt & 0x200) title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
+    }
+    struct ObjPx objs[BATTLE_TOP_LEFT];
+    bool hasSprites = sprites->count > 0 && sprite_run(d, sprites, y, x0, x1 - x0, objs);
+    for (int x = x0; x < x1; x++) {
+        int idx[2] = { 0, 0 };
+        for (int i = 0; i < bgCount; i++) idx[i] = title_bg_pixel(d->live, &bgs[i], x, y, clamp[i]);
+        const struct ObjPx* obj = hasSprites ? &objs[x - x0] : NULL;
+        to[x + BATTLE_TOP_LEFT] = title_compose_pixel(d, l, control, bgs, bgCount, idx, obj, alpha);
+    }
+}
+
+void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned stride, color_t* out, color_t bgAlpha) {
+    const struct Follow* f = &g_follow;
+    bool ready = f->gba && f->frames > 0 && mode != TITLE_TOP_NONE;
+    static struct Draw d;
+    static struct Sprites sprites;
+    sprites.count = 0;
+    if (ready) {
+        d.live = (const uint8_t*) f->gba->video.vram;
+        d.palette = f->gba->video.palette;
+        for (int i = 0; i < 512; i++) d.colors[i] = mColorFrom555(d.palette[i]) & 0xFFFFFF;
+        if (mode == TITLE_TOP_FRLG) {
+            title_sprites_update(f->gba->video.oam.raw, f->lines[0].dispcnt, &sprites);
+        }
+    }
+    for (int y = 0; y < BATTLE_TOP_H; y++) {
+        color_t* to = out + (size_t) y * BATTLE_TOP_W;
+        memcpy(to + BATTLE_TOP_LEFT, frame + (size_t) y * stride, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(color_t));
+        if (!ready) {
+            memset(to, 0, BATTLE_TOP_LEFT * sizeof(color_t));
+            memset(to + BATTLE_TOP_LEFT + GBA_VIDEO_HORIZONTAL_PIXELS, 0,
+                   (BATTLE_TOP_W - BATTLE_TOP_LEFT - GBA_VIDEO_HORIZONTAL_PIXELS) * sizeof(color_t));
+            continue;
+        }
+        const struct Line* l = &f->lines[y];
+        title_draw_margin(&d, &sprites, mode, l, y, -BATTLE_TOP_LEFT, 0, to, bgAlpha);
+        title_draw_margin(&d, &sprites, mode, l, y, GBA_VIDEO_HORIZONTAL_PIXELS, BATTLE_TOP_W - BATTLE_TOP_LEFT, to,
+                          bgAlpha);
+    }
 }

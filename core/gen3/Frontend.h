@@ -53,6 +53,10 @@ struct TopRequest {
 	bool mirror; /* default false */
 	/** Copy the top's picture now, for a later [hold] (one from before a fade to black). */
 	bool keepTop; /* default false */
+	/** Record the top's picture into the battle idle loop ring buffer (settled BattleMode_ACTION). */
+	bool recordTop; /* default false */
+	/** Widened title sequence / Main Menu mode (TitleTop_NONE = 0, else 1..3; 284x160 without a split). */
+	int32_t titleMode; /* default TitleTop_NONE */
 };
 
 /** The bottom screen's surface.
@@ -64,11 +68,6 @@ struct BottomTarget {
 	void* self;
 	/** Draws [block] on the whole surface and shows it; false (nothing drawn) when the surface is gone or busy. */
 	bool (*draw)(void* self, void (*block)(void* context, const struct Canvas* canvas), void* context);
-	/* C only (step F, the coordinator's decision on mirrored menus): draws block on a surface of the game's whole frame
-	 * (Snapshot.BAND_WIDTH x BAND_MAX_ROWS, 240x160), which the frontend shows scaled to fit the bottom screen, as the
-	 * Kotlin's mirror scaled the frame itself (the core never scales). NULL, or false (nothing drawn), when the bottom
-	 * canvas holds that frame whole at one canvas pixel a game pixel: the caller then draws on the canvas with draw. */
-	bool (*drawFitted)(void* self, void (*block)(void* context, const struct Canvas* canvas), void* context);
 };
 
 /** Draws the bottom screen. Bottom render thread only.

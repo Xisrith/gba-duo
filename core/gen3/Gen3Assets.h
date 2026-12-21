@@ -38,6 +38,7 @@ struct Gen3UiAddresses {
 	struct FontAddress fonts[Gen3UiAddresses_MAX_FONTS];
 	int32_t fontsSize;
 	int64_t battleMenuText;
+	int64_t yesNoText;
 	int64_t ppText;
 	int64_t typeText;
 	int64_t dynamicColorsText;
@@ -70,8 +71,12 @@ struct Gen3UiAddresses {
 	bool levelUpGainSpaced;
 	/**
 	 * The battle buttons' art: the party menu's slot boxes (gPartyMenuBg_Gfx / _Pal, LZ77, and sSlotTilemap_WideNoHP,
-	 * 18x3 tile numbers) and the summary screen's type icons (gMenuInfoElements_Gfx, a 128-pixel-wide sheet of 4bpp
-	 * tiles; gMenuInfoElements2_Pal; sMenuInfoIcons: width, height and first tile per icon, a type's at type + 1).
+	 * 18x3 tile numbers) and the summary screen's type icons.
+	 * - FireRed / LeafGreen: gMenuInfoElements_Gfx (128-pixel-wide 4bpp sheet), gMenuInfoElements2_Pal (single 16-color
+	 *   palette), and sMenuInfoIcons (width, height, first tile per icon; a type's at type + 1). FR/LG's ROM and
+	 *   summary screen only have this single-palette sheet (no gMoveTypes_Gfx / _Pal).
+	 * - Emerald: gMoveTypes_Gfx and gMoveTypes_Pal (LZ77, 3 16-color palettes) with gTypeIconPaletteNums (13..15 per
+	 *   type), matching Emerald's summary screen.
 	 */
 	int64_t partyBgTiles;
 	int64_t partyBgPalette;
@@ -79,6 +84,10 @@ struct Gen3UiAddresses {
 	int64_t menuInfoTiles;
 	int64_t menuInfoPalette;
 	int64_t menuInfoIcons;
+	int64_t moveTypesTiles;
+	int64_t moveTypesPalette;
+	int64_t moveTypesPalNums;
+	bool hasMoveTypes;
 };
 
 /* ---- Gen3UiAddresses' companion object ---- */
@@ -127,6 +136,7 @@ int32_t Gen3Font_pixel(const struct Gen3Font* font, int32_t glyph, int32_t x, in
 #define Gen3Assets_PARTY_PALETTES 11
 #define Gen3Assets_SLOT_TILES (18 * 3)
 #define Gen3Assets_MENU_INFO_ICONS 24
+#define Gen3Assets_MOVE_TYPE_PALETTES 3
 
 /* An entry of fonts (a Map<Int, Gen3Font>, in its order). */
 struct Gen3AssetsFont {
@@ -151,6 +161,7 @@ struct Gen3Assets {
 	struct Gen3AssetsFont fonts[Gen3UiAddresses_MAX_FONTS];
 	int32_t fontsSize;
 	struct ByteArray battleMenu;
+	struct ByteArray yesNoChoice;
 	struct ByteArray ppLabel;
 	struct ByteArray typeLabel;
 	struct ByteArray dynamicColors;
@@ -177,6 +188,12 @@ struct Gen3Assets {
 	struct ByteArray menuInfoTiles;
 	int32_t menuInfoPalette[16];
 	int32_t menuInfoIcons[Gen3Assets_MENU_INFO_ICONS][3];
+	/** Emerald's 3-palette summary-screen type icons (4bpp, 4x2 tiles per type), 3 palettes (BGR555), and per-type
+	 * palette bank (0..2). False on FR/LG, which use menuInfoTiles / menuInfoPalette. */
+	struct ByteArray moveTypesTiles;
+	int32_t moveTypesPalette[Gen3Assets_MOVE_TYPE_PALETTES * 16];
+	int32_t moveTypesPalBank[Gen3Assets_TYPES];
+	bool hasMoveTypes;
 };
 
 /* fonts[id]: NULL when the map has no such key. */

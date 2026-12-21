@@ -32,22 +32,9 @@ void frontend_before_frame(void);
  * (topScreen.step(frontend.afterFrames())), whose keepTop copies the picture composed this frame. */
 void frontend_after_frame(void);
 
-/* What frontend_paint drew. */
-enum frontend_painted {
-	FRONTEND_PAINTED_NOTHING, /* nothing (what was drawn last stays), or there is no painter (black) */
-	FRONTEND_PAINTED_CANVAS,  /* the canvas, whole */
-	FRONTEND_PAINTED_FRAME,   /* the frame: a mirrored full-screen menu, the game's whole frame for the frontend to scale */
-};
-
-/* The size of frontend_paint's frame: the game's. */
-#define FRONTEND_FRAME_W 240
-#define FRONTEND_FRAME_H 160
-
 /* After frontend_after_frame, while there is a bottom screen: the painter's frame on canvas (width x height pixels,
- * 0xAARRGGBB, width to a row; the bottom canvas in game pixels; every draw covers it whole), or, given frame (room for
- * FRONTEND_FRAME_W x FRONTEND_FRAME_H pixels) and a mirrored menu shown, the game's frame into frame instead (the
- * decision on mirrored menus: the frontend scales it to fit, as the old app did). frame NULL: a mirrored menu is drawn
- * on the canvas too, centred at one canvas pixel a game pixel (cut to the canvas when it is smaller). */
-enum frontend_painted frontend_paint(uint32_t* canvas, unsigned width, unsigned height, uint32_t* frame);
+ * 0xAARRGGBB, width to a row; the bottom canvas in game pixels; every draw covers it whole). Returns true when the
+ * painter drew, false when nothing changed (or there is no painter). */
+bool frontend_paint(uint32_t* canvas, unsigned width, unsigned height);
 
 #endif

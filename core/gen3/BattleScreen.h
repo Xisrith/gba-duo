@@ -28,6 +28,7 @@ struct BattleScreen {
 	struct Box top;
 	struct Box lower;
 	struct Box cells[4];
+	struct Box yesNoCells[2];
 
 	/* C: the text blocks' room (see above), made with the screen. */
 	uint32_t block[BattleScreen_BLOCK_PIXELS];

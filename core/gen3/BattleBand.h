@@ -53,6 +53,8 @@ struct BandState {
 	int32_t levelUpPage; /* default 0 */
 	int32_t levelUpStats[BandState_STATS_MAX]; /* default empty */
 	int32_t levelUpStatsSize;
+	/** YES_NO: 0 YES (top), 1 NO (bottom). */
+	int32_t yesNoCursor; /* default 0 */
 };
 
 /* BandState(mode, frameType) with every other field at its default (printed: 0, the empty text's size). A caller that

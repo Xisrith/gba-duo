@@ -21,10 +21,20 @@
 
 #if DUO_BATTLE_WIDE
 #include "battle_top.h"
+#include "overworld_top.h"
 
 _Static_assert(EMU_PICTURE_W == BATTLE_TOP_W && EMU_PICTURE_H == BATTLE_TOP_H, "emu.h's picture is battle_top.h's");
+_Static_assert(EMU_PICTURE_W == OVERWORLD_TOP_W && EMU_PICTURE_H == OVERWORLD_TOP_H, "emu.h's picture is overworld_top.h's");
 _Static_assert(sizeof(color_t) == sizeof(uint32_t), "mGBA draws 32-bit pixels");
 #endif
+
+/* Ring buffer for keeping the top battle screen animating during battle Bag/Party/Summary menus.
+ * Gen III's idle HP-bar / Pokemon bob cycle is 256 / 7 = 36.57 frames (4 states of ~9 frames each) in FR/LG and
+ * Emerald. Storing 36 frames as 15-bit RGB555 (lossless for GBA's 5-bit channels) takes ~3.12 MiB of static BSS. */
+#define BATTLE_LOOP_FRAMES 36
+/* Grace frames when BattleMode_ACTION exits before hold turns on (1-3 frames between CHOOSE_ACTION completing and
+ * CONTROLLER_OPENBAG / CONTROLLER_CHOOSEPOKEMON starting its palette fade). */
+#define BATTLE_LOOP_DROP_GRACE 6
 
 struct GbaDuoState {
 	/* The picture: videoWidth x videoHeight pixels, videoWidth to a row, XRGB8888. It has room for a widened battle
@@ -38,9 +48,11 @@ struct GbaDuoState {
 	unsigned splitH;
 #if DUO_BATTLE_WIDE
 	/* Battle top (see emu_set_battle_top): how the next Gen III battle split widens its picture (period 0 = not);
-	 * battleTop: the split in effect is widened (BATTLE_TOP_W x BATTLE_TOP_H, see battle_top.h). */
+	 * battleTop: the split in effect is widened (BATTLE_TOP_W x BATTLE_TOP_H, see battle_top.h).
+	 * titleTop: widened title screen / Main Menu mode (enum TitleTopMode; 0 = off). */
 	struct BattleTopLook battleLook;
 	bool battleTop;
+	int titleTop;
 #endif
 	/* Mirror (see emu_set_mirror): the whole frame goes to g_splitBand for the other screen, the picture is left as
 	 * it is. Hold (see emu_hold_top): the picture is left as it is (the band, if split, still goes out). */
@@ -50,9 +62,21 @@ struct GbaDuoState {
 	uint32_t topKept[EMU_PICTURE_W * EMU_PICTURE_H];
 	unsigned keptWidth;
 	unsigned keptHeight;
+	/* Battle idle loop ring buffer state (pixels live in g_battleLoop). */
+	unsigned loopWidth;
+	unsigned loopHeight;
+	unsigned loopWrite;
+	unsigned loopCount;
+	unsigned loopPlay;
+	unsigned loopDropStreak;
+	bool loopPlaying;
 };
 
 static struct GbaDuoState g_state;
+
+/* Battle idle loop frames, stored as RGB555 (lossless for GBA's 5-bit channels). Kept outside g_state so
+ * picture_reset() does not fault pages until a battle actually records frames. */
+static uint16_t g_battleLoop[BATTLE_LOOP_FRAMES][EMU_PICTURE_W * EMU_PICTURE_H];
 
 /* While split: the band cut off the bottom of the frame, FRAME_W wide, opaque, in mGBA's order (0xFFBBGGRR). While
  * mirrored: the whole frame. */
@@ -70,11 +94,45 @@ static void to_xrgb(uint32_t* to, const uint32_t* from, size_t n) {
 	}
 }
 
+static inline uint16_t pack_rgb555(uint32_t px) {
+	return (uint16_t) (((px >> 9) & 0x7C00u) | ((px >> 6) & 0x03E0u) | ((px >> 3) & 0x001Fu));
+}
+
+static inline uint32_t unpack_rgb555(uint16_t px) {
+	uint32_t r = (px >> 10) & 0x1Fu;
+	uint32_t g = (px >> 5) & 0x1Fu;
+	uint32_t b = px & 0x1Fu;
+	uint32_t rgb = (r << 19) | (g << 11) | (b << 3);
+	return rgb | ((rgb >> 5) & 0x070707u);
+}
+
+void picture_reset_loop(void) {
+	g_state.loopWidth = 0;
+	g_state.loopHeight = 0;
+	g_state.loopWrite = 0;
+	g_state.loopCount = 0;
+	g_state.loopPlay = 0;
+	g_state.loopDropStreak = 0;
+	g_state.loopPlaying = false;
+}
+
+static void loop_play_frame(void) {
+	const uint16_t* src = g_battleLoop[g_state.loopPlay];
+	size_t n = (size_t) g_state.loopWidth * g_state.loopHeight;
+	for (size_t i = 0; i < n; i++) {
+		g_state.videoBuffer[i] = unpack_rgb555(src[i]);
+	}
+	g_state.loopPlay = (g_state.loopPlay + 1) % BATTLE_LOOP_FRAMES;
+}
+
 void picture_reset(void) {
 	memset(&g_state, 0, sizeof(g_state));
 	memset(g_splitBand, 0, sizeof(g_splitBand));
 	g_state.videoWidth = FRAME_W;
 	g_state.videoHeight = FRAME_H;
+#if DUO_BATTLE_WIDE
+	overworld_top_set_config(NULL);
+#endif
 }
 
 /* After each emulated frame while split: the top of the frame (in the staging buffer) into the picture, the band into
@@ -107,18 +165,104 @@ static void mirror_frame(void) {
 
 /* The whole frame (in the staging buffer) into the picture: after each emulated frame while nothing else needs the
  * frame first (a split, a mirror or a hold), where the old app had mGBA draw straight into the picture; and when a
- * split ends. */
+ * split ends. When Gen III overworld widening is active and ready, composes the widened 284x160 overworld picture. */
 static void whole_frame(void) {
+#if DUO_BATTLE_WIDE
+	if (overworld_top_ready()) {
+		overworld_top_compose(g_stage, FRAME_W, g_state.videoBuffer);
+		to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) OVERWORLD_TOP_W * OVERWORLD_TOP_H);
+		g_state.videoWidth = OVERWORLD_TOP_W;
+		g_state.videoHeight = OVERWORLD_TOP_H;
+		return;
+	}
+#endif
+	g_state.videoWidth = FRAME_W;
+	g_state.videoHeight = FRAME_H;
 	to_xrgb(g_state.videoBuffer, g_stage, (size_t) FRAME_W * FRAME_H);
 }
 
+#if DUO_BATTLE_WIDE
+static void title_frame(void) {
+	if (g_state.titleTop == TITLE_TOP_EDGE_EXTEND) {
+		/* Some native menus (e.g. FR/LG L/R Help System) draw full-height black side margins inside the 240px
+		 * GBA frame. Detect up to 16px of solid-black columns on each side and extend the real edge color across
+		 * both those margins and the +22px widescreen borders. */
+		unsigned padL = 0;
+		unsigned padR = 0;
+		const unsigned maxPad = 16;
+		while (padL < maxPad) {
+			bool allBlack = true;
+			for (unsigned y = 0; y < FRAME_H; y++) {
+				if ((g_stage[(size_t) y * FRAME_W + padL] & 0xFFFFFFu) != 0) {
+					allBlack = false;
+					break;
+				}
+			}
+			if (!allBlack) {
+				break;
+			}
+			padL++;
+		}
+		while (padR < maxPad) {
+			bool allBlack = true;
+			for (unsigned y = 0; y < FRAME_H; y++) {
+				if ((g_stage[(size_t) y * FRAME_W + (FRAME_W - 1 - padR)] & 0xFFFFFFu) != 0) {
+					allBlack = false;
+					break;
+				}
+			}
+			if (!allBlack) {
+				break;
+			}
+			padR++;
+		}
+		if (padL >= maxPad) {
+			padL = 0;
+		}
+		if (padR >= maxPad) {
+			padR = 0;
+		}
+		for (unsigned y = 0; y < FRAME_H; y++) {
+			const uint32_t* src = g_stage + (size_t) y * FRAME_W;
+			uint32_t* dst = g_state.videoBuffer + (size_t) y * BATTLE_TOP_W;
+			uint32_t left = xrgb(src[padL]);
+			uint32_t right = xrgb(src[FRAME_W - 1 - padR]);
+			unsigned leftEnd = BATTLE_TOP_LEFT + padL;
+			unsigned rightStart = BATTLE_TOP_LEFT + FRAME_W - padR;
+			for (unsigned x = 0; x < leftEnd; x++) {
+				dst[x] = left;
+			}
+			for (unsigned x = padL; x < FRAME_W - padR; x++) {
+				dst[BATTLE_TOP_LEFT + x] = xrgb(src[x]);
+			}
+			for (unsigned x = rightStart; x < BATTLE_TOP_W; x++) {
+				dst[x] = right;
+			}
+		}
+		return;
+	}
+	title_top_compose((enum TitleTopMode) g_state.titleTop, g_stage, FRAME_W, g_state.videoBuffer, 0);
+	to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) BATTLE_TOP_W * BATTLE_TOP_H);
+}
+#endif
+
 void emu_compose(void) {
+	if (g_state.hold && g_state.loopPlaying) {
+		loop_play_frame();
+	}
 	if (g_state.mirror) {
 		mirror_frame();
 	} else if (g_state.splitY > 0) {
 		split_frame(!g_state.hold);
 	} else if (!g_state.hold) {
-		whole_frame();
+#if DUO_BATTLE_WIDE
+		if (g_state.titleTop) {
+			title_frame();
+		} else
+#endif
+		{
+			whole_frame();
+		}
 	}
 }
 
@@ -162,6 +306,7 @@ unsigned emu_set_split(int y, int h) {
 	}
 	if (want) {
 #if DUO_BATTLE_WIDE
+		g_state.titleTop = 0;
 		if (g_state.splitY == 0) {
 			/* A battle's scene widened with its background, if asked for and the frame is a Gen III battle's. */
 			g_state.battleTop = g_state.battleLook.period > 0 && y == BATTLE_TOP_SCENE_H && battle_top_ready();
@@ -183,6 +328,7 @@ unsigned emu_set_split(int y, int h) {
 #if DUO_BATTLE_WIDE
 		g_state.battleTop = false;
 #endif
+		picture_reset_loop();
 		g_state.videoWidth = FRAME_W;
 		g_state.videoHeight = FRAME_H;
 		/* The last frame, whole, so the picture is right until the next one is drawn. */
@@ -205,6 +351,39 @@ void emu_set_battle_top(int period, int dx, int dy) {
 #endif
 }
 
+void emu_set_overworld_top(const struct EmuOverworldTop* config) {
+#if DUO_BATTLE_WIDE
+	overworld_top_set_config(config);
+#else
+	(void) config;
+#endif
+}
+
+void emu_set_title_top(int mode) {
+#if DUO_BATTLE_WIDE
+	int next = mode >= TITLE_TOP_NONE && mode <= TITLE_TOP_EDGE_EXTEND ? mode : TITLE_TOP_NONE;
+	if (g_state.mirror || g_state.hold || g_state.splitY > 0) {
+		g_state.titleTop = TITLE_TOP_NONE;
+		return;
+	}
+	if (next == g_state.titleTop) {
+		return;
+	}
+	bool wasWide = g_state.titleTop != TITLE_TOP_NONE;
+	bool isWide = next != TITLE_TOP_NONE;
+	g_state.titleTop = next;
+	g_state.videoWidth = isWide ? EMU_PICTURE_W : FRAME_W;
+	g_state.videoHeight = isWide ? EMU_PICTURE_H : FRAME_H;
+	if (isWide) {
+		title_frame();
+	} else if (wasWide) {
+		whole_frame();
+	}
+#else
+	(void) mode;
+#endif
+}
+
 /* Whether a split is in effect (emu_set_split's answer is the picture's height, which a refused split can share). */
 bool emu_split_on(void) {
 	return g_state.splitY > 0;
@@ -216,11 +395,23 @@ void emu_set_mirror(bool on) {
 	g_state.mirror = on;
 }
 
-/* Between frames: hold the picture: while on it is not touched (a split band still goes out). Turning it on puts back
- * emu_keep_top's copy when it has the picture's size. */
+/* Between frames: hold the picture: while on it is not touched (a split band still goes out). Turning it on plays
+ * back the recorded battle idle loop if full, else puts back emu_keep_top's copy when it has the picture's size. */
 void emu_hold_top(bool on) {
-	if (on && !g_state.hold && g_state.keptWidth == g_state.videoWidth && g_state.keptHeight == g_state.videoHeight) {
-		memcpy(g_state.videoBuffer, g_state.topKept, (size_t) g_state.keptWidth * g_state.keptHeight * sizeof(uint32_t));
+	if (on && !g_state.hold) {
+		if (g_state.loopCount == BATTLE_LOOP_FRAMES && g_state.loopWidth == g_state.videoWidth &&
+		    g_state.loopHeight == g_state.videoHeight) {
+			g_state.loopPlaying = true;
+			g_state.loopPlay = g_state.loopWrite;
+		} else {
+			g_state.loopPlaying = false;
+			if (g_state.keptWidth == g_state.videoWidth && g_state.keptHeight == g_state.videoHeight) {
+				memcpy(g_state.videoBuffer, g_state.topKept,
+				       (size_t) g_state.keptWidth * g_state.keptHeight * sizeof(uint32_t));
+			}
+		}
+	} else if (!on && g_state.hold) {
+		picture_reset_loop();
 	}
 	g_state.hold = on;
 }
@@ -233,4 +424,33 @@ void emu_keep_top(void) {
 	memcpy(g_state.topKept, g_state.videoBuffer, (size_t) g_state.videoWidth * g_state.videoHeight * sizeof(uint32_t));
 	g_state.keptWidth = g_state.videoWidth;
 	g_state.keptHeight = g_state.videoHeight;
+}
+
+/* Between frames, while not held or mirrored: record settled BattleMode_ACTION frames into the idle loop ring buffer,
+ * or drop the buffer once inactive past the menu-transition grace window. */
+void emu_record_top(bool active) {
+	if (g_state.hold || g_state.mirror) {
+		return;
+	}
+	if (!active || g_state.splitY == 0) {
+		if (g_state.splitY == 0 || ++g_state.loopDropStreak >= BATTLE_LOOP_DROP_GRACE) {
+			picture_reset_loop();
+		}
+		return;
+	}
+	if (g_state.loopDropStreak > 0 || g_state.loopWidth != g_state.videoWidth ||
+	    g_state.loopHeight != g_state.videoHeight) {
+		picture_reset_loop();
+		g_state.loopWidth = g_state.videoWidth;
+		g_state.loopHeight = g_state.videoHeight;
+	}
+	uint16_t* dst = g_battleLoop[g_state.loopWrite];
+	size_t n = (size_t) g_state.videoWidth * g_state.videoHeight;
+	for (size_t i = 0; i < n; i++) {
+		dst[i] = pack_rgb555(g_state.videoBuffer[i]);
+	}
+	g_state.loopWrite = (g_state.loopWrite + 1) % BATTLE_LOOP_FRAMES;
+	if (g_state.loopCount < BATTLE_LOOP_FRAMES) {
+		g_state.loopCount++;
+	}
 }

@@ -99,7 +99,7 @@ int32_t WindowDraw_insideBottom(const struct WindowDraw* d);
 /** Two lines of the game's font. */
 #define Gen3BattleLayout_TEXT_ROWS 32
 
-/** The text box: the message window's frame around [TEXT_ROWS], the canvas wide. */
+/** The text box: the game's battle band height ([BandWindow_BAND_ROWS]), the canvas wide. */
 struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows);
 
 /** Everything below the text box: the buttons' grid, the level-up stats. */
@@ -108,6 +108,9 @@ struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows);
 /** The four buttons in the game's cursor order: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
  * C: the List's 4 boxes into out. */
 void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[4]);
+
+/** Two stacked full-width buttons in [lowerArea] with [GAP] between them: 0 YES (top), 1 NO (bottom). */
+void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]);
 
 /* The most windows live gives (each mode gives 2). */
 #define Gen3BattleLayout_LIVE_MAX 2

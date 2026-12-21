@@ -50,6 +50,7 @@ function(duo_test name script)
 endfunction()
 
 duo_test(core_info info.cmake -DBOTTOM_REFRESH=${bottom_refresh} -DSET_SCREENS=${set_screens})
+duo_test(libretro_api libretro_api.cmake "-DSCREENS=${screens}" -DTWO_FRAME=${bottom_refresh})
 duo_test(firered_boot boot.cmake -DGAME=firered)
 duo_test(emerald_boot boot.cmake -DGAME=emerald)
 duo_test(firered_state_roundtrip state.cmake -DGAME=firered)
@@ -72,7 +73,7 @@ foreach(game firered emerald ruby sapphire advancewars)
 endforeach()
 if(DUO_SCREENS STREQUAL "RUNTIME")
     foreach(game firered emerald)
-        foreach(walk battle battle_bag bag party)
+        foreach(walk battle battle_bag bag party title)
             duo_test(${game}_${walk}_256x192 walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=256x192,256x192"
                 -DTWO_FRAME=${bottom_refresh})
         endforeach()
@@ -90,7 +91,7 @@ foreach(game firered emerald)
         # No bottom screen; the canvases changing while the game runs.
         duo_test(${game}_no_bottom no_bottom.cmake -DGAME=${game})
         duo_test(${game}_screens_change screens_change.cmake -DGAME=${game})
-        # A mirrored menu goes out whole (240x160) on a smaller canvas, centred on a larger one.
+        # Full-screen menus (summary, etc.) render natively at the bottom canvas size — never switching to 240x160.
         duo_test(${game}_mirror_frames mirror_frames.cmake -DGAME=${game})
     endif()
 endforeach()

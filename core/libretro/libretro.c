@@ -6,8 +6,8 @@
 
 /* duoboy's libretro entry points. Started from mGBA 0.10.5's src/platform/libretro/libretro.c, with these changes:
  * no core options (the core never asks the frontend for a variable; every value is fixed in code or by the
- * target's compile definitions), GBA only, XRGB8888 only, the in-game save read and written by the core in the
- * frontend's save directory, and no cheats, rumble, sensors, camera, BIOS file or memory maps.
+ * target's compile definitions), GBA only, XRGB8888 only, standard RETRO_MEMORY_SAVE_RAM / SET_MEMORY_MAPS /
+ * SET_GEOMETRY and in-memory ROM loading fallback, and no cheats, rumble, sensors, camera or BIOS file.
  *
  * retro_run is the per-frame flow of spec 6.5, in the old app's order (decision D12): the Gen III frontend
  * (frontend_run.h) is told of changed screens, its controller's requests are applied, the frame runs and is composed, the
@@ -29,8 +29,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-
-#define SAVE_PATH_MAX 1024
 
 /* ---- the two canvases, in game pixels ---- */
 
@@ -79,20 +77,6 @@ static retro_duo_refresh_t g_bottomRefresh;
 static bool g_bottomSent;
 #define BOTTOM_PIXELS g_bottom
 #define BOTTOM_STRIDE BOTTOM_W
-/* A full-screen menu mirrored on a bottom canvas smaller than the game's frame (the Retroid's 213x160): the bottom frame
- * is the game's whole frame, 240x160, which the frontend scales to fit its screen as the old app scaled it (the
- * coordinator's decision on mirrored menus; the core never scales). g_frame as the painter drew it, g_frameOut the one
- * out there; g_frameSent: the last bottom picture that went out was that frame, not the canvas. A canvas that holds the
- * frame gets it centred in a canvas-sized frame as anything else. */
-static uint32_t g_frame[FRONTEND_FRAME_W * FRONTEND_FRAME_H];
-static uint32_t g_frameOut[FRONTEND_FRAME_W * FRONTEND_FRAME_H];
-static bool g_frameSent;
-#define BOTTOM_TAKES_FRAME (BOTTOM_W < FRONTEND_FRAME_W || BOTTOM_H < FRONTEND_FRAME_H)
-#if DUO_SCREENS == DUO_SCREENS_FIXED && (DUO_BOTTOM_W < FRONTEND_FRAME_W || DUO_BOTTOM_H < FRONTEND_FRAME_H)
-/* Such a target would send 240x160 bottom frames while a menu is mirrored, where the rg-sp contract (duo.h's rule 3)
- * has a compiled-in launcher take only frames of the compiled canvas. Agree a second size with rg-sp first. */
-#error "a FIXED two-frame target needs a bottom canvas of at least 240x160 (mirrored menus go out whole)"
-#endif
 #endif
 
 /* The bottom canvas as the Gen III frontend's painter draws it (BOTTOM_W to a row), before it goes out: only a picture
@@ -102,6 +86,9 @@ static uint32_t g_canvas[BOTTOM_MAX_W * BOTTOM_MAX_H];
 /* The canvases the frontend was last told (frontend_screens). */
 static unsigned g_toldTopW, g_toldTopH, g_toldBottomW, g_toldBottomH;
 static bool g_toldBottom;
+
+/* The emitted frame dimensions last announced to the frontend (RETRO_ENVIRONMENT_SET_GEOMETRY). */
+static unsigned g_geomW, g_geomH;
 
 /* What the core measures of itself, logged when the game is unloaded (stats_log): for the target of spec 6.4. */
 static struct {
@@ -187,7 +174,6 @@ RETRO_API void retro_duo_set_screens(unsigned top_w, unsigned top_h, unsigned bo
 		/* A canvas of another shape: black until the next frame paints it, and sent whole then. */
 		memset(g_bottom, 0, (size_t) bottom_w * bottom_h * sizeof(*g_bottom));
 		g_bottomSent = false;
-		g_frameSent = false;
 	}
 }
 #endif
@@ -224,31 +210,82 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info) {
 	info->library_name = "duoboy";
 	info->library_version = DUO_VERSION;
 	info->valid_extensions = "gba";
-	/* The core maps the ROM from its file, so the frontend holds no copy of it. */
-	info->need_fullpath = true;
+	/* Maps from game->path when available to keep resident memory low, and falls back to game->data otherwise. */
+	info->need_fullpath = false;
 	info->block_extract = false;
+}
+
+static unsigned av_max_width(void) {
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
+	return OUT_W;
+#elif DUO_SCREENS == DUO_SCREENS_FIXED
+	return EMU_PICTURE_W < TOP_W ? EMU_PICTURE_W : TOP_W;
+#else
+	return EMU_PICTURE_W;
+#endif
+}
+
+static unsigned av_max_height(void) {
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
+	return OUT_H;
+#else
+	return EMU_PICTURE_H;
+#endif
+}
+
+static void geometry_update(unsigned width, unsigned height) {
+	if (width == g_geomW && height == g_geomH) {
+		return;
+	}
+	g_geomW = width;
+	g_geomH = height;
+	struct retro_game_geometry geometry = {
+		.base_width = width,
+		.base_height = height,
+		.max_width = av_max_width(),
+		.max_height = av_max_height(),
+		.aspect_ratio = (float) width / (float) height,
+	};
+	g_environment(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
+}
+
+static void setup_memory_maps(void) {
+	struct EmuMemoryRegion regions[EMU_MEMORY_MAP_COUNT];
+	size_t count = emu_memory_maps(regions);
+	if (!count) {
+		return;
+	}
+	struct retro_memory_descriptor descs[EMU_MEMORY_MAP_COUNT];
+	memset(descs, 0, sizeof(descs));
+	for (size_t i = 0; i < count; ++i) {
+		descs[i].ptr = regions[i].ptr;
+		descs[i].start = regions[i].start;
+		descs[i].len = regions[i].len;
+		descs[i].select = regions[i].select;
+		descs[i].flags = regions[i].readonly ? RETRO_MEMDESC_CONST : 0;
+	}
+	struct retro_memory_map mmaps = {
+		.descriptors = descs,
+		.num_descriptors = (unsigned) count,
+	};
+	bool achievements = true;
+	g_environment(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &mmaps);
+	g_environment(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
 }
 
 RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info) {
 #if DUO_OUTPUT == DUO_OUTPUT_STACKED
-	info->geometry.base_width = OUT_W;
-	info->geometry.base_height = OUT_H;
-	info->geometry.max_width = OUT_W;
-	info->geometry.max_height = OUT_H;
-	info->geometry.aspect_ratio = (float) OUT_W / (float) OUT_H;
+	unsigned baseW = g_geomW ? g_geomW : OUT_W;
+	unsigned baseH = g_geomH ? g_geomH : OUT_H;
 #else
-	/* The top picture changes size from frame to frame with no SET_GEOMETRY (duo.h's rule 2), up to the widest the
-	 * target makes: a RUNTIME target's top canvas can grow after this call, so it counts as wide enough for any. */
-	info->geometry.base_width = FRAME_W;
-	info->geometry.base_height = FRAME_H;
-#if DUO_SCREENS == DUO_SCREENS_FIXED
-	info->geometry.max_width = EMU_PICTURE_W < TOP_W ? EMU_PICTURE_W : TOP_W;
-#else
-	info->geometry.max_width = EMU_PICTURE_W;
+	unsigned baseW = g_geomW ? g_geomW : FRAME_W;
+	unsigned baseH = g_geomH ? g_geomH : FRAME_H;
 #endif
-	info->geometry.max_height = EMU_PICTURE_H;
-	info->geometry.aspect_ratio = (float) FRAME_W / (float) FRAME_H;
-#endif
+	info->geometry.base_width = baseW;
+	info->geometry.base_height = baseH;
+	info->geometry.max_width = av_max_width();
+	info->geometry.max_height = av_max_height();
+	info->geometry.aspect_ratio = (float) baseW / (float) baseH;
 	info->timing.fps = emu_fps();
 	info->timing.sample_rate = EMU_SAMPLE_RATE;
 }
@@ -265,22 +302,8 @@ RETRO_API void retro_deinit(void) {
 	g_log = NULL;
 }
 
-/* "<save directory>/<the ROM's file name without its extension>.sav" into out; false when it does not fit. */
-static bool save_path(const char* directory, const char* romPath, char out[SAVE_PATH_MAX]) {
-	const char* name = romPath;
-	for (const char* at = romPath; *at; ++at) {
-		if (*at == '/' || *at == '\\') {
-			name = at + 1;
-		}
-	}
-	const char* dot = strrchr(name, '.');
-	int nameLength = dot ? (int) (dot - name) : (int) strlen(name);
-	int length = snprintf(out, SAVE_PATH_MAX, "%s/%.*s.sav", directory, nameLength, name);
-	return length > 0 && length < SAVE_PATH_MAX;
-}
-
 RETRO_API bool retro_load_game(const struct retro_game_info* game) {
-	if (!game || !game->path) {
+	if (!game || ((!game->path || !*game->path) && (!game->data || !game->size))) {
 		return false;
 	}
 	enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -289,17 +312,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 
-	char savePath[SAVE_PATH_MAX];
-	const char* saveDirectory = NULL;
-	bool saved = g_environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saveDirectory) && saveDirectory && *saveDirectory;
-	if (!saved) {
-		log_emu(RETRO_LOG_WARN, "the frontend gives no save directory: the in-game save will not be kept");
-	} else if (!save_path(saveDirectory, game->path, savePath)) {
-		log_emu(RETRO_LOG_ERROR, "the save path is too long");
-		return false;
-	}
-	if (!emu_load(game->path, saved ? savePath : NULL)) {
-		log_emu(RETRO_LOG_ERROR, "cannot open the ROM or its save, or it is not a GBA ROM");
+	if (!emu_load(game->path, game->data, game->size)) {
+		log_emu(RETRO_LOG_ERROR, "cannot open the ROM, or it is not a GBA ROM");
 		return false;
 	}
 
@@ -322,12 +336,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 	memset(g_out, 0, sizeof(g_out));
 	g_stackedW = 0;
 	g_stackedH = 0;
+	g_geomW = OUT_W;
+	g_geomH = OUT_H;
 #else
 	memset(g_bottom, 0, (size_t) BOTTOM_W * BOTTOM_H * sizeof(*g_bottom));
 	g_bottomSent = false;
-	g_frameSent = false;
+	g_geomW = FRAME_W;
+	g_geomH = FRAME_H;
 #endif
 	memset(&g_stats, 0, sizeof(g_stats));
+	setup_memory_maps();
 
 	/* The game's frontend, started with the canvases as they are now (everything it needs is allocated here). */
 	g_toldTopW = TOP_W;
@@ -361,12 +379,15 @@ RETRO_API void retro_unload_game(void) {
 	stats_log();
 	frontend_unload();
 	emu_unload();
+	g_geomW = 0;
+	g_geomH = 0;
 }
 
 /* The Gen III frontend adds nothing to a reset (nor to a state: retro_unserialize): it reads the game's memory again
  * on the next frames, as the old app's did. */
 RETRO_API void retro_reset(void) {
 	emu_reset();
+	setup_memory_maps();
 }
 
 static uint16_t read_keys(void) {
@@ -390,15 +411,9 @@ static uint16_t read_keys(void) {
  * bottom frame. */
 static bool paint_bottom(void) {
 	double from = now_ms();
-#if DUO_OUTPUT == DUO_OUTPUT_TWO_FRAME
-	enum frontend_painted painted = frontend_paint(g_canvas, BOTTOM_W, BOTTOM_H, BOTTOM_TAKES_FRAME ? g_frame : NULL);
-#else
-	/* One frame of one size: a mirrored menu is cut to the canvas (a limit of this test-only output). */
-	enum frontend_painted painted = frontend_paint(g_canvas, BOTTOM_W, BOTTOM_H, NULL);
-#endif
-	bool drawn = painted != FRONTEND_PAINTED_NOTHING;
+	bool drawn = frontend_paint(g_canvas, BOTTOM_W, BOTTOM_H);
 	bool changed = false;
-	if (painted == FRONTEND_PAINTED_CANVAS) {
+	if (drawn) {
 		size_t rowBytes = (size_t) BOTTOM_W * sizeof(uint32_t);
 		for (unsigned y = 0; y < BOTTOM_H; ++y) {
 			const uint32_t* row = g_canvas + (size_t) y * BOTTOM_W;
@@ -408,17 +423,6 @@ static bool paint_bottom(void) {
 				changed = true;
 			}
 		}
-#if DUO_OUTPUT == DUO_OUTPUT_TWO_FRAME
-		/* back from the frame: the canvas goes out, whether or not it is the one that went before the frame */
-		changed = changed || g_frameSent;
-		g_frameSent = false;
-	} else if (painted == FRONTEND_PAINTED_FRAME) {
-		changed = !g_frameSent || memcmp(g_frameOut, g_frame, sizeof(g_frame)) != 0;
-		if (changed) {
-			memcpy(g_frameOut, g_frame, sizeof(g_frame));
-		}
-		g_frameSent = true;
-#endif
 	}
 	double took = now_ms() - from;
 	++g_stats.paints;
@@ -494,24 +498,20 @@ RETRO_API void retro_run(void) {
 		top += width;
 		to += OUT_W;
 	}
+	geometry_update(OUT_W, OUT_H);
 	g_video(g_out, OUT_W, OUT_H, OUT_W * sizeof(*g_out));
 #else
 	if (bottom) {
 		/* 5. The bottom canvas, painted by the frontend. */
 		bool changed = paint_bottom();
 
-		/* 6. The bottom frame, or NULL for the picture the frontend already has, before the top frame: the canvas, or
-		 * while a mirrored menu goes out whole, the game's 240x160 frame. A frame of the other size than the last one is
-		 * never NULL (changed says so). */
+		/* 6. The bottom frame, or NULL for the picture the frontend already has, before the top frame: always
+		 * the bottom canvas at BOTTOM_W x BOTTOM_H (every menu is rebuilt natively on the canvas). */
 		bool send = changed || !g_bottomSent;
-		if (g_frameSent) {
-			g_bottomRefresh(send ? g_frameOut : NULL, FRONTEND_FRAME_W, FRONTEND_FRAME_H,
-			                FRONTEND_FRAME_W * sizeof(*g_frameOut));
-		} else {
-			g_bottomRefresh(send ? g_bottom : NULL, BOTTOM_W, BOTTOM_H, BOTTOM_W * sizeof(*g_bottom));
-		}
+		g_bottomRefresh(send ? g_bottom : NULL, BOTTOM_W, BOTTOM_H, BOTTOM_W * sizeof(*g_bottom));
 		g_bottomSent = true;
 	}
+	geometry_update(shown, height);
 	g_video(top, shown, height, width * sizeof(*top));
 #endif
 
@@ -540,15 +540,18 @@ RETRO_API bool retro_unserialize(const void* data, size_t size) {
 	return emu_state_load(data, size);
 }
 
-/* The core keeps the in-game save itself (retro_load_game), so there is no save memory for the frontend to write
- * a second copy from. */
+/* In-game save RAM exposed to the frontend (RETRO_MEMORY_SAVE_RAM); the frontend owns reading and writing .sav/.srm. */
 RETRO_API void* retro_get_memory_data(unsigned id) {
-	(void) id;
+	if (id == RETRO_MEMORY_SAVE_RAM) {
+		return emu_save_data();
+	}
 	return NULL;
 }
 
 RETRO_API size_t retro_get_memory_size(unsigned id) {
-	(void) id;
+	if (id == RETRO_MEMORY_SAVE_RAM) {
+		return emu_save_size();
+	}
 	return 0;
 }
 

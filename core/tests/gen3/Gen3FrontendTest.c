@@ -33,3 +33,55 @@ TEST(aNarrowerTopShowsTheSceneAlone) {
 	struct GbaSize wide = topCanvas(1920, 1080);
 	ASSERT_NULL(Gen3Frontend_widenFor(NULL, &wide)); // Ruby / Sapphire: never widened
 }
+
+static void write_u32_le(uint8_t* dst, uint32_t v) {
+	dst[0] = (uint8_t) (v & 0xFF);
+	dst[1] = (uint8_t) ((v >> 8) & 0xFF);
+	dst[2] = (uint8_t) ((v >> 16) & 0xFF);
+	dst[3] = (uint8_t) ((v >> 24) & 0xFF);
+}
+
+TEST(titleTopModeDetectsTitleAndMainMenuCallbacks) {
+	struct T_Capture* cap = t_capture_blank();
+	struct Gen3Battle battle = { 0 };
+
+	/* FireRed 1.1 & LeafGreen 1.1 */
+	const char* frlgCodes[2] = { "BPRE", "BPGE" };
+	for (int i = 0; i < 2; ++i) {
+		battle.game = Gen3Game_detect(frlgCodes[i], 1);
+		ASSERT_NOT_NULL(battle.game);
+		uint8_t* cb2 = cap->bytes + T_SNAPSHOT_OFF_IWRAM + (battle.game->gMain - 0x03000000) + 4;
+		write_u32_le(cb2, 0x080EC9E9u); /* boot intro */
+		ASSERT_EQ_INT(TitleTop_NONE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(cb2, 0x08078929u); /* CB2_InitTitleScreen */
+		ASSERT_EQ_INT(TitleTop_FRLG_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(cb2, 0x08078BB1u); /* title MainCB2 */
+		ASSERT_EQ_INT(TitleTop_FRLG_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(cb2, 0x0800C315u); /* CB2_InitMainMenu */
+		ASSERT_EQ_INT(TitleTop_MAIN_MENU_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(cb2, 0x0800C2E9u); /* MainCB2_MainMenu */
+		ASSERT_EQ_INT(TitleTop_MAIN_MENU_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	}
+
+	/* Emerald */
+	battle.game = Gen3Game_detect("BPEE", 0);
+	ASSERT_NOT_NULL(battle.game);
+	uint8_t* emCb2 = cap->bytes + T_SNAPSHOT_OFF_IWRAM + (battle.game->gMain - 0x03000000) + 4;
+	write_u32_le(emCb2, 0x0816CC01u); /* boot intro */
+	ASSERT_EQ_INT(TitleTop_NONE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	write_u32_le(emCb2, 0x080AA7A5u); /* CB2_InitTitleScreen */
+	ASSERT_EQ_INT(TitleTop_EMERALD_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	write_u32_le(emCb2, 0x080AAB2Du); /* title MainCB2 */
+	ASSERT_EQ_INT(TitleTop_EMERALD_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	write_u32_le(emCb2, 0x080AAEB9u); /* CB2_GoToMainMenu */
+	ASSERT_EQ_INT(TitleTop_EMERALD_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	write_u32_le(emCb2, 0x0802F6DDu); /* CB2_InitMainMenu */
+	ASSERT_EQ_INT(TitleTop_MAIN_MENU_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	write_u32_le(emCb2, 0x0802F6B1u); /* MainCB2_MainMenu */
+	ASSERT_EQ_INT(TitleTop_MAIN_MENU_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+
+	/* Ruby / Sapphire: not widened */
+	battle.game = Gen3Game_detect("AXVE", 2);
+	ASSERT_NOT_NULL(battle.game);
+	ASSERT_EQ_INT(TitleTop_NONE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+}

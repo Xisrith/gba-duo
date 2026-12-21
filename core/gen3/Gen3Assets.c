@@ -23,7 +23,8 @@
 			FontAddress(2, (fontsAt) + 0x14400, (fontsAt) + 0x1C400, 64),  /* normal */ \
 		}, \
 		.fontsSize = 3, \
-		.battleMenuText = (menu), .ppText = (menu) + 0x41, .typeText = (menu) + 0x45, .dynamicColorsText = (menu) + 0x4B, \
+		.battleMenuText = (menu), .yesNoText = (menu) + 0x6C, .ppText = (menu) + 0x41, .typeText = (menu) + 0x45, \
+		.dynamicColorsText = (menu) + 0x4B, \
 		.typeNames = (typeNames_), .ppPalette = 0x08D2FBB4, .userFrames = (frames), .userFrameCount = 10, \
 		.windowTextPalette = 0, .hasWindowTextPalette = false, .textPrinters = 0x02020034, .saveBlock2Ptr = 0x0300500C, \
 		.typeWindow = 8, \
@@ -31,6 +32,7 @@
 		.levelUpGainSpaced = true, \
 		.partyBgTiles = (partyBg), .partyBgPalette = (partyBg) + 0x2C8, .slotWideNoHp = (slots), \
 		.menuInfoTiles = (menuInfo), .menuInfoPalette = (menuInfo) - 0x20, .menuInfoIcons = (menuInfoIcons_), \
+		.moveTypesTiles = 0, .moveTypesPalette = 0, .moveTypesPalNums = 0, .hasMoveTypes = false, \
 	}
 
 /* frlg(fontsAt, menu, typeNames, frames, templates, texts, fontInfos, statNames, plus, partyBg, slots, menuInfo,
@@ -53,7 +55,7 @@ const struct Gen3UiAddresses Gen3UiAddresses_EMERALD = {
 		FontAddress(7, 0x0863BEE4, 0x08643EE4, 64), /* narrow */
 	},
 	.fontsSize = 3,
-	.battleMenuText = 0x085CCA3A, .ppText = 0x085CCA6F, .typeText = 0x085CCA73, .dynamicColorsText = 0x085CCA8A,
+	.battleMenuText = 0x085CCA3A, .yesNoText = 0x085CCABB, .ppText = 0x085CCA6F, .typeText = 0x085CCA73, .dynamicColorsText = 0x085CCA8A,
 	.typeNames = 0x0831AE38, .ppPalette = 0x08D85620, .userFrames = 0x0851021C, .userFrameCount = 20,
 	.windowTextPalette = 0x08D85600, .hasWindowTextPalette = true, .textPrinters = 0x020201B0,
 	.saveBlock2Ptr = 0x03005D90, .typeWindow = 10,
@@ -61,6 +63,8 @@ const struct Gen3UiAddresses Gen3UiAddresses_EMERALD = {
 	.levelUpGainSpaced = false,
 	.partyBgTiles = 0x08D967EC, .partyBgPalette = 0x08D96AB4, .slotWideNoHp = 0x08615A4A,
 	.menuInfoTiles = 0x08DC4378, .menuInfoPalette = 0x08DC4338, .menuInfoIcons = 0x0860F0D4,
+	.moveTypesTiles = 0x08D971B0, .moveTypesPalette = 0x08D97B84, .moveTypesPalNums = 0x0861CFDC,
+	.hasMoveTypes = true,
 };
 
 /* ---- Gen3Font ---- */
@@ -94,6 +98,9 @@ int32_t Gen3Font_pixel(const struct Gen3Font* font, int32_t glyph, int32_t x, in
 #define MENU_INFO_BYTES 0x2000
 /** sMenuInfoIcons' first 24 entries: a ball, the 18 types, TYPE, POWER, ACCURACY, PP, EFFECT (FR, LG, Emerald alike). */
 #define MENU_INFO_ICONS Gen3Assets_MENU_INFO_ICONS
+#define MOVE_TYPES_BYTES (Gen3Assets_TYPES * 256)
+#define MOVE_TYPE_PALETTES Gen3Assets_MOVE_TYPE_PALETTES
+#define MOVE_TYPE_PAL_BASE 13
 
 const struct Gen3Font* Gen3Assets_fontsGet(const struct Gen3Assets* assets, int32_t id) {
 	for (int32_t i = 0; i < assets->fontsSize; ++i) {
@@ -142,6 +149,7 @@ void Gen3Assets_free(struct Gen3Assets* assets) {
 	}
 	free((void*) assets->tiles.data);
 	free((void*) assets->partyBgTiles.data);
+	free((void*) assets->moveTypesTiles.data);
 	free(assets);
 }
 
@@ -251,8 +259,9 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 	}
 
 	/* return Gen3Assets(...): the arguments in their order */
-	if (!string(mem, a->battleMenuText, 64, &r->battleMenu) || !string(mem, a->ppText, 64, &r->ppLabel) ||
-	    !string(mem, a->typeText, 64, &r->typeLabel) || !string(mem, a->dynamicColorsText, 64, &r->dynamicColors)) {
+	if (!string(mem, a->battleMenuText, 64, &r->battleMenu) || !string(mem, a->yesNoText, 64, &r->yesNoChoice) ||
+	    !string(mem, a->ppText, 64, &r->ppLabel) || !string(mem, a->typeText, 64, &r->typeLabel) ||
+	    !string(mem, a->dynamicColorsText, 64, &r->dynamicColors)) {
 		goto null;
 	}
 	if (!(b = gen3_rom_bytes(mem, a->typeNames, 18 * 7))) {
@@ -319,11 +328,36 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 		r->menuInfoIcons[i][1] = b[i * 4 + 1] & 0xFF;
 		r->menuInfoIcons[i][2] = (b[i * 4 + 2] & 0xFF) | ((b[i * 4 + 3] & 0xFF) << 8);
 	}
+	if (a->hasMoveTypes) {
+		unpacked = lz(mem, a->moveTypesTiles, 0x1000, &size);
+		r->moveTypesTiles = (struct ByteArray) { unpacked, size };
+		if (!unpacked || size < MOVE_TYPES_BYTES) {
+			goto null;
+		}
+		unpacked = lz(mem, a->moveTypesPalette, 0x100, &size);
+		if (!unpacked || size < MOVE_TYPE_PALETTES * 32) {
+			goto null;
+		}
+		colors(unpacked, MOVE_TYPE_PALETTES * 16, r->moveTypesPalette);
+		free(unpacked);
+		unpacked = NULL;
+		if (!(b = gen3_rom_bytes(mem, a->moveTypesPalNums, Gen3Assets_TYPES))) {
+			goto null;
+		}
+		for (int32_t t = 0; t < Gen3Assets_TYPES; ++t) {
+			int32_t bank = (b[t] & 0xFF) - MOVE_TYPE_PAL_BASE;
+			if (bank < 0 || bank >= MOVE_TYPE_PALETTES) {
+				goto null;
+			}
+			r->moveTypesPalBank[t] = bank;
+		}
+		r->hasMoveTypes = true;
+	}
 	return r;
 
 null:
-	/* unpacked is either NULL, already r's (tiles, partyBgTiles) or a temporary of this function */
-	if (unpacked != r->tiles.data && unpacked != r->partyBgTiles.data) {
+	/* unpacked is either NULL, already r's (tiles, partyBgTiles, moveTypesTiles) or a temporary of this function */
+	if (unpacked != r->tiles.data && unpacked != r->partyBgTiles.data && unpacked != r->moveTypesTiles.data) {
 		free(unpacked);
 	}
 	Gen3Assets_free(r);

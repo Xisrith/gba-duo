@@ -50,6 +50,9 @@ struct BattleButtons {
 	/** FIGHT, BAG, POKéMON, RUN: the battle menu's string cut at its line break and its CLEAR_TO codes. */
 	struct BattleButtonsLabel labels[BattleButtons_LABELS_MAX];
 	int32_t labelsSize;
+	/** Yes, No: gText_BattleYesNoChoice cut at its line break. */
+	struct BattleButtonsLabel yesNoLabels[2];
+	int32_t yesNoLabelsSize;
 };
 
 /* The constructor. assets and what moves stands for stay the caller's, for as long as the buttons are used. */
@@ -59,6 +62,10 @@ void BattleButtons_init(struct BattleButtons* buttons, const struct Gen3Assets* 
 /** Command [command] (0 FIGHT, 1 BAG, 2 POKéMON, 3 RUN) in [box], [chosen] when the game's cursor is on it. */
 void BattleButtons_command(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
                            int32_t command, bool chosen);
+
+/** Battle Yes/No choice [choice] (0 YES, 1 NO) in [box], [chosen] when the game's cursor is on it. */
+void BattleButtons_yesNo(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
+                         int32_t choice, bool chosen);
 
 /**
  * Move [i] of [state] in [box]: its name, and under it its type icon, "PP" and the PP left and maximum (in the game's
@@ -71,5 +78,7 @@ void BattleButtons_move(const struct BattleButtons* buttons, uint32_t* out, int3
 int32_t BattleButtons_moveWidth(const struct BattleButtons* buttons, int32_t id);
 
 int32_t BattleButtons_labelWidth(const struct BattleButtons* buttons, int32_t command);
+
+int32_t BattleButtons_yesNoLabelWidth(const struct BattleButtons* buttons, int32_t choice);
 
 #endif

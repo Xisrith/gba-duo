@@ -18,6 +18,10 @@
 #define SLOT_COLUMNS 18
 #define SLOT_MIDDLE 8
 #define SHEET_TILES 16
+#define MOVE_TYPE_WIDTH 32
+#define MOVE_TYPE_HEIGHT 16
+#define MOVE_TYPE_TILES_X 4
+#define MOVE_TYPE_TILES (MOVE_TYPE_TILES_X * 2)
 /** The box's text colours, as the party menu prints a Pokémon's name into it. */
 #define INK 3
 #define INK_SHADOW 2
@@ -49,26 +53,13 @@ static int32_t at(struct ByteArray t, int32_t i) {
 
 static void boxPalette(const struct Gen3Assets* assets, bool selected, uint32_t out[16]);
 
-void BattleButtons_init(struct BattleButtons* buttons, const struct Gen3Assets* assets, BattleMoveNames moveNames,
-                        BattleMoveType moveType, const void* moves) {
-	buttons->assets = assets;
-	buttons->moveNames = moveNames;
-	buttons->moveType = moveType;
-	buttons->moves = moves;
-	const struct Gen3Font* font = Gen3Assets_fontsGet(assets, assets->normalFont);
-	buttons->font = font ? font : &assets->fonts[0].value;
-	buttons->spacing = assets->texts[WIN_ACTION_MENU].letterSpacing;
-	boxPalette(assets, false, buttons->normal);
-	boxPalette(assets, true, buttons->selected);
-
-	/* labels = run { ... }: out.filter { it.isNotEmpty() }, each label kept as it is added if it is not empty */
-	struct ByteArray s = assets->battleMenu;
+static int32_t parseLabels(struct ByteArray s, struct BattleButtonsLabel* out, int32_t max) {
 	struct BattleButtonsLabel cur = { { 0 }, 0 };
-	buttons->labelsSize = 0;
+	int32_t count = 0;
 #define OUT_ADD_CUR() \
 	do { \
-		if (cur.size > 0 && buttons->labelsSize < BattleButtons_LABELS_MAX) { \
-			buttons->labels[buttons->labelsSize++] = cur; \
+		if (cur.size > 0 && count < max) { \
+			out[count++] = cur; \
 		} \
 		cur.size = 0; \
 	} while (0)
@@ -98,6 +89,23 @@ void BattleButtons_init(struct BattleButtons* buttons, const struct Gen3Assets* 
 	}
 	OUT_ADD_CUR();
 #undef OUT_ADD_CUR
+	return count;
+}
+
+void BattleButtons_init(struct BattleButtons* buttons, const struct Gen3Assets* assets, BattleMoveNames moveNames,
+                        BattleMoveType moveType, const void* moves) {
+	buttons->assets = assets;
+	buttons->moveNames = moveNames;
+	buttons->moveType = moveType;
+	buttons->moves = moves;
+	const struct Gen3Font* font = Gen3Assets_fontsGet(assets, assets->normalFont);
+	buttons->font = font ? font : &assets->fonts[0].value;
+	buttons->spacing = assets->texts[WIN_ACTION_MENU].letterSpacing;
+	boxPalette(assets, false, buttons->normal);
+	boxPalette(assets, true, buttons->selected);
+
+	buttons->labelsSize = parseLabels(assets->battleMenu, buttons->labels, BattleButtons_LABELS_MAX);
+	buttons->yesNoLabelsSize = parseLabels(assets->yesNoChoice, buttons->yesNoLabels, 2);
 }
 
 static struct ByteArray label(const struct BattleButtons* buttons, int32_t command) {
@@ -106,6 +114,13 @@ static struct ByteArray label(const struct BattleButtons* buttons, int32_t comma
 		return (struct ByteArray) { NULL, 0 };
 	}
 	return (struct ByteArray) { buttons->labels[command].data, buttons->labels[command].size };
+}
+
+static struct ByteArray yesNoLabel(const struct BattleButtons* buttons, int32_t choice) {
+	if (choice < 0 || choice >= buttons->yesNoLabelsSize) {
+		return (struct ByteArray) { NULL, 0 };
+	}
+	return (struct ByteArray) { buttons->yesNoLabels[choice].data, buttons->yesNoLabels[choice].size };
 }
 
 static void slotBox(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
@@ -117,13 +132,22 @@ static int32_t typeIcon(const struct BattleButtons* buttons, uint32_t* out, int3
                         int32_t type, int32_t x0, int32_t y0);
 static void typeIconSize(const struct BattleButtons* buttons, int32_t type, int32_t* width, int32_t* height);
 
-void BattleButtons_command(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
-                           int32_t command, bool chosen) {
+static void drawLabelButton(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
+                            struct ByteArray l, bool chosen) {
 	const uint32_t* pal = chosen ? buttons->selected : buttons->normal;
 	slotBox(buttons, out, width, box, pal);
-	struct ByteArray l = label(buttons, command);
 	text(buttons, out, width, box, l, box->left + (Box_width(box) - textWidth(buttons, l)) / 2,
 	     box->top + (Box_height(box) - LINE) / 2 - 1, pal[INK], pal[INK_SHADOW]);
+}
+
+void BattleButtons_command(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
+                           int32_t command, bool chosen) {
+	drawLabelButton(buttons, out, width, box, label(buttons, command), chosen);
+}
+
+void BattleButtons_yesNo(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
+                         int32_t choice, bool chosen) {
+	drawLabelButton(buttons, out, width, box, yesNoLabel(buttons, choice), chosen);
 }
 
 /* number2(a) + listOf(SLASH) + number2(b), into out (5 bytes) */
@@ -173,6 +197,10 @@ int32_t BattleButtons_labelWidth(const struct BattleButtons* buttons, int32_t co
 	return textWidth(buttons, label(buttons, command));
 }
 
+int32_t BattleButtons_yesNoLabelWidth(const struct BattleButtons* buttons, int32_t choice) {
+	return textWidth(buttons, yesNoLabel(buttons, choice));
+}
+
 static void boxPalette(const struct Gen3Assets* assets, bool selected, uint32_t out[16]) {
 	const int32_t* buf = assets->partyBgPalette;
 	int32_t p[16];
@@ -205,9 +233,13 @@ static void slotBox(const struct BattleButtons* buttons, uint32_t* out, int32_t 
 			int32_t row = ty == 0 ? 0 : ty == down - 1 ? 2 : 1;
 			int32_t px = tx == across - 1 ? box->right - 8 : box->left + tx * 8;
 			int32_t py = ty == down - 1 ? box->bottom - 8 : box->top + ty * 8;
+			int32_t xMax = tx < across - 1 ? box->right - 8 : box->right;
 			int32_t tile = assets->slotWideNoHp[row * SLOT_COLUMNS + col];
 			for (int32_t y = 0; y < 8; ++y) {
 				for (int32_t x = 0; x < 8; ++x) {
+					if (px + x >= xMax) {
+						continue;
+					}
 					int32_t o = tile * 32 + y * 4 + x / 2;
 					if (o >= assets->partyBgTiles.size) {
 						continue;
@@ -230,6 +262,12 @@ static const int32_t* icon(const struct BattleButtons* buttons, int32_t type) {
 
 /* C: the Pair into width and height; (0, 0) for none. */
 static void typeIconSize(const struct BattleButtons* buttons, int32_t type, int32_t* width, int32_t* height) {
+	if (buttons->assets->hasMoveTypes) {
+		bool ok = type >= 0 && type < Gen3Assets_TYPES;
+		*width = ok ? MOVE_TYPE_WIDTH : 0;
+		*height = ok ? MOVE_TYPE_HEIGHT : 0;
+		return;
+	}
 	const int32_t* it = icon(buttons, type);
 	*width = it ? it[0] : 0;
 	*height = it ? it[1] : 0;
@@ -238,6 +276,29 @@ static void typeIconSize(const struct BattleButtons* buttons, int32_t type, int3
 static int32_t typeIcon(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
                         int32_t type, int32_t x0, int32_t y0) {
 	const struct Gen3Assets* assets = buttons->assets;
+	if (assets->hasMoveTypes) {
+		if (type < 0 || type >= Gen3Assets_TYPES) {
+			return 0;
+		}
+		const int32_t* pal = assets->moveTypesPalette + assets->moveTypesPalBank[type] * 16;
+		/* gMoveTypes_Gfx is 32x16 with transparent rows 0 and 15 (14px ink in rows 1..14); shift up 1px so its top
+		 * border aligns with the 12px menuInfo badge and sits centered beside PP. */
+		int32_t top = y0 - 1;
+		for (int32_t y = 0; y < MOVE_TYPE_HEIGHT; ++y) {
+			for (int32_t x = 0; x < MOVE_TYPE_WIDTH; ++x) {
+				int32_t t = type * MOVE_TYPE_TILES + (y / 8) * MOVE_TYPE_TILES_X + x / 8;
+				int32_t o = t * 32 + (y % 8) * 4 + (x % 8) / 2;
+				if (o >= assets->moveTypesTiles.size) {
+					continue;
+				}
+				int32_t c = kt_shr((int8_t) assets->moveTypesTiles.data[o], 4 * (x & 1)) & 0xF;
+				if (c != 0) {
+					put(out, width, box, x0 + x, top + y, rgb(pal[c]));
+				}
+			}
+		}
+		return MOVE_TYPE_WIDTH;
+	}
 	const int32_t* ic = icon(buttons, type);
 	if (!ic) {
 		return 0;

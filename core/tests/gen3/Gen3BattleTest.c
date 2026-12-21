@@ -248,6 +248,123 @@ TEST(aMessageWhileTheControllerIsBusyElsewhere) {
 	freeBattle();
 }
 
+TEST(battleYesNoPromptAndTopHold) {
+	setUp();
+	inBattle();
+	const struct Gen3LevelUp* lu = game->levelUp;
+	/* Place synthetic battle script bytes in the fake ROM at a free offset before moveNames:
+	 *   +0: 0x3A (waitstate), +1..+6: 0x2E <4-byte addr> 0x00 (setbyte), +7: 0x67 (yesnobox)
+	 *   +8: 0xF3 (trygivecaughtmonnick), +9: 0x5A (yesnoboxlearnmove), +10: 0x5B (yesnoboxstoplearningmove),
+	 *   +11: 0x00 (other opcode) */
+	int64_t scriptBase = 0x08001000;
+	romPut(scriptBase + 0, 0x3A);
+	romPut(scriptBase + 1, 0x2E);
+	romPut(scriptBase + 7, 0x67);
+	romPut(scriptBase + 8, 0xF3);
+	romPut(scriptBase + 9, 0x5A);
+	romPut(scriptBase + 10, 0x5B);
+	romPut(scriptBase + 11, 0x00);
+
+	/* While printstring is still printing before waitstate/setbyte -> yesnobox: mode is MESSAGE, top already holds. */
+	put32(lu->scriptInstr, scriptBase + 0);
+	assertMessage();
+	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+	put32(lu->scriptInstr, scriptBase + 1);
+	assertMessage();
+	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+
+	/* Cmd_yesnobox (0x67): state 0 holds top (still MESSAGE); state 1 activates YES_NO with cursor 0/1. */
+	put32(lu->scriptInstr, scriptBase + 7);
+	put8(game->battleCommunication, 0);
+	assertMessage();
+	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+	put8(game->battleCommunication, 1);
+	put8(game->battleCommunication + 1, 0);
+	struct BattleView v;
+	ASSERT_TRUE(Gen3Battle_read(battle, &snap->mem, &v));
+	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(v.mode));
+	ASSERT_EQ_INT(0, v.yesNoCursor);
+	struct BandState bs;
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(bs.mode));
+	ASSERT_EQ_INT(0, bs.yesNoCursor);
+	ASSERT_EQ_INT(bs.textSize, bs.printed);
+	put8(game->battleCommunication + 1, 1);
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_INT(1, bs.yesNoCursor);
+
+	/* Cmd_trygivecaughtmonnick (0xF3): active at state 1, inactive at state 2/4. */
+	put32(lu->scriptInstr, scriptBase + 8);
+	put8(game->battleCommunication, 1);
+	enum BattleMode mode;
+	ASSERT_TRUE(Gen3Battle_mode(battle, &snap->mem, &mode));
+	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(mode));
+	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+	put8(game->battleCommunication, 4);
+	assertMessage();
+	ASSERT_FALSE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+
+	/* Cmd_yesnoboxlearnmove (0x5A) and Cmd_yesnoboxstoplearningmove (0x5B) use gBattleScripting.learnMoveState (+0x1F). */
+	put32(lu->scriptInstr, scriptBase + 9);
+	put8(lu->battleScripting + 0x1F, 1);
+	ASSERT_TRUE(Gen3Battle_mode(battle, &snap->mem, &mode));
+	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(mode));
+	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+	put8(lu->battleScripting + 0x1F, 2);
+	assertMessage();
+	ASSERT_FALSE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+	put8(lu->battleScripting + 0x1F, 4);
+	assertMessage();
+	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+
+	put32(lu->scriptInstr, scriptBase + 10);
+	put8(lu->battleScripting + 0x1F, 1);
+	ASSERT_TRUE(Gen3Battle_mode(battle, &snap->mem, &mode));
+	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(mode));
+
+	/* Unrelated opcode: neither YES_NO nor top hold. */
+	put32(lu->scriptInstr, scriptBase + 11);
+	assertMessage();
+	ASSERT_FALSE(Gen3Battle_yesNoPopup(battle, &snap->mem));
+	freeBattle();
+}
+
+TEST(oakTutorialMessageTracksWindow24Printer) {
+	setUp();
+	inBattle();
+	put32(game->execFlags, 0);
+	/* Put a 32-byte message in gDisplayedStringBattle while sTextPrinters[0] stays frozen at +15
+	 * (left over from "Go! BULBASAUR!") and sTextPrinters[24] (B_WIN_OAK_OLD_MAN) actively prints. */
+	for (int32_t i = 0; i < 32; ++i) {
+		put8(game->battleText + i, 0xBB);
+	}
+	put8(game->battleText + 32, 0xFF);
+	int64_t p0 = game->ui->textPrinters;
+	int64_t p24 = p0 + 24 * 0x24;
+	put32(p0, game->battleText + 15);
+	put8(p0 + 0x04, 0);
+	put8(p0 + 0x1B, 0);
+	put32(p24, game->battleText + 9);
+	put8(p24 + 0x04, 24);
+	put8(p24 + 0x1B, 1);
+
+	struct BandState bs;
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_INT(9, bs.printed);
+
+	/* Advances through the tutorial message even though sTextPrinters[0] never moves. */
+	put32(p24, game->battleText + 28);
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_INT(28, bs.printed);
+
+	/* Once sTextPrinters[24] finishes (active=0, currentChar=end+1), full message stays shown. */
+	put32(p24, game->battleText + 33);
+	put8(p24 + 0x1B, 0);
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_INT(32, bs.printed);
+	freeBattle();
+}
+
 TEST(typeChartCombinesBothTypes) {
 	ASSERT_EQ_INT(16, TypeChart_multiplier(11, 10, 5)); // water on fire/rock: x4
 	ASSERT_EQ_INT(0, TypeChart_multiplier(0, 7, 7));    // normal on ghost: no effect

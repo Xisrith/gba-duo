@@ -59,4 +59,20 @@ bool battle_top_ready(void);
 void battle_top_compose(const struct BattleTopLook* look, const color_t* frame, unsigned stride, color_t* out,
                         color_t bgAlpha);
 
+/** Widened title sequence / Main Menu mode (284x160: full 160-row frame centred with +22px side margins). */
+enum TitleTopMode {
+    TITLE_TOP_NONE = 0,
+    TITLE_TOP_FRLG = 1,
+    TITLE_TOP_EMERALD = 2,
+    TITLE_TOP_MAIN_MENU = 3,
+    TITLE_TOP_EDGE_EXTEND = 4,
+};
+
+/**
+ * The widened title screen or Main Menu of the last frame into [out] (BATTLE_TOP_W x BATTLE_TOP_H): [frame]
+ * (240x160, [stride] pixels a row) in the middle, and the +22px left/right margins filled from the live scanline
+ * registers, VRAM, OAM and palette RAM. Display only: game memory is never written.
+ */
+void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned stride, color_t* out, color_t bgAlpha);
+
 #endif

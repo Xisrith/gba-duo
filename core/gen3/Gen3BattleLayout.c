@@ -86,11 +86,10 @@ int32_t WindowDraw_insideBottom(const struct WindowDraw* d) {
 #define HEIGHT Gen3BattleLayout_HEIGHT
 #define MARGIN Gen3BattleLayout_MARGIN
 #define GAP Gen3BattleLayout_GAP
-#define TEXT_ROWS Gen3BattleLayout_TEXT_ROWS
 
 struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows) {
-	const struct BandWindow* w = &windows->messageAlone;
-	return (struct Box) { MARGIN, MARGIN, WIDTH - MARGIN, MARGIN + w->borderTop + TEXT_ROWS + w->borderBottom };
+	(void) windows;
+	return (struct Box) { MARGIN, MARGIN, WIDTH - MARGIN, MARGIN + BandWindow_BAND_ROWS };
 }
 
 struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows) {
@@ -105,6 +104,15 @@ void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[
 		int32_t x = area.left + (i & 1) * (w + GAP);
 		int32_t y = area.top + (i >> 1) * (h + GAP);
 		out[i] = (struct Box) { x, y, x + w, y + h };
+	}
+}
+
+void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]) {
+	struct Box area = Gen3BattleLayout_lowerArea(windows);
+	int32_t h = (Box_height(&area) - GAP) / 2;
+	for (int32_t i = 0; i < 2; ++i) {
+		int32_t y = area.top + i * (h + GAP);
+		out[i] = (struct Box) { area.left, y, area.right, y + h };
 	}
 }
 
@@ -131,6 +139,7 @@ int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* 
 		return 2;
 	case BattleMode_MESSAGE:
 	case BattleMode_LEVEL_UP:
+	case BattleMode_YES_NO:
 		break;
 	}
 	out[0] = top(&windows->messageAlone, split);

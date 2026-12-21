@@ -145,8 +145,8 @@ bool PartyReader_read(const struct PartyReader* r, const struct Gen3Mem* snapsho
 
 /**
  * The overworld's idle party (outside the battle scene, with at least one Pokémon): the six slots as the party menu
- * draws them, with no cursor (every ball closed, every icon at rest), no message box and no CANCEL. Null when it
- * doesn't apply, or where a Pokémon fails its checksum (see [read]).
+ * draws them, with no cursor (every ball closed, icons animated at HP-based speeds synced to the frame counter), no
+ * message box and no CANCEL. Null when it doesn't apply, or where a Pokémon fails its checksum (see [read]).
  * C: acceptTorn has no default (the Kotlin's: false); false for null, else true and the view in out.
  */
 bool PartyReader_readIdle(const struct PartyReader* r, const struct Gen3Mem* snapshot, bool acceptTorn,
