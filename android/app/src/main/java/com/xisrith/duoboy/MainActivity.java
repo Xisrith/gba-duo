@@ -182,7 +182,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         updateScreens(); // the canvases, before the game loads
         String startState = initialState != null ? initialState : Launch.initialState(intent, states, rom);
         DebugExtras.applyOnLaunch(intent, states);
-        if (!Native.start(rom.getPath(), saves.getPath(), startState)) {
+        if (!Native.start(rom.getPath(), saves.getPath(), startState, autoStateFile.getPath())) {
             quitGame(false);
             showMessage("Cannot start " + name + " with its save in " + saves, fromList ? this::showRoms : () -> open(getIntent()));
         }

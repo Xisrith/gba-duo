@@ -51,6 +51,7 @@ static char g_romPath[PATH_SIZE];
 static char g_saveDirectory[PATH_SIZE];
 static char g_savePath[PATH_SIZE];         /* the in-game save: <save directory>/<ROM name>.sav */
 static char g_initialStatePath[PATH_SIZE]; /* optional save state loaded right after the ROM (empty: cold boot) */
+static char g_autoStatePath[PATH_SIZE];    /* dedicated auto-resume slot written periodically and on pause/quit */
 
 /* The two windows as Java last gave them, and whether the emulation thread has yet to take each. */
 static ANativeWindow* g_window[SCREEN_COUNT];
@@ -89,6 +90,19 @@ static uint8_t* g_saveShadow;     /* last save RAM bytes written to or loaded fr
 static size_t g_saveShadowSize;
 static int64_t g_lastSaveCheck;
 #define SAVE_CHECK_INTERVAL_NS 2000000000LL /* flush dirty save RAM at least every 2 seconds */
+
+/* Non-blocking periodic auto-save writer so instant SIGKILL (e.g. GammaOS Nano Home/hold-Back) still has a recent state. */
+#define AUTO_SAVE_INTERVAL_NS 5000000000LL /* serialize and write <ROM>.auto.ss every 5 seconds while unpaused */
+static pthread_mutex_t g_autoLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_autoCond = PTHREAD_COND_INITIALIZER;
+static pthread_t g_autoThread;
+static bool g_autoAlive;
+static bool g_autoQuit;
+static bool g_autoPending;
+static bool g_autoBusy;
+static uint8_t* g_autoBuf;
+static size_t g_autoBufSize;
+static int64_t g_lastAutoSave;
 static struct {
 	int64_t from;
 	unsigned runs;
@@ -294,24 +308,127 @@ static unsigned keys_now(void) {
 	return keys;
 }
 
-static bool state_save(const char* path) {
-	size_t size = retro_serialize_size();
-	void* data = size ? malloc(size) : NULL;
-	bool ok = data && retro_serialize(data, size);
-	if (ok) {
-		/* Written beside the target and renamed over it, so a failed write never leaves half a state. */
-		char temp[PATH_SIZE + 8];
-		snprintf(temp, sizeof(temp), "%s.tmp", path);
-		FILE* file = fopen(temp, "wb");
-		ok = file && fwrite(data, 1, size, file) == size && fflush(file) == 0 && fsync(fileno(file)) == 0;
-		if (file) {
-			ok = fclose(file) == 0 && ok;
+/* Written beside the target and renamed over it, so a failed write or SIGKILL never leaves half a state. */
+static bool state_write_file(const char* path, const void* data, size_t size) {
+	char temp[PATH_SIZE + 8];
+	snprintf(temp, sizeof(temp), "%s.tmp", path);
+	FILE* file = fopen(temp, "wb");
+	bool ok = file && fwrite(data, 1, size, file) == size && fflush(file) == 0 && fsync(fileno(file)) == 0;
+	if (file) {
+		ok = fclose(file) == 0 && ok;
+	}
+	ok = ok && rename(temp, path) == 0;
+	if (!ok) {
+		remove(temp);
+	}
+	return ok;
+}
+
+static void* auto_save_thread(void* unused) {
+	(void) unused;
+	for (;;) {
+		pthread_mutex_lock(&g_autoLock);
+		while (!g_autoPending && !g_autoQuit) {
+			pthread_cond_wait(&g_autoCond, &g_autoLock);
 		}
-		ok = ok && rename(temp, path) == 0;
-		if (!ok) {
-			remove(temp);
+		if (g_autoQuit && !g_autoPending) {
+			pthread_mutex_unlock(&g_autoLock);
+			break;
+		}
+		g_autoPending = false;
+		g_autoBusy = true;
+		pthread_mutex_unlock(&g_autoLock);
+
+		if (!state_write_file(g_autoStatePath, g_autoBuf, g_autoBufSize)) {
+			LOGW("state: periodic auto-save failed for %s", g_autoStatePath);
+		}
+
+		pthread_mutex_lock(&g_autoLock);
+		g_autoBusy = false;
+		pthread_cond_broadcast(&g_autoCond);
+		pthread_mutex_unlock(&g_autoLock);
+	}
+	return NULL;
+}
+
+static void auto_save_start(void) {
+	if (!g_autoStatePath[0]) {
+		return;
+	}
+	size_t size = retro_serialize_size();
+	if (!size) {
+		return;
+	}
+	g_autoBuf = malloc(size);
+	if (!g_autoBuf) {
+		return;
+	}
+	g_autoBufSize = size;
+	g_autoQuit = false;
+	g_autoPending = false;
+	g_autoBusy = false;
+	if (pthread_create(&g_autoThread, NULL, auto_save_thread, NULL) != 0) {
+		free(g_autoBuf);
+		g_autoBuf = NULL;
+		g_autoBufSize = 0;
+		return;
+	}
+	g_autoAlive = true;
+	g_lastAutoSave = now_ns();
+}
+
+static void auto_save_wait_idle(bool dropPending) {
+	if (!g_autoAlive) {
+		return;
+	}
+	pthread_mutex_lock(&g_autoLock);
+	if (dropPending) {
+		g_autoPending = false;
+	}
+	while (g_autoBusy || (!dropPending && g_autoPending)) {
+		pthread_cond_wait(&g_autoCond, &g_autoLock);
+	}
+	pthread_mutex_unlock(&g_autoLock);
+}
+
+static void auto_save_tick(int64_t now) {
+	if (!g_autoAlive || now - g_lastAutoSave < AUTO_SAVE_INTERVAL_NS) {
+		return;
+	}
+	g_lastAutoSave = now;
+	pthread_mutex_lock(&g_autoLock);
+	if (!g_autoPending && !g_autoBusy && g_autoBuf) {
+		if (retro_serialize(g_autoBuf, g_autoBufSize)) {
+			g_autoPending = true;
+			pthread_cond_signal(&g_autoCond);
 		}
 	}
+	pthread_mutex_unlock(&g_autoLock);
+}
+
+static void auto_save_stop(void) {
+	if (!g_autoAlive) {
+		return;
+	}
+	pthread_mutex_lock(&g_autoLock);
+	g_autoPending = false;
+	g_autoQuit = true;
+	pthread_cond_broadcast(&g_autoCond);
+	pthread_mutex_unlock(&g_autoLock);
+	pthread_join(g_autoThread, NULL);
+	free(g_autoBuf);
+	g_autoBuf = NULL;
+	g_autoBufSize = 0;
+	g_autoAlive = false;
+}
+
+static bool state_save(const char* path) {
+	if (g_autoAlive && strcmp(path, g_autoStatePath) == 0) {
+		auto_save_wait_idle(true);
+	}
+	size_t size = retro_serialize_size();
+	void* data = size ? malloc(size) : NULL;
+	bool ok = data && retro_serialize(data, size) && state_write_file(path, data, size);
 	free(data);
 	return ok;
 }
@@ -520,6 +637,7 @@ static void* emu_thread(void* unused) {
 			bool stateOk = state_load(g_initialStatePath);
 			LOGI("state: initial %s %s", g_initialStatePath, stateOk ? "loaded" : "NOT loaded");
 		}
+		auto_save_start();
 	}
 	pthread_mutex_lock(&g_lock);
 	g_loaded = loaded ? 1 : -1;
@@ -604,6 +722,7 @@ static void* emu_thread(void* unused) {
 			g_lastSaveCheck = now;
 			save_flush();
 		}
+		auto_save_tick(now);
 		stats_log(now, info.timing.fps);
 		if (now < next) {
 			sleep_until(next);
@@ -614,6 +733,7 @@ static void* emu_thread(void* unused) {
 	}
 
 	audio_stop();
+	auto_save_stop();
 	save_flush();
 	retro_unload_game(); /* the core logs its own stats line */
 	save_free();
@@ -636,9 +756,11 @@ static void string_copy(JNIEnv* env, jstring from, char* to, size_t size) {
 }
 
 /* Starts the game and waits until it is loaded; false when it does not load (no emulation thread is left then).
- * initialState (nullable): a save state loaded right after the ROM; a missing or unreadable file falls back to cold boot. */
+ * initialState (nullable): a save state loaded right after the ROM; a missing or unreadable file falls back to cold boot.
+ * autoState (nullable): dedicated auto-resume slot written periodically on a background thread so SIGKILL preserves progress. */
 JNIEXPORT jboolean JNICALL Java_com_xisrith_duoboy_Native_start(JNIEnv* env, jclass class, jstring rom,
-                                                                jstring saveDirectory, jstring initialState) {
+                                                                jstring saveDirectory, jstring initialState,
+                                                                jstring autoState) {
 	(void) class;
 	pthread_mutex_lock(&g_lock);
 	if (g_alive) {
@@ -648,6 +770,7 @@ JNIEXPORT jboolean JNICALL Java_com_xisrith_duoboy_Native_start(JNIEnv* env, jcl
 	string_copy(env, rom, g_romPath, sizeof(g_romPath));
 	string_copy(env, saveDirectory, g_saveDirectory, sizeof(g_saveDirectory));
 	string_copy(env, initialState, g_initialStatePath, sizeof(g_initialStatePath));
+	string_copy(env, autoState, g_autoStatePath, sizeof(g_autoStatePath));
 	/* The core's own rule for the save's name (core/libretro/libretro.c save_path). */
 	const char* name = strrchr(g_romPath, '/');
 	name = name ? name + 1 : g_romPath;

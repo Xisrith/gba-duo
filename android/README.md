@@ -116,7 +116,7 @@ The old app's default mapping, fixed. The Retroid's d-pad arrives as a hat axis,
 |---|---|
 | In-game save | `<save folder>/<ROM file name without .gba>.sav`, written by the core (mGBA's format). The save folder is `files/saves` in the app's storage, or the folder chosen in the file list's first row, the app's one setting (a folder outside the app needs All files access) |
 | Save state (manual, one a game) | `files/states/<ROM file name without .gba>.ss` in the app's storage (Save/Load state in the in-game menu) |
-| Auto-resume state (one a game) | `files/states/<ROM file name without .gba>.auto.ss` in the app's storage, written automatically on Quit and Home/background without touching the manual `.ss` slot |
+| Auto-resume state (one a game) | `files/states/<ROM file name without .gba>.auto.ss` in the app's storage, written automatically every 5 seconds on a background thread (surviving instant `SIGKILL` from GammaOS Nano Home/hold-Back) and on Quit/Home without touching the manual `.ss` slot |
 
 Nothing is written beside the ROM. The save is in the file as the game writes it (the core maps the file), so it survives
 the app being killed; leaving the app also flushes it to the disk.

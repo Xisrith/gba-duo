@@ -14,7 +14,7 @@ final class Native {
     /** {@link #setPaused}'s reasons: the menu is open; the app is not in the foreground. */
     static final int PAUSE_MENU = 1, PAUSE_AWAY = 2;
 
-    static native boolean start(String rom, String saveDirectory, String initialState);
+    static native boolean start(String rom, String saveDirectory, String initialState, String autoState);
 
     static native void stop();
 
