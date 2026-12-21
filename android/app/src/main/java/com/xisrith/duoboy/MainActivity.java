@@ -318,9 +318,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
                 if (pressed && pauseMenu.selectedAction() == PauseMenuModel.Action.FAST_FORWARD) {
-                    int speed = pauseMenu.cycleFastSpeed(code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
-                    Native.setFastForward(speed);
-                    menu.render(pauseMenu);
+                    cycleFastSpeed(code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
                 }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_A:
@@ -376,12 +374,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 menu.render(pauseMenu);
                 break;
             }
-            case FAST_FORWARD: {
-                int speed = pauseMenu.cycleFastSpeed(1);
-                Native.setFastForward(speed);
-                menu.render(pauseMenu);
+            case FAST_FORWARD:
+                cycleFastSpeed(1);
                 break;
-            }
             case QUIT:
                 quitGame();
                 if (fromList) {
@@ -391,6 +386,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 }
                 break;
         }
+    }
+
+    private void cycleFastSpeed(int delta) {
+        int speed = pauseMenu.cycleFastSpeed(delta);
+        Native.setFastForward(speed);
+        menu.render(pauseMenu);
     }
 
     private void releaseKeys() {

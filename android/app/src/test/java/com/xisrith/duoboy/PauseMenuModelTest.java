@@ -76,6 +76,12 @@ public final class PauseMenuModelTest {
         assertEquals(PauseMenuModel.Action.FAST_FORWARD, model.selectedAction(), "index 3 is FAST_FORWARD");
         model.move(1);
         assertEquals(PauseMenuModel.Action.QUIT, model.selectedAction(), "index 4 is QUIT");
+
+        model.cycleFastSpeed(1);
+        assertEquals(PauseMenuModel.StatusTone.INFO, model.statusTone(), "status set before move");
+        model.move(1);
+        assertEquals("", model.statusText(), "status text clears on navigation");
+        assertEquals(PauseMenuModel.StatusTone.NONE, model.statusTone(), "status tone clears on navigation");
     }
 
     private static void testLoadStateDisabledWhenMissing() {

@@ -61,11 +61,20 @@ final class PauseMenuView extends FrameLayout {
 
     private static final String IDLE_HINT = "D-pad Navigate  \u00B7  A Select  \u00B7  B Resume";
 
+    private static final class Row {
+        final TextView label;
+        final TextView detail;
+        final GradientDrawable background;
+
+        Row(TextView label, TextView detail, GradientDrawable background) {
+            this.label = label;
+            this.detail = detail;
+            this.background = background;
+        }
+    }
+
     private final float density;
-    private final LinearLayout[] rowViews;
-    private final TextView[] rowLabels;
-    private final TextView[] rowDetails;
-    private final GradientDrawable[] rowBackgrounds;
+    private final Row[] rows;
     private final GradientDrawable speedBadgeBackground;
     private final TextView statusBanner;
     private final GradientDrawable statusBackground;
@@ -114,10 +123,7 @@ final class PauseMenuView extends FrameLayout {
         card.addView(divider, dividerParams);
 
         PauseMenuModel.Action[] actions = PauseMenuModel.Action.values();
-        rowViews = new LinearLayout[actions.length];
-        rowLabels = new TextView[actions.length];
-        rowDetails = new TextView[actions.length];
-        rowBackgrounds = new GradientDrawable[actions.length];
+        rows = new Row[actions.length];
         speedBadgeBackground = roundedRect(SPEED_PILL_INACTIVE, 0, 0, dp(6));
 
         for (int i = 0; i < actions.length; i++) {
@@ -165,10 +171,7 @@ final class PauseMenuView extends FrameLayout {
             rowParams.bottomMargin = dp(2);
             card.addView(row, rowParams);
 
-            rowViews[i] = row;
-            rowLabels[i] = label;
-            rowDetails[i] = detail;
-            rowBackgrounds[i] = bg;
+            rows[i] = new Row(label, detail, bg);
         }
 
         statusBanner = new TextView(context);
@@ -204,7 +207,8 @@ final class PauseMenuView extends FrameLayout {
             boolean active = i == selected;
             boolean disabled = action == PauseMenuModel.Action.LOAD_STATE && !loadEnabled;
 
-            GradientDrawable bg = rowBackgrounds[i];
+            Row row = rows[i];
+            GradientDrawable bg = row.background;
             if (active) {
                 if (disabled) {
                     bg.setColor(ROW_DISABLED_ACTIVE_FILL);
@@ -221,7 +225,7 @@ final class PauseMenuView extends FrameLayout {
                 bg.setStroke(0, 0);
             }
 
-            TextView label = rowLabels[i];
+            TextView label = row.label;
             label.setTypeface(Typeface.SANS_SERIF, active ? Typeface.BOLD : Typeface.NORMAL);
             if (disabled) {
                 label.setTextColor(active ? TEXT_DISABLED_ACTIVE : TEXT_DISABLED);
@@ -231,7 +235,7 @@ final class PauseMenuView extends FrameLayout {
                 label.setTextColor(active ? TEXT_ACTIVE : TEXT_INACTIVE);
             }
 
-            TextView detail = rowDetails[i];
+            TextView detail = row.detail;
             if (action == PauseMenuModel.Action.LOAD_STATE) {
                 detail.setText(model.loadSubtitle(nowMs, zone, locale));
                 if (disabled) {

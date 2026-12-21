@@ -55,6 +55,8 @@ final class PauseMenuModel {
     void move(int delta) {
         int count = Action.values().length;
         selected = Math.floorMod(selected + delta, count);
+        statusText = "";
+        statusTone = StatusTone.NONE;
     }
 
     int selectedIndex() {
