@@ -31,6 +31,7 @@
 		.levelUpGainSpaced = true, \
 		.partyBgTiles = (partyBg), .partyBgPalette = (partyBg) + 0x2C8, .slotWideNoHp = (slots), \
 		.menuInfoTiles = (menuInfo), .menuInfoPalette = (menuInfo) - 0x20, .menuInfoIcons = (menuInfoIcons_), \
+		.moveTypesTiles = 0, .moveTypesPalette = 0, .moveTypesPalNums = 0, .hasMoveTypes = false, \
 	}
 
 /* frlg(fontsAt, menu, typeNames, frames, templates, texts, fontInfos, statNames, plus, partyBg, slots, menuInfo,
@@ -61,6 +62,8 @@ const struct Gen3UiAddresses Gen3UiAddresses_EMERALD = {
 	.levelUpGainSpaced = false,
 	.partyBgTiles = 0x08D967EC, .partyBgPalette = 0x08D96AB4, .slotWideNoHp = 0x08615A4A,
 	.menuInfoTiles = 0x08DC4378, .menuInfoPalette = 0x08DC4338, .menuInfoIcons = 0x0860F0D4,
+	.moveTypesTiles = 0x08D971B0, .moveTypesPalette = 0x08D97B84, .moveTypesPalNums = 0x0861CFDC,
+	.hasMoveTypes = true,
 };
 
 /* ---- Gen3Font ---- */
@@ -94,6 +97,9 @@ int32_t Gen3Font_pixel(const struct Gen3Font* font, int32_t glyph, int32_t x, in
 #define MENU_INFO_BYTES 0x2000
 /** sMenuInfoIcons' first 24 entries: a ball, the 18 types, TYPE, POWER, ACCURACY, PP, EFFECT (FR, LG, Emerald alike). */
 #define MENU_INFO_ICONS Gen3Assets_MENU_INFO_ICONS
+#define MOVE_TYPES_BYTES (Gen3Assets_TYPES * 256)
+#define MOVE_TYPE_PALETTES Gen3Assets_MOVE_TYPE_PALETTES
+#define MOVE_TYPE_PAL_BASE 13
 
 const struct Gen3Font* Gen3Assets_fontsGet(const struct Gen3Assets* assets, int32_t id) {
 	for (int32_t i = 0; i < assets->fontsSize; ++i) {
@@ -142,6 +148,7 @@ void Gen3Assets_free(struct Gen3Assets* assets) {
 	}
 	free((void*) assets->tiles.data);
 	free((void*) assets->partyBgTiles.data);
+	free((void*) assets->moveTypesTiles.data);
 	free(assets);
 }
 
@@ -319,11 +326,36 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 		r->menuInfoIcons[i][1] = b[i * 4 + 1] & 0xFF;
 		r->menuInfoIcons[i][2] = (b[i * 4 + 2] & 0xFF) | ((b[i * 4 + 3] & 0xFF) << 8);
 	}
+	if (a->hasMoveTypes) {
+		unpacked = lz(mem, a->moveTypesTiles, 0x1000, &size);
+		r->moveTypesTiles = (struct ByteArray) { unpacked, size };
+		if (!unpacked || size < MOVE_TYPES_BYTES) {
+			goto null;
+		}
+		unpacked = lz(mem, a->moveTypesPalette, 0x100, &size);
+		if (!unpacked || size < MOVE_TYPE_PALETTES * 32) {
+			goto null;
+		}
+		colors(unpacked, MOVE_TYPE_PALETTES * 16, r->moveTypesPalette);
+		free(unpacked);
+		unpacked = NULL;
+		if (!(b = gen3_rom_bytes(mem, a->moveTypesPalNums, Gen3Assets_TYPES))) {
+			goto null;
+		}
+		for (int32_t t = 0; t < Gen3Assets_TYPES; ++t) {
+			int32_t bank = (b[t] & 0xFF) - MOVE_TYPE_PAL_BASE;
+			if (bank < 0 || bank >= MOVE_TYPE_PALETTES) {
+				goto null;
+			}
+			r->moveTypesPalBank[t] = bank;
+		}
+		r->hasMoveTypes = true;
+	}
 	return r;
 
 null:
-	/* unpacked is either NULL, already r's (tiles, partyBgTiles) or a temporary of this function */
-	if (unpacked != r->tiles.data && unpacked != r->partyBgTiles.data) {
+	/* unpacked is either NULL, already r's (tiles, partyBgTiles, moveTypesTiles) or a temporary of this function */
+	if (unpacked != r->tiles.data && unpacked != r->partyBgTiles.data && unpacked != r->moveTypesTiles.data) {
 		free(unpacked);
 	}
 	Gen3Assets_free(r);
