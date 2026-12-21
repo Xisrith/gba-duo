@@ -42,12 +42,29 @@ enum {
 typedef void (*emu_log_t)(int level, const char* message);
 void emu_set_log(emu_log_t log);
 
-/* Loads the GBA ROM at romPath (mapped from the file, not copied) and the in-game save at savePath (created when
- * missing; mGBA writes it back as the game saves). savePath NULL: the save lives in memory only and is lost.
- * False when either cannot be opened or the file is not a GBA ROM; nothing stays loaded then. */
-bool emu_load(const char* romPath, const char* savePath);
+/* Loads the GBA ROM from romPath (mapped from the file, not copied) when available, or falls back to copying romData
+ * (romSize bytes) into an anonymous mapping when no readable path is given. The in-game save lives in an anonymous
+ * buffer exposed via emu_save_data() / emu_save_size() (RETRO_MEMORY_SAVE_RAM); the frontend owns save file I/O.
+ * False when the ROM cannot be opened or is not a GBA ROM; nothing stays loaded then. */
+bool emu_load(const char* romPath, const void* romData, size_t romSize);
 void emu_unload(void);
 void emu_reset(void);
+
+/* The in-game save RAM buffer (RETRO_MEMORY_SAVE_RAM) and its current size in bytes. Valid from emu_load to
+ * emu_unload; NULL / 0 when no game is loaded. */
+void* emu_save_data(void);
+size_t emu_save_size(void);
+
+/* GBA bus memory descriptors for RETRO_ENVIRONMENT_SET_MEMORY_MAPS. */
+#define EMU_MEMORY_MAP_COUNT 11
+struct EmuMemoryRegion {
+	void* ptr;
+	size_t start;
+	size_t len;
+	size_t select;
+	bool readonly;
+};
+size_t emu_memory_maps(struct EmuMemoryRegion out[EMU_MEMORY_MAP_COUNT]);
 
 /* Runs one frame with these keys held, into the stage buffer (spec 6.5, step 1). The picture and the band are as
  * they were until emu_compose. */

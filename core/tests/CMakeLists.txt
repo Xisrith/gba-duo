@@ -50,6 +50,7 @@ function(duo_test name script)
 endfunction()
 
 duo_test(core_info info.cmake -DBOTTOM_REFRESH=${bottom_refresh} -DSET_SCREENS=${set_screens})
+duo_test(libretro_api libretro_api.cmake "-DSCREENS=${screens}" -DTWO_FRAME=${bottom_refresh})
 duo_test(firered_boot boot.cmake -DGAME=firered)
 duo_test(emerald_boot boot.cmake -DGAME=emerald)
 duo_test(firered_state_roundtrip state.cmake -DGAME=firered)

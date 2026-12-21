@@ -6,8 +6,8 @@
 
 /* duoboy's libretro entry points. Started from mGBA 0.10.5's src/platform/libretro/libretro.c, with these changes:
  * no core options (the core never asks the frontend for a variable; every value is fixed in code or by the
- * target's compile definitions), GBA only, XRGB8888 only, the in-game save read and written by the core in the
- * frontend's save directory, and no cheats, rumble, sensors, camera, BIOS file or memory maps.
+ * target's compile definitions), GBA only, XRGB8888 only, standard RETRO_MEMORY_SAVE_RAM / SET_MEMORY_MAPS /
+ * SET_GEOMETRY and in-memory ROM loading fallback, and no cheats, rumble, sensors, camera or BIOS file.
  *
  * retro_run is the per-frame flow of spec 6.5, in the old app's order (decision D12): the Gen III frontend
  * (frontend_run.h) is told of changed screens, its controller's requests are applied, the frame runs and is composed, the
@@ -29,8 +29,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-
-#define SAVE_PATH_MAX 1024
 
 /* ---- the two canvases, in game pixels ---- */
 
@@ -102,6 +100,9 @@ static uint32_t g_canvas[BOTTOM_MAX_W * BOTTOM_MAX_H];
 /* The canvases the frontend was last told (frontend_screens). */
 static unsigned g_toldTopW, g_toldTopH, g_toldBottomW, g_toldBottomH;
 static bool g_toldBottom;
+
+/* The emitted frame dimensions last announced to the frontend (RETRO_ENVIRONMENT_SET_GEOMETRY). */
+static unsigned g_geomW, g_geomH;
 
 /* What the core measures of itself, logged when the game is unloaded (stats_log): for the target of spec 6.4. */
 static struct {
@@ -224,31 +225,82 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info) {
 	info->library_name = "duoboy";
 	info->library_version = DUO_VERSION;
 	info->valid_extensions = "gba";
-	/* The core maps the ROM from its file, so the frontend holds no copy of it. */
-	info->need_fullpath = true;
+	/* Maps from game->path when available to keep resident memory low, and falls back to game->data otherwise. */
+	info->need_fullpath = false;
 	info->block_extract = false;
+}
+
+static unsigned av_max_width(void) {
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
+	return OUT_W;
+#elif DUO_SCREENS == DUO_SCREENS_FIXED
+	return EMU_PICTURE_W < TOP_W ? EMU_PICTURE_W : TOP_W;
+#else
+	return EMU_PICTURE_W;
+#endif
+}
+
+static unsigned av_max_height(void) {
+#if DUO_OUTPUT == DUO_OUTPUT_STACKED
+	return OUT_H;
+#else
+	return EMU_PICTURE_H;
+#endif
+}
+
+static void geometry_update(unsigned width, unsigned height) {
+	if (width == g_geomW && height == g_geomH) {
+		return;
+	}
+	g_geomW = width;
+	g_geomH = height;
+	struct retro_game_geometry geometry = {
+		.base_width = width,
+		.base_height = height,
+		.max_width = av_max_width(),
+		.max_height = av_max_height(),
+		.aspect_ratio = (float) width / (float) height,
+	};
+	g_environment(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
+}
+
+static void setup_memory_maps(void) {
+	struct EmuMemoryRegion regions[EMU_MEMORY_MAP_COUNT];
+	size_t count = emu_memory_maps(regions);
+	if (!count) {
+		return;
+	}
+	struct retro_memory_descriptor descs[EMU_MEMORY_MAP_COUNT];
+	memset(descs, 0, sizeof(descs));
+	for (size_t i = 0; i < count; ++i) {
+		descs[i].ptr = regions[i].ptr;
+		descs[i].start = regions[i].start;
+		descs[i].len = regions[i].len;
+		descs[i].select = regions[i].select;
+		descs[i].flags = regions[i].readonly ? RETRO_MEMDESC_CONST : 0;
+	}
+	struct retro_memory_map mmaps = {
+		.descriptors = descs,
+		.num_descriptors = (unsigned) count,
+	};
+	bool achievements = true;
+	g_environment(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &mmaps);
+	g_environment(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
 }
 
 RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info) {
 #if DUO_OUTPUT == DUO_OUTPUT_STACKED
-	info->geometry.base_width = OUT_W;
-	info->geometry.base_height = OUT_H;
-	info->geometry.max_width = OUT_W;
-	info->geometry.max_height = OUT_H;
-	info->geometry.aspect_ratio = (float) OUT_W / (float) OUT_H;
+	unsigned baseW = g_geomW ? g_geomW : OUT_W;
+	unsigned baseH = g_geomH ? g_geomH : OUT_H;
 #else
-	/* The top picture changes size from frame to frame with no SET_GEOMETRY (duo.h's rule 2), up to the widest the
-	 * target makes: a RUNTIME target's top canvas can grow after this call, so it counts as wide enough for any. */
-	info->geometry.base_width = FRAME_W;
-	info->geometry.base_height = FRAME_H;
-#if DUO_SCREENS == DUO_SCREENS_FIXED
-	info->geometry.max_width = EMU_PICTURE_W < TOP_W ? EMU_PICTURE_W : TOP_W;
-#else
-	info->geometry.max_width = EMU_PICTURE_W;
+	unsigned baseW = g_geomW ? g_geomW : FRAME_W;
+	unsigned baseH = g_geomH ? g_geomH : FRAME_H;
 #endif
-	info->geometry.max_height = EMU_PICTURE_H;
-	info->geometry.aspect_ratio = (float) FRAME_W / (float) FRAME_H;
-#endif
+	info->geometry.base_width = baseW;
+	info->geometry.base_height = baseH;
+	info->geometry.max_width = av_max_width();
+	info->geometry.max_height = av_max_height();
+	info->geometry.aspect_ratio = (float) baseW / (float) baseH;
 	info->timing.fps = emu_fps();
 	info->timing.sample_rate = EMU_SAMPLE_RATE;
 }
@@ -265,22 +317,8 @@ RETRO_API void retro_deinit(void) {
 	g_log = NULL;
 }
 
-/* "<save directory>/<the ROM's file name without its extension>.sav" into out; false when it does not fit. */
-static bool save_path(const char* directory, const char* romPath, char out[SAVE_PATH_MAX]) {
-	const char* name = romPath;
-	for (const char* at = romPath; *at; ++at) {
-		if (*at == '/' || *at == '\\') {
-			name = at + 1;
-		}
-	}
-	const char* dot = strrchr(name, '.');
-	int nameLength = dot ? (int) (dot - name) : (int) strlen(name);
-	int length = snprintf(out, SAVE_PATH_MAX, "%s/%.*s.sav", directory, nameLength, name);
-	return length > 0 && length < SAVE_PATH_MAX;
-}
-
 RETRO_API bool retro_load_game(const struct retro_game_info* game) {
-	if (!game || !game->path) {
+	if (!game || ((!game->path || !*game->path) && (!game->data || !game->size))) {
 		return false;
 	}
 	enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -289,17 +327,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 
-	char savePath[SAVE_PATH_MAX];
-	const char* saveDirectory = NULL;
-	bool saved = g_environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saveDirectory) && saveDirectory && *saveDirectory;
-	if (!saved) {
-		log_emu(RETRO_LOG_WARN, "the frontend gives no save directory: the in-game save will not be kept");
-	} else if (!save_path(saveDirectory, game->path, savePath)) {
-		log_emu(RETRO_LOG_ERROR, "the save path is too long");
-		return false;
-	}
-	if (!emu_load(game->path, saved ? savePath : NULL)) {
-		log_emu(RETRO_LOG_ERROR, "cannot open the ROM or its save, or it is not a GBA ROM");
+	if (!emu_load(game->path, game->data, game->size)) {
+		log_emu(RETRO_LOG_ERROR, "cannot open the ROM, or it is not a GBA ROM");
 		return false;
 	}
 
@@ -322,12 +351,17 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 	memset(g_out, 0, sizeof(g_out));
 	g_stackedW = 0;
 	g_stackedH = 0;
+	g_geomW = OUT_W;
+	g_geomH = OUT_H;
 #else
 	memset(g_bottom, 0, (size_t) BOTTOM_W * BOTTOM_H * sizeof(*g_bottom));
 	g_bottomSent = false;
 	g_frameSent = false;
+	g_geomW = FRAME_W;
+	g_geomH = FRAME_H;
 #endif
 	memset(&g_stats, 0, sizeof(g_stats));
+	setup_memory_maps();
 
 	/* The game's frontend, started with the canvases as they are now (everything it needs is allocated here). */
 	g_toldTopW = TOP_W;
@@ -361,12 +395,15 @@ RETRO_API void retro_unload_game(void) {
 	stats_log();
 	frontend_unload();
 	emu_unload();
+	g_geomW = 0;
+	g_geomH = 0;
 }
 
 /* The Gen III frontend adds nothing to a reset (nor to a state: retro_unserialize): it reads the game's memory again
  * on the next frames, as the old app's did. */
 RETRO_API void retro_reset(void) {
 	emu_reset();
+	setup_memory_maps();
 }
 
 static uint16_t read_keys(void) {
@@ -494,6 +531,7 @@ RETRO_API void retro_run(void) {
 		top += width;
 		to += OUT_W;
 	}
+	geometry_update(OUT_W, OUT_H);
 	g_video(g_out, OUT_W, OUT_H, OUT_W * sizeof(*g_out));
 #else
 	if (bottom) {
@@ -512,6 +550,7 @@ RETRO_API void retro_run(void) {
 		}
 		g_bottomSent = true;
 	}
+	geometry_update(shown, height);
 	g_video(top, shown, height, width * sizeof(*top));
 #endif
 
@@ -540,15 +579,18 @@ RETRO_API bool retro_unserialize(const void* data, size_t size) {
 	return emu_state_load(data, size);
 }
 
-/* The core keeps the in-game save itself (retro_load_game), so there is no save memory for the frontend to write
- * a second copy from. */
+/* In-game save RAM exposed to the frontend (RETRO_MEMORY_SAVE_RAM); the frontend owns reading and writing .sav/.srm. */
 RETRO_API void* retro_get_memory_data(unsigned id) {
-	(void) id;
+	if (id == RETRO_MEMORY_SAVE_RAM) {
+		return emu_save_data();
+	}
 	return NULL;
 }
 
 RETRO_API size_t retro_get_memory_size(unsigned id) {
-	(void) id;
+	if (id == RETRO_MEMORY_SAVE_RAM) {
+		return emu_save_size();
+	}
 	return 0;
 }
 

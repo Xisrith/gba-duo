@@ -131,6 +131,8 @@ static struct {
 	size_t (*serialize_size)(void);
 	bool (*serialize)(void*, size_t);
 	bool (*unserialize)(const void*, size_t);
+	void* (*get_memory_data)(unsigned);
+	size_t (*get_memory_size)(unsigned);
 } g_core;
 
 static _Noreturn void fail(const char* format, ...) {
@@ -174,13 +176,21 @@ static void core_open(const char* path) {
 	CORE_SYMBOL(serialize_size);
 	CORE_SYMBOL(serialize);
 	CORE_SYMBOL(unserialize);
+	CORE_SYMBOL(get_memory_data);
+	CORE_SYMBOL(get_memory_size);
 }
 
 /* ---- what the core is given and what it gives back ---- */
 
 static const char* g_saveDirectory; /* NULL: the frontend has none */
 static bool g_verbose;
+static bool g_libretroInfo;
 static unsigned g_optionCalls;      /* times the core asked about core options: must stay 0 (spec 6.2) */
+static unsigned g_geometryChanges;
+static unsigned g_geomW, g_geomH;
+static unsigned g_memoryMapCount;
+static bool g_memoryMapValid;
+static bool g_supportAchievements;
 
 static int16_t g_keys;              /* held this frame: one bit per RETRO_DEVICE_ID_JOYPAD_* */
 
@@ -291,6 +301,45 @@ static bool environment(unsigned command, void* data) {
 		return true;
 	case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
 	case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+		return true;
+	case RETRO_ENVIRONMENT_SET_GEOMETRY: {
+		const struct retro_game_geometry* geom = (const struct retro_game_geometry*) data;
+		if (!geom || !geom->base_width || !geom->base_height || geom->aspect_ratio <= 0.0f) {
+			fail("invalid RETRO_ENVIRONMENT_SET_GEOMETRY");
+		}
+		++g_geometryChanges;
+		g_geomW = geom->base_width;
+		g_geomH = geom->base_height;
+		if (g_libretroInfo) {
+			printf("geometry %u: %ux%u aspect=%.4f\n", g_runs + 1, geom->base_width, geom->base_height,
+			       (double) geom->aspect_ratio);
+		}
+		return true;
+	}
+	case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+		const struct retro_memory_map* mmaps = (const struct retro_memory_map*) data;
+		if (!mmaps || !mmaps->descriptors || !mmaps->num_descriptors) {
+			fail("invalid RETRO_ENVIRONMENT_SET_MEMORY_MAPS");
+		}
+		g_memoryMapCount = mmaps->num_descriptors;
+		bool hasIwram = false, hasEwram = false, hasVram = false, hasRom = false;
+		for (unsigned i = 0; i < mmaps->num_descriptors; ++i) {
+			const struct retro_memory_descriptor* d = &mmaps->descriptors[i];
+			if (d->start == 0x03000000 && d->len == 0x8000 && d->ptr) {
+				hasIwram = true;
+			} else if (d->start == 0x02000000 && d->len == 0x40000 && d->ptr) {
+				hasEwram = true;
+			} else if (d->start == 0x06000000 && d->len == 0x18000 && d->ptr) {
+				hasVram = true;
+			} else if (d->start == 0x08000000 && d->len > 0 && d->ptr) {
+				hasRom = true;
+			}
+		}
+		g_memoryMapValid = hasIwram && hasEwram && hasVram && hasRom;
+		return true;
+	}
+	case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
+		g_supportAchievements = data && *(const bool*) data;
 		return true;
 	case RETRO_ENVIRONMENT_GET_VARIABLE:
 	case RETRO_ENVIRONMENT_SET_VARIABLES:
@@ -967,12 +1016,28 @@ static void memory_print(const char* when) {
 	       (double) peak / 1048576.0, (double) privateBytes / 1048576.0);
 }
 
+static void save_path_make(const char* directory, const char* romPath, char* out, size_t outSize) {
+	const char* name = romPath;
+	for (const char* at = romPath; *at; ++at) {
+		if (*at == '/' || *at == '\\') {
+			name = at + 1;
+		}
+	}
+	const char* dot = strrchr(name, '.');
+	int nameLength = dot ? (int) (dot - name) : (int) strlen(name);
+	int length = snprintf(out, outSize, "%s/%.*s.sav", directory, nameLength, name);
+	if (length <= 0 || (size_t) length >= outSize) {
+		fail("save path too long");
+	}
+}
+
 static void usage(void) {
 	fprintf(stderr,
 	        "duo-run --core CORE --info\n"
 	        "duo-run --core CORE --rom ROM [options]\n"
-	        "  --save-dir DIR       the save directory the core is given (the in-game save is DIR/<ROM name>.sav);\n"
-	        "                       without it the core is told there is none\n"
+	        "  --save-dir DIR       load/save DIR/<ROM name>.sav via RETRO_MEMORY_SAVE_RAM\n"
+	        "  --rom-memory         load the ROM into memory and pass data/size with path=NULL\n"
+	        "  --libretro-info      print SET_MEMORY_MAPS, RETRO_MEMORY_SAVE_RAM and SET_GEOMETRY details\n"
 	        "  --state FILE         retro_unserialize FILE before the first frame\n"
 	        "  --frames N           run N frames (default 600)\n"
 	        "  --keys SCRIPT        key presses, separated by commas or spaces: FRAME[-LAST/EVERY]:KEY[+KEY...][*HOLD]\n"
@@ -1019,6 +1084,7 @@ int main(int argc, char** argv) {
 	bool info = false;
 	bool memory = false;
 	bool deaf = false; /* --no-bottom-frames */
+	bool romMemory = false;
 	unsigned frames = 600;
 	unsigned roundtripAt = 0;
 	unsigned roundtripFrames = 0;
@@ -1026,7 +1092,8 @@ int main(int argc, char** argv) {
 	for (int i = 1; i < argc; ++i) {
 		const char* option = argv[i];
 		bool flag = strcmp(option, "--info") == 0 || strcmp(option, "--mem") == 0 || strcmp(option, "--verbose") == 0 ||
-		            strcmp(option, "--no-bottom-frames") == 0 || strcmp(option, "--frames-log") == 0;
+		            strcmp(option, "--no-bottom-frames") == 0 || strcmp(option, "--frames-log") == 0 ||
+		            strcmp(option, "--rom-memory") == 0 || strcmp(option, "--libretro-info") == 0;
 		const char* value = NULL;
 		if (!flag) {
 			if (i + 1 >= argc) {
@@ -1042,6 +1109,10 @@ int main(int argc, char** argv) {
 			g_verbose = true;
 		} else if (strcmp(option, "--no-bottom-frames") == 0) {
 			deaf = true;
+		} else if (strcmp(option, "--rom-memory") == 0) {
+			romMemory = true;
+		} else if (strcmp(option, "--libretro-info") == 0) {
+			g_libretroInfo = true;
 		} else if (strcmp(option, "--core") == 0) {
 			corePath = value;
 		} else if (strcmp(option, "--rom") == 0) {
@@ -1144,9 +1215,52 @@ int main(int argc, char** argv) {
 			g_bottomH = 0;
 		}
 
-		struct retro_game_info game = { .path = romPath };
-		if (!g_core.load_game(&game)) {
+		struct retro_game_info game = { 0 };
+		void* romBuf = NULL;
+		if (romMemory) {
+			size_t romSize = 0;
+			romBuf = file_read(romPath, &romSize);
+			game.path = NULL;
+			game.data = romBuf;
+			game.size = romSize;
+		} else {
+			game.path = romPath;
+		}
+		bool loaded = g_core.load_game(&game);
+		free(romBuf);
+		if (!loaded) {
 			fail("the core refused %s", romPath);
+		}
+
+		/* Load existing .sav into RETRO_MEMORY_SAVE_RAM if --save-dir was given. */
+		char savePath[1024] = { 0 };
+		uint8_t* saveShadow = NULL;
+		size_t saveShadowSize = 0;
+		bool saveExisted = false;
+		if (g_saveDirectory) {
+			save_path_make(g_saveDirectory, romPath, savePath, sizeof(savePath));
+			void* saveMem = g_core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+			size_t saveSize = g_core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+			if (saveMem && saveSize) {
+				FILE* f = fopen(savePath, "rb");
+				if (f) {
+					size_t got = fread(saveMem, 1, saveSize, f);
+					(void) got;
+					fclose(f);
+					saveExisted = true;
+				}
+				saveShadow = malloc(saveSize);
+				if (!saveShadow) {
+					fail("out of memory");
+				}
+				memcpy(saveShadow, saveMem, saveSize);
+				saveShadowSize = saveSize;
+			}
+		}
+		if (g_libretroInfo) {
+			printf("memory_maps: %u descriptors, valid=%d, achievements=%d, save_ram=%zu\n", g_memoryMapCount,
+			       g_memoryMapValid ? 1 : 0, g_supportAchievements ? 1 : 0,
+			       g_core.get_memory_size(RETRO_MEMORY_SAVE_RAM));
 		}
 		/* A core built with DUO_COUNT_ALLOCATIONS (tools/alloc-count) counts its own code's allocations. */
 		void (*alloc_counts)(unsigned long long*, unsigned long long*) = NULL;
@@ -1215,6 +1329,21 @@ int main(int argc, char** argv) {
 			printf("allocations by the core's code between retro_load_game and retro_unload_game: %llu calls, %llu "
 			       "bytes\n", calls - loadCalls, bytes - loadBytes);
 		}
+		if (g_libretroInfo) {
+			printf("geometry_changes: %u (last %ux%u)\n", g_geometryChanges, g_geomW, g_geomH);
+		}
+		if (g_saveDirectory && savePath[0]) {
+			const void* saveMem = g_core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+			size_t saveSize = g_core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+			if (saveMem && saveSize) {
+				bool dirty = !saveExisted || !saveShadow || saveSize > saveShadowSize ||
+				             memcmp(saveMem, saveShadow, saveSize) != 0;
+				if (dirty) {
+					file_write(savePath, saveMem, saveSize);
+				}
+			}
+		}
+		free(saveShadow);
 		g_core.unload_game();
 	}
 	g_core.deinit();
