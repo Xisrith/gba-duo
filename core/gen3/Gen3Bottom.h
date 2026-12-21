@@ -65,7 +65,7 @@ struct Gen3Bottom {
 	 * C: 1 (the core never scales). */
 	int32_t scale;
 
-	// ---- A full-screen menu, mirrored whole (the game's own frame) ---------------------------------------------
+	// ---- Full-screen menus rebuilt as native 213x160 bottom screens --------------------------------------------
 
 	bool mirroring;
 	/** The top holds its picture (a menu opening or closing): the bottom is never cleared meanwhile. */
@@ -73,9 +73,7 @@ struct Gen3Bottom {
 	bool mirrorShown;
 	bool helpShown;
 	bool afterMirror;
-	uint32_t mirrorFrame[Snapshot_BAND_WIDTH * Snapshot_BAND_MAX_ROWS];
 	struct PartyScreen party; // PARTY v1
-	uint32_t mirrorPadding;
 	struct BagPanel bagPanel; // BAG v1
 	struct HelpScreen helpScreen;
 	struct CaseScreen caseScreen;

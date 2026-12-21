@@ -79,20 +79,6 @@ static retro_duo_refresh_t g_bottomRefresh;
 static bool g_bottomSent;
 #define BOTTOM_PIXELS g_bottom
 #define BOTTOM_STRIDE BOTTOM_W
-/* A full-screen menu mirrored on a bottom canvas smaller than the game's frame (the Retroid's 213x160): the bottom frame
- * is the game's whole frame, 240x160, which the frontend scales to fit its screen as the old app scaled it (the
- * coordinator's decision on mirrored menus; the core never scales). g_frame as the painter drew it, g_frameOut the one
- * out there; g_frameSent: the last bottom picture that went out was that frame, not the canvas. A canvas that holds the
- * frame gets it centred in a canvas-sized frame as anything else. */
-static uint32_t g_frame[FRONTEND_FRAME_W * FRONTEND_FRAME_H];
-static uint32_t g_frameOut[FRONTEND_FRAME_W * FRONTEND_FRAME_H];
-static bool g_frameSent;
-#define BOTTOM_TAKES_FRAME (BOTTOM_W < FRONTEND_FRAME_W || BOTTOM_H < FRONTEND_FRAME_H)
-#if DUO_SCREENS == DUO_SCREENS_FIXED && (DUO_BOTTOM_W < FRONTEND_FRAME_W || DUO_BOTTOM_H < FRONTEND_FRAME_H)
-/* Such a target would send 240x160 bottom frames while a menu is mirrored, where the rg-sp contract (duo.h's rule 3)
- * has a compiled-in launcher take only frames of the compiled canvas. Agree a second size with rg-sp first. */
-#error "a FIXED two-frame target needs a bottom canvas of at least 240x160 (mirrored menus go out whole)"
-#endif
 #endif
 
 /* The bottom canvas as the Gen III frontend's painter draws it (BOTTOM_W to a row), before it goes out: only a picture
@@ -187,7 +173,6 @@ RETRO_API void retro_duo_set_screens(unsigned top_w, unsigned top_h, unsigned bo
 		/* A canvas of another shape: black until the next frame paints it, and sent whole then. */
 		memset(g_bottom, 0, (size_t) bottom_w * bottom_h * sizeof(*g_bottom));
 		g_bottomSent = false;
-		g_frameSent = false;
 	}
 }
 #endif
@@ -325,7 +310,6 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 #else
 	memset(g_bottom, 0, (size_t) BOTTOM_W * BOTTOM_H * sizeof(*g_bottom));
 	g_bottomSent = false;
-	g_frameSent = false;
 #endif
 	memset(&g_stats, 0, sizeof(g_stats));
 
@@ -390,15 +374,9 @@ static uint16_t read_keys(void) {
  * bottom frame. */
 static bool paint_bottom(void) {
 	double from = now_ms();
-#if DUO_OUTPUT == DUO_OUTPUT_TWO_FRAME
-	enum frontend_painted painted = frontend_paint(g_canvas, BOTTOM_W, BOTTOM_H, BOTTOM_TAKES_FRAME ? g_frame : NULL);
-#else
-	/* One frame of one size: a mirrored menu is cut to the canvas (a limit of this test-only output). */
-	enum frontend_painted painted = frontend_paint(g_canvas, BOTTOM_W, BOTTOM_H, NULL);
-#endif
-	bool drawn = painted != FRONTEND_PAINTED_NOTHING;
+	bool drawn = frontend_paint(g_canvas, BOTTOM_W, BOTTOM_H);
 	bool changed = false;
-	if (painted == FRONTEND_PAINTED_CANVAS) {
+	if (drawn) {
 		size_t rowBytes = (size_t) BOTTOM_W * sizeof(uint32_t);
 		for (unsigned y = 0; y < BOTTOM_H; ++y) {
 			const uint32_t* row = g_canvas + (size_t) y * BOTTOM_W;
@@ -408,17 +386,6 @@ static bool paint_bottom(void) {
 				changed = true;
 			}
 		}
-#if DUO_OUTPUT == DUO_OUTPUT_TWO_FRAME
-		/* back from the frame: the canvas goes out, whether or not it is the one that went before the frame */
-		changed = changed || g_frameSent;
-		g_frameSent = false;
-	} else if (painted == FRONTEND_PAINTED_FRAME) {
-		changed = !g_frameSent || memcmp(g_frameOut, g_frame, sizeof(g_frame)) != 0;
-		if (changed) {
-			memcpy(g_frameOut, g_frame, sizeof(g_frame));
-		}
-		g_frameSent = true;
-#endif
 	}
 	double took = now_ms() - from;
 	++g_stats.paints;
@@ -500,16 +467,10 @@ RETRO_API void retro_run(void) {
 		/* 5. The bottom canvas, painted by the frontend. */
 		bool changed = paint_bottom();
 
-		/* 6. The bottom frame, or NULL for the picture the frontend already has, before the top frame: the canvas, or
-		 * while a mirrored menu goes out whole, the game's 240x160 frame. A frame of the other size than the last one is
-		 * never NULL (changed says so). */
+		/* 6. The bottom frame, or NULL for the picture the frontend already has, before the top frame: always
+		 * the bottom canvas at BOTTOM_W x BOTTOM_H (every menu is rebuilt natively on the canvas). */
 		bool send = changed || !g_bottomSent;
-		if (g_frameSent) {
-			g_bottomRefresh(send ? g_frameOut : NULL, FRONTEND_FRAME_W, FRONTEND_FRAME_H,
-			                FRONTEND_FRAME_W * sizeof(*g_frameOut));
-		} else {
-			g_bottomRefresh(send ? g_bottom : NULL, BOTTOM_W, BOTTOM_H, BOTTOM_W * sizeof(*g_bottom));
-		}
+		g_bottomRefresh(send ? g_bottom : NULL, BOTTOM_W, BOTTOM_H, BOTTOM_W * sizeof(*g_bottom));
 		g_bottomSent = true;
 	}
 	g_video(top, shown, height, width * sizeof(*top));

@@ -236,8 +236,8 @@ static void video_refresh(const void* data, unsigned width, unsigned height, siz
 	}
 }
 
-/* The bottom frame, before the top frame of the same retro_run: the bottom canvas, or the game's 240x160 frame while a
- * menu is mirrored; NULL: the picture the screen already shows. */
+/* The bottom frame, before the top frame of the same retro_run: the bottom canvas; NULL: the picture the screen
+ * already shows. */
 static void bottom_refresh(const void* data, unsigned width, unsigned height, size_t pitch) {
 	if (data) {
 		video_frame(SCREEN_BOTTOM, data, width, height, pitch);
@@ -355,7 +355,7 @@ static void take(bool playing) {
 		w = w > 512 ? 512 : w; /* the core's largest bottom canvas (duo_screens.h) */
 		h = h > 384 ? 384 : h;
 		retro_duo_set_screens((unsigned) profile.topCanvas.width, (unsigned) profile.topCanvas.height, w, h);
-		video_set_scales(profile.topScale, profile.hasBottom ? profile.bottomScale : 1, w, h);
+		video_set_scales(profile.topScale, profile.hasBottom ? profile.bottomScale : 1);
 		if (w != g_bottomCanvasW || h != g_bottomCanvasH) {
 			g_bottomCanvasW = w;
 			g_bottomCanvasH = h;

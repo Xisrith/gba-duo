@@ -2,7 +2,7 @@
  * emulation thread: the screen black, then the screen's last picture as one textured rectangle at the screen's scale,
  * centred (spec 9). The GBA colour correction is in the fragment shader.
  *
- * The bottom is drawn nearest-neighbour: its scale is a whole number, and the old app drew a mirrored menu unfiltered.
+ * The bottom is drawn nearest-neighbour: its scale is a whole number.
  * The top is drawn as the old app's GameView drew it (emu/GameView.kt drawPicture, drawPrescaled; shaders/blit): at a
  * scale that is not a whole number (6.75 on the Retroid), nearest-neighbour would give columns and rows of 6 or 7
  * screen pixels, which shimmer as the game scrolls, so each screen pixel is the average of exactly the area it covers
@@ -56,7 +56,6 @@ static bool g_smooth = true;  /* off: a debug extra, for screenshots that hold t
 static bool g_smoothBroken;   /* the GPU does not draw into a texture: the top is drawn unsmoothed */
 static float g_topScale = 1.0f;
 static int g_bottomScale = 1;
-static unsigned g_canvasW, g_canvasH;
 
 static const char g_vertexShader[] =
 	"attribute vec2 corner;\n"
@@ -230,11 +229,9 @@ void video_set_window(int screen, ANativeWindow* window) {
 	s->dirty = true;
 }
 
-void video_set_scales(float topScale, int bottomScale, unsigned bottomCanvasW, unsigned bottomCanvasH) {
+void video_set_scales(float topScale, int bottomScale) {
 	g_topScale = topScale;
 	g_bottomScale = bottomScale;
-	g_canvasW = bottomCanvasW;
-	g_canvasH = bottomCanvasH;
 	g_screens[SCREEN_TOP].dirty = true;
 	g_screens[SCREEN_BOTTOM].dirty = true;
 }
@@ -271,18 +268,12 @@ void video_frame(int screen, const void* data, unsigned w, unsigned h, size_t pi
 
 /* Where a w x h picture goes on a screen of sw x sh pixels, from the screen's top left. */
 static struct Placement placement(int screen, int w, int h, int sw, int sh) {
-	float scale = g_topScale;
 	if (screen == SCREEN_BOTTOM) {
-		if ((unsigned) w == g_canvasW && (unsigned) h == g_canvasH) {
-			/* The bottom canvas: at the bottom's whole scale, one game pixel as large as on the top. */
-			return BottomFit_place(w, h, sw, sh, g_bottomScale);
-		}
-		/* A mirrored menu, the game's whole frame on a canvas smaller than it: scaled to fit the screen, as the old app
-		 * drew it (core/README.md, Gen3Bottom.kt renderMirror): the scale a fraction, the size rounded. */
-		scale = fminf((float) sw / (float) w, (float) sh / (float) h);
+		/* The bottom canvas: at the bottom's whole scale, one game pixel as large as on the top. */
+		return BottomFit_place(w, h, sw, sh, g_bottomScale);
 	}
-	int pw = (int) lroundf((float) w * scale);
-	int ph = (int) lroundf((float) h * scale);
+	int pw = (int) lroundf((float) w * g_topScale);
+	int ph = (int) lroundf((float) h * g_topScale);
 	int x = (sw - pw) / 2;
 	int y = (sh - ph) / 2;
 	return (struct Placement) { x, y, x + pw, y + ph };

@@ -13,15 +13,6 @@
 
 /* TAG = "Gen3Bottom": for the Log lines, left out. */
 
-/** A GBA colour (BGR555) as the frame shows it (mGBA widens each 5-bit channel as x << 3 | x >> 2).
- * C: Color.rgb's 32 bits (0xFFRRGGBB). */
-static uint32_t gbaColor(int32_t c) {
-	/* fun wide(x: Int) = (x shl 3) or (x shr 2) */
-#define wide(x) ((uint32_t) (((x) << 3) | ((x) >> 2)))
-	return 0xFF000000u | wide(c & 0x1F) << 16 | wide((c >> 5) & 0x1F) << 8 | wide((c >> 10) & 0x1F);
-#undef wide
-}
-
 /** Snapshots in a row a new screen (or the battle starting or ending) must hold before it shows. */
 #define SCREEN_CHANGE_SNAPSHOTS 2
 
@@ -57,8 +48,6 @@ static void initial(struct Gen3Bottom* p) {
 	p->mirrorShown = false;
 	p->helpShown = false;
 	p->afterMirror = false;
-	memset(p->mirrorFrame, 0, sizeof(p->mirrorFrame));
-	p->mirrorPadding = BLACK;
 	p->builder = NULL;
 	p->builderFor = NULL;
 	p->hasShown = false;
@@ -197,7 +186,7 @@ void Gen3Bottom_frame(struct Gen3Bottom* p, const struct BottomTarget* target) {
 	}
 }
 
-// ---- A full-screen menu, mirrored whole (the game's own frame) --------------------------------------------------
+// ---- Full-screen menus rebuilt as native 213x160 bottom screens -------------------------------------------------
 
 /* party.render's paint, { draw -> target.draw(draw) }: the block drawn on the target (its answer not used). */
 static void paintOnTarget(void* paintContext, PartyScreen_Block* block, void* context) {
@@ -207,35 +196,6 @@ static void paintOnTarget(void* paintContext, PartyScreen_Block* block, void* co
 
 static void blit(const struct Canvas* c, const uint32_t* b, int32_t bw, int32_t bh, int32_t sl, int32_t st, int32_t sr,
                  int32_t sb, int32_t dl, int32_t dt, int32_t dr, int32_t db);
-
-/* renderMirror's target.draw block: its captures are the painter's fields. */
-static void mirrorBlock(void* context, const struct Canvas* canvas) {
-	struct Gen3Bottom* p = context;
-	Canvas_drawColor(canvas, p->mirrorPadding); /* drawColor(mirrorPadding, PorterDuff.Mode.SRC) */
-	// As big as fits (not a whole-number scale): on the 4:3 screen it fills the width, the padding
-	// only above and below.
-	/* C: val scale = minOf(surfaceWidth / BAND_WIDTH, surfaceHeight / BAND_MAX_ROWS) as Floats, w = round(BAND_WIDTH
-	 * * scale), h = round(BAND_MAX_ROWS * scale): the core never scales (the frontend does, at one scale for the whole
-	 * canvas), so the frame is copied at one canvas pixel a game pixel: w and h are the frame's own 240 x 160, centred
-	 * as the Kotlin centres it. A canvas smaller than the frame gets it through drawFitted instead, scaled by the
-	 * frontend as the Kotlin scaled it; only a target without that (the stacked test output) shows the middle columns
-	 * here. */
-	int32_t w = Snapshot_BAND_WIDTH;
-	int32_t h = Snapshot_BAND_MAX_ROWS;
-	int32_t x = (p->surfaceWidth - w) / 2;
-	int32_t y = (p->surfaceHeight - h) / 2;
-	blit(canvas, p->mirrorFrame, Snapshot_BAND_WIDTH, Snapshot_BAND_MAX_ROWS, 0, 0, Snapshot_BAND_WIDTH,
-	     Snapshot_BAND_MAX_ROWS, x, y, x + w, y + h);
-}
-
-/* renderMirror's block on drawFitted's surface (C only): the frame is the whole surface, so of the Kotlin's block only
- * the blit is left; the padding colour it filled around the frame (above and below it on the Retroid: 53 and 54 of 960
- * screen rows) lies outside the surface, where the frontend's border is. */
-static void fittedBlock(void* context, const struct Canvas* canvas) {
-	struct Gen3Bottom* p = context;
-	Canvas_drawBitmap(canvas, p->mirrorFrame, Snapshot_BAND_WIDTH, Snapshot_BAND_MAX_ROWS, 0, 0, Snapshot_BAND_WIDTH,
-	                  Snapshot_BAND_MAX_ROWS, 0, 0);
-}
 
 /* C: Bitmap.copyPixelsFromBuffer of `rows` rows of the slot's band (bytes R, G, B, A, as mGBA's 0xAABBGGRR lies in
  * memory) into to as ARGB Ints; the rest of to as it was (a Bitmap's pixels past the buffer's end stay). */
@@ -248,13 +208,13 @@ static void copyBand(uint32_t* to, const uint8_t* band, int32_t rows) {
 }
 
 /**
- * The game's whole frame at the biggest whole scale that fits, centred, the gap around it in one colour from the
- * game's palette RAM (the menu screen's own [MenuScreens.callbacks] entry, as the game shows it now, so it fades with
- * the frame); kept as it was while the game is on a screen that names none (a setup or the way back home).
+ * Dispatches full-screen menus (Help System, Party, Bag, TM Case, Berry Pouch, Pokeblock Case, Summary Screen) to
+ * their native 213x160 bottom-screen painters. One-frame transition/setup callbacks between menus hold the last
+ * drawn canvas without mirroring the 240x160 emulator frame.
  */
 static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, const struct Gen3Mem* buffer) {
 	// FR / LG Help System: runs inside AgbMain while gMain.callback2 stays on the underlying menu, so bypass the
-	// rebuilt Bag/Party painters while Help is active and force a redraw once Help closes.
+	// other menu painters while Help is active and force a redraw once Help closes.
 	bool help = buffer ? Gen3Battle_helpActive(battle, buffer) : p->helpShown;
 	bool wasHelp = p->helpShown;
 	if (!help) {
@@ -262,14 +222,14 @@ static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, 
 			p->helpShown = false;
 			p->redraw = true;
 		}
-		// ---- PARTY v1 (gen3/party/PartyScreen.kt): the party menu rebuilt at scale 6 while it chooses; else the mirror.
+		// ---- PARTY v1 (gen3/party/PartyScreen.kt): the party menu rebuilt at 213x160.
 		if (PartyScreen_render(&p->party, battle, buffer, p->redraw, paintOnTarget, p)) {
 			p->mirrorShown = true;
 			p->redraw = false;
 			p->clear = false;
 			return;
 		}
-		// BAG v1 (gen3/bag): the Bag's item list rebuilt at the bottom scale instead of the mirrored frame.
+		// BAG v1 (gen3/bag): the Bag's item list rebuilt at 213x160.
 		if (BagPanel_update(&p->bagPanel, battle, buffer)) {
 			if (p->bagPanel.dirty || p->redraw) {
 				BagPanel_drawTo(&p->bagPanel, p->target, p->surfaceWidth, p->surfaceHeight, p->scale);
@@ -295,9 +255,6 @@ static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, 
 			p->clear = false;
 			return;
 		}
-		if (wasHelp && buffer && Gen3Battle_mirrorPadding(battle, buffer) < 0) {
-			return;
-		}
 	} else {
 		p->helpShown = true;
 		if (HelpScreen_render(&p->helpScreen, battle, buffer, p->target, p->surfaceWidth, p->surfaceHeight, p->scale,
@@ -308,36 +265,6 @@ static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, 
 			return;
 		}
 	}
-	if (buffer) {
-		/* view = the slot's band area (BAND_WIDTH * BAND_MAX_ROWS * 4 bytes): mirrorFrame.copyPixelsFromBuffer(..).
-		 * C: the band's rows the core has (all 160 while mirrored); none when it has no band. */
-		int32_t rows = buffer->band ? (int32_t) buffer->bandRows : 0;
-		if (rows > Snapshot_BAND_MAX_ROWS) {
-			rows = Snapshot_BAND_MAX_ROWS;
-		}
-		if (rows > 0) {
-			copyBand(p->mirrorFrame, buffer->band, rows);
-		}
-		int32_t index = Gen3Battle_mirrorPadding(battle, buffer);
-		if (index >= 0 && index < Snapshot_PALETTE_SIZE / 2) {
-			/* buffer.getShort(OFF_PALETTE + index * 2).toInt(): signed, as the Kotlin's Short; gbaColor masks it */
-			int32_t c = (int16_t) (Snapshot_get(buffer, Snapshot_OFF_PALETTE + index * 2) |
-			                       Snapshot_get(buffer, Snapshot_OFF_PALETTE + index * 2 + 1) << 8);
-			p->mirrorPadding = gbaColor(c);
-		}
-	} else if (!p->redraw) {
-		return;
-	}
-	/* C: where the canvas is smaller than the frame, the frame whole on a surface of its own size, which the frontend
-	 * scales to fit as the Kotlin's blit did (drawFitted); else on the canvas, unscaled and centred (mirrorBlock). */
-	bool drawn = (p->target->drawFitted && p->target->drawFitted(p->target->self, fittedBlock, p)) ||
-	             p->target->draw(p->target->self, mirrorBlock, p);
-	if (!drawn) {
-		return;
-	}
-	p->mirrorShown = true;
-	p->redraw = false;
-	p->clear = false;
 }
 
 // ---- From the game's own art, preloaded (FR / LG / Emerald) ------------------------------------------------

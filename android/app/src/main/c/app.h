@@ -20,9 +20,8 @@ enum { SCREEN_TOP, SCREEN_BOTTOM, SCREEN_COUNT };
 
 /* The screen's window from now on (NULL: none). The caller keeps its reference until the next call for the screen. */
 void video_set_window(int screen, ANativeWindow* window);
-/* Screen pixels per game pixel: the top's (any fraction), the bottom's (whole) and the bottom canvas it goes with. A
- * bottom frame of another size than the canvas is a mirrored menu, scaled to fit the screen. */
-void video_set_scales(float topScale, int bottomScale, unsigned bottomCanvasW, unsigned bottomCanvasH);
+/* Screen pixels per game pixel: the top's (any fraction) and the bottom's (whole). */
+void video_set_scales(float topScale, int bottomScale);
 /* The GBA colour correction of the blit, on (the app's fixed choice) or off (a debug extra). */
 void video_set_color_correction(bool on);
 /* The top's smoothing at a scale that is not a whole number, on (as the old app drew it) or off (a debug extra). */
