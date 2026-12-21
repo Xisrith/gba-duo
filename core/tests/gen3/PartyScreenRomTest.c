@@ -426,3 +426,70 @@ TEST(hpBarMatchesTheGame) {
 	ASSERT_EQ_INT(1, PartyScreenBuilder_scaledFraction(1, 300, 24));
 	ASSERT_EQ_INT(24, PartyScreenBuilder_scaledFraction(297, 297, 24));
 }
+
+static void checkIdleAnimation(const char* prefix, struct Setup* s, bool expectEgg) {
+	struct T_Capture* snap = snapshot(t_format("%s_ow6", prefix));
+	ASSUME(snap != NULL, "captures not here");
+	static const uint64_t frames[] = { 0, 7, 8, 15, 16, 23, 24, 31, 32, 47, 48, 63, 64 };
+	const size_t nFrames = sizeof(frames) / sizeof(frames[0]);
+	uint64_t savedFrame = snap->mem.frame;
+	bool sawGreen = false, sawYellow = false, sawRed = false, sawFainted = false, sawEgg = false;
+	struct PartyView* view = t_alloc(sizeof(*view));
+	for (size_t f = 0; f < nFrames; ++f) {
+		snap->mem.frame = frames[f];
+		ASSERT_TRUE(PartyReader_readIdle(&s->reader, &snap->mem, false, view));
+		for (int32_t i = 0; i < 6; ++i) {
+			const struct SlotView* slot = &view->slots[i];
+			if (slot->empty) {
+				continue;
+			}
+			int32_t want = 0;
+			if (slot->egg) {
+				sawEgg = true;
+				want = 0;
+			} else if (slot->hp == 0) {
+				sawFainted = true;
+				want = 0;
+			} else {
+				int32_t level = PartyScreenBuilder_hpBarLevel(slot->hp, slot->maxHp);
+				if (level >= 3) {
+					sawGreen = true;
+					want = (int32_t) ((frames[f] >> 3) & 1u);
+				} else if (level == 2) {
+					sawYellow = true;
+					want = (int32_t) ((frames[f] >> 4) & 1u);
+				} else {
+					sawRed = true;
+					want = (int32_t) ((frames[f] >> 5) & 1u);
+				}
+			}
+			t_context("%s slot %d frame %llu", prefix, (int) i, (unsigned long long) frames[f]);
+			ASSERT_EQ_INT(want, slot->icon.frame);
+		}
+	}
+	snap->mem.frame = savedFrame;
+	t_context("%s animation coverage", prefix);
+	ASSERT_TRUE(sawGreen && sawYellow && sawRed && sawFainted);
+	if (expectEgg) {
+		ASSERT_TRUE(sawEgg);
+	}
+	t_context(NULL);
+}
+
+TEST(idleIconAnimationFireRed) {
+	struct Setup* s = setup("firered", "BPRE", 1);
+	ASSUME(s != NULL, "ROMs not here");
+	checkIdleAnimation("party_firered", s, false);
+}
+
+TEST(idleIconAnimationEmerald) {
+	struct Setup* s = setup("emerald", "BPEE", 0);
+	ASSUME(s != NULL, "ROMs not here");
+	checkIdleAnimation("party_emerald", s, true);
+}
+
+TEST(idleIconAnimationLeafGreen) {
+	struct Setup* s = setup("leafgreen", "BPGE", 1);
+	ASSUME(s != NULL, "ROMs not here");
+	checkIdleAnimation("party_leafgreen", s, false);
+}

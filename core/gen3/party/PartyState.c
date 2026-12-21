@@ -4,6 +4,7 @@
 
 #include "MenuFade.h"
 #include "Snapshot.h"
+#include "party/PartyScreenBuilder.h"
 
 #include <string.h>
 
@@ -219,6 +220,7 @@ static bool readMon(const struct PartyReader* r, const struct Gen3Mem* s, int64_
 static bool liveSprites(const struct PartyReader* r, const struct Gen3Mem* s, const struct PartyArt* art, int64_t box,
                         struct SpriteView* out);
 static struct SpriteView defaultIcon(const struct PartyArt* art, int32_t slot, bool selected);
+static int32_t idleIconFrame(const struct SlotView* m, int64_t frame);
 static struct SpriteView defaultBall(const struct PartyArt* art, int32_t slot, bool selected);
 static struct SpriteView defaultItem(const struct PartyArt* art, int32_t slot, const struct SlotView* m);
 static struct SpriteView defaultStatus(const struct PartyArt* art, int32_t slot, const struct SlotView* m);
@@ -350,6 +352,7 @@ bool PartyReader_readIdle(const struct PartyReader* r, const struct Gen3Mem* sna
 			}
 		}
 	}
+	int64_t frame = PartyReader_frame(r, snapshot);
 	for (int32_t i = 0; i < 6; ++i) {
 		struct SlotView* slot = &out->slots[i];
 		struct SlotView m;
@@ -360,6 +363,7 @@ bool PartyReader_readIdle(const struct PartyReader* r, const struct Gen3Mem* sna
 		*slot = m; /* m.copy(..) */
 		slot->palFlags = m.hp == 0 ? PartyReader_PAL_FAINTED : 0;
 		slot->icon = defaultIcon(art, i, false);
+		slot->icon.frame = idleIconFrame(&m, frame);
 		slot->hasIcon = true;
 		slot->ball = defaultBall(art, i, false);
 		slot->hasBall = true;
@@ -591,6 +595,30 @@ static struct SpriteView defaultIcon(const struct PartyArt* art, int32_t slot, b
 	int32_t dx = selected || x == 16 ? 0 : -4;
 	int32_t dy = !selected && x == 16 ? -4 : 0;
 	return (struct SpriteView) { x + dx - 16, y + dy - 16, 0, true };
+}
+
+/* Gen III party menu (sMonIconAnimCmds): 2-frame icon bounce at HP-based speeds, synced to the frame counter.
+ * Green HP (> 50%, hpBarLevel 3..4): 8 frames per toggle; yellow (2): 16; red (1): 32; fainted (0) or egg: static. */
+static int32_t idleIconFrame(const struct SlotView* m, int64_t frame) {
+	if (m->egg || m->hp <= 0 || m->maxHp <= 0) {
+		return 0;
+	}
+	int32_t shift;
+	switch (PartyScreenBuilder_hpBarLevel(m->hp, m->maxHp)) {
+	case 3:
+	case 4:
+		shift = 3; // 8 frames per toggle
+		break;
+	case 2:
+		shift = 4; // 16 frames per toggle
+		break;
+	case 1:
+		shift = 5; // 32 frames per toggle
+		break;
+	default:
+		return 0;
+	}
+	return (int32_t) (((uint64_t) frame >> shift) & 1u);
 }
 
 static struct SpriteView defaultBall(const struct PartyArt* art, int32_t slot, bool selected) {
