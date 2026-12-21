@@ -86,11 +86,10 @@ int32_t WindowDraw_insideBottom(const struct WindowDraw* d) {
 #define HEIGHT Gen3BattleLayout_HEIGHT
 #define MARGIN Gen3BattleLayout_MARGIN
 #define GAP Gen3BattleLayout_GAP
-#define TEXT_ROWS Gen3BattleLayout_TEXT_ROWS
 
 struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows) {
-	const struct BandWindow* w = &windows->messageAlone;
-	return (struct Box) { MARGIN, MARGIN, WIDTH - MARGIN, MARGIN + w->borderTop + TEXT_ROWS + w->borderBottom };
+	(void) windows;
+	return (struct Box) { MARGIN, MARGIN, WIDTH - MARGIN, MARGIN + BandWindow_BAND_ROWS };
 }
 
 struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows) {

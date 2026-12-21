@@ -99,7 +99,7 @@ int32_t WindowDraw_insideBottom(const struct WindowDraw* d);
 /** Two lines of the game's font. */
 #define Gen3BattleLayout_TEXT_ROWS 32
 
-/** The text box: the message window's frame around [TEXT_ROWS], the canvas wide. */
+/** The text box: the game's battle band height ([BandWindow_BAND_ROWS]), the canvas wide. */
 struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows);
 
 /** Everything below the text box: the buttons' grid, the level-up stats. */
