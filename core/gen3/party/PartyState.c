@@ -276,7 +276,7 @@ bool PartyReader_read(const struct PartyReader* r, const struct Gen3Mem* snapsho
 		if (m->hp == 0) {
 			flags = flags | PartyReader_PAL_FAINTED;
 		}
-		if (action == PartyReader_ACTION_SWITCHING) {
+		if (action == PartyReader_ACTION_SWITCHING && (i == slotId || i == slotId2)) {
 			flags = flags | PartyReader_PAL_SWITCHING;
 		}
 		if (action == PartyReader_ACTION_SWITCH && (i == slotId || i == slotId2)) {
