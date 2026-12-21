@@ -138,10 +138,19 @@ final class Launch {
         return resolveInitialState(intent.getStringExtra("state"), intent.getBooleanExtra("resume", false), statesDir, rom);
     }
 
+    /** Resolves a state extra (absolute path or file name inside {@code statesDir}), or null when blank. */
+    static String resolveStatePath(String stateExtra, File statesDir) {
+        if (stateExtra == null || stateExtra.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = stateExtra.trim();
+        return trimmed.startsWith("/") ? trimmed : new File(statesDir, trimmed).getPath();
+    }
+
     static String resolveInitialState(String stateExtra, boolean resumeExtra, File statesDir, File rom) {
-        if (stateExtra != null && !stateExtra.trim().isEmpty()) {
-            String trimmed = stateExtra.trim();
-            return trimmed.startsWith("/") ? trimmed : new File(statesDir, trimmed).getPath();
+        String explicit = resolveStatePath(stateExtra, statesDir);
+        if (explicit != null) {
+            return explicit;
         }
         if (resumeExtra) {
             File auto = autoStateFile(statesDir, rom);

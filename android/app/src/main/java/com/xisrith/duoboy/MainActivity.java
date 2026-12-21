@@ -74,12 +74,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private FrameLayout listRoot;
     private ListView listView;
-    private LinearLayout launchPopup;
-    private LinearLayout launchCard;
-    private int launchPopupAt;
-    private int launchPopupDownKey;
-    private File launchPopupRom;
-    private File launchPopupAutoState;
+    private LaunchPopup launchPopup;
 
     private LinearLayout menu;
     private int menuAt;
@@ -123,7 +118,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String target = Launch.target(intent);
         if (target == null) {
             if (playing) {
-                DebugExtras.apply(intent, statesFolder(), true);
+                DebugExtras.applyWhilePlaying(intent, statesFolder());
             } else {
                 showRoms();
             }
@@ -131,9 +126,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
         fromList = false;
         try {
-            File rom = Launch.file(this, target);
-            String initialState = Launch.initialState(intent, statesFolder(), rom);
-            play(rom, intent, initialState);
+            play(Launch.file(this, target), intent, null);
         } catch (IOException e) {
             quitGame();
             showMessage(e.getMessage(), () -> open(getIntent()));
@@ -187,8 +180,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         playing = true;
         fastSpeed = 2;
         updateScreens(); // the canvases, before the game loads
-        DebugExtras.apply(intent, states, false);
-        if (!Native.start(rom.getPath(), saves.getPath(), initialState)) {
+        String startState = initialState != null ? initialState : Launch.initialState(intent, states, rom);
+        DebugExtras.applyOnLaunch(intent, states);
+        if (!Native.start(rom.getPath(), saves.getPath(), startState)) {
             quitGame(false);
             showMessage("Cannot start " + name + " with its save in " + saves, fromList ? this::showRoms : () -> open(getIntent()));
         }
@@ -313,7 +307,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (gameKey(event)) {
             return true;
         }
-        if (launchPopup != null && launchPopupKey(event)) {
+        if (launchPopup != null && launchPopup.onKey(event)) {
             return true;
         }
         if (!playing && onBack != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
@@ -504,13 +498,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     // ---- without a game: the file list, the save folder, a message ----
 
     private void clearListUi() {
+        dismissLaunchPopup();
         listRoot = null;
         listView = null;
-        launchPopup = null;
-        launchCard = null;
-        launchPopupDownKey = 0;
-        launchPopupRom = null;
-        launchPopupAutoState = null;
     }
 
     private void showList(String title, List<String> labels, List<Runnable> actions) {
@@ -549,121 +539,129 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             play(rom, null, autoState.getPath());
             return;
         }
-        launchPopupRom = rom;
-        launchPopupAutoState = autoState;
-        launchPopupAt = 0;
-        launchPopupDownKey = 0;
-
-        LinearLayout scrim = new LinearLayout(this);
-        scrim.setOrientation(LinearLayout.VERTICAL);
-        scrim.setGravity(Gravity.CENTER);
-        scrim.setBackgroundColor(0xC0000000);
-        scrim.setClickable(true);
-        scrim.setOnClickListener(view -> dismissLaunchPopup());
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundColor(0xF0181818);
-        card.setPadding(48, 32, 48, 32);
-        card.setClickable(true);
-
-        TextView title = new TextView(this);
-        title.setText(Launch.baseName(rom));
-        title.setTextSize(16);
-        title.setTypeface(Typeface.MONOSPACE);
-        title.setTextColor(0xFFB0B0B0);
-        title.setPadding(16, 0, 16, 20);
-        card.addView(title, new LinearLayout.LayoutParams(-2, -2));
-
-        for (int i = 0; i < LAUNCH_POPUP.length; i++) {
-            final int index = i;
-            TextView row = new TextView(this);
-            row.setTextSize(28);
-            row.setTypeface(Typeface.MONOSPACE);
-            row.setPadding(16, 14, 16, 14);
-            row.setOnClickListener(view -> chooseLaunchPopup(index));
-            card.addView(row, new LinearLayout.LayoutParams(-2, -2));
-        }
-        scrim.addView(card, new LinearLayout.LayoutParams(-2, -2));
-        listRoot.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
-        launchPopup = scrim;
-        launchCard = card;
-        drawLaunchPopup();
-    }
-
-    private void drawLaunchPopup() {
-        if (launchCard == null) {
-            return;
-        }
-        for (int i = 0; i < LAUNCH_POPUP.length; i++) {
-            TextView row = (TextView) launchCard.getChildAt(i + 1);
-            row.setText((i == launchPopupAt ? "> " : "  ") + LAUNCH_POPUP[i]);
-            row.setTextColor(i == launchPopupAt ? 0xFFFFFFFF : 0xFF909090);
-        }
-    }
-
-    private boolean launchPopupKey(KeyEvent event) {
-        int action = event.getAction();
-        if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) {
-            return false;
-        }
-        int code = event.getKeyCode();
-        boolean pressed = action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
-        switch (code) {
-            case KeyEvent.KEYCODE_DPAD_UP:
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (pressed) {
-                    launchPopupAt = (launchPopupAt + (code == KeyEvent.KEYCODE_DPAD_UP ? LAUNCH_POPUP.length - 1 : 1))
-                            % LAUNCH_POPUP.length;
-                    drawLaunchPopup();
-                }
-                return true;
-            case KeyEvent.KEYCODE_BUTTON_A:
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
-                if (pressed) {
-                    launchPopupDownKey = code;
-                } else if (action == KeyEvent.ACTION_UP && launchPopupDownKey == code) {
-                    launchPopupDownKey = 0;
-                    chooseLaunchPopup(launchPopupAt);
-                }
-                return true;
-            case KeyEvent.KEYCODE_BUTTON_B:
-            case KeyEvent.KEYCODE_BACK:
-                if (pressed) {
-                    launchPopupDownKey = code;
-                } else if (action == KeyEvent.ACTION_UP && launchPopupDownKey == code) {
-                    launchPopupDownKey = 0;
-                    dismissLaunchPopup();
-                }
-                return true;
-            default:
-                return KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT;
-        }
-    }
-
-    private void chooseLaunchPopup(int item) {
-        File rom = launchPopupRom;
-        File autoState = launchPopupAutoState;
-        dismissLaunchPopup();
-        if (rom == null) {
-            return;
-        }
-        fromList = true;
-        play(rom, null, item == 0 && autoState != null ? autoState.getPath() : null);
+        launchPopup = new LaunchPopup(rom, autoState);
+        listRoot.addView(launchPopup.scrim, new FrameLayout.LayoutParams(-1, -1));
+        launchPopup.scrim.requestFocus();
     }
 
     private void dismissLaunchPopup() {
-        if (listRoot != null && launchPopup != null) {
-            listRoot.removeView(launchPopup);
+        if (launchPopup == null) {
+            return;
+        }
+        if (listRoot != null) {
+            listRoot.removeView(launchPopup.scrim);
         }
         launchPopup = null;
-        launchCard = null;
-        launchPopupDownKey = 0;
-        launchPopupRom = null;
-        launchPopupAutoState = null;
         if (listView != null) {
             listView.requestFocus();
+        }
+    }
+
+    private final class LaunchPopup {
+        final LinearLayout scrim;
+        final LinearLayout card;
+        final File rom;
+        final File autoState;
+        int at;
+        int downKey;
+
+        LaunchPopup(File rom, File autoState) {
+            this.rom = rom;
+            this.autoState = autoState;
+
+            scrim = new LinearLayout(MainActivity.this);
+            scrim.setOrientation(LinearLayout.VERTICAL);
+            scrim.setGravity(Gravity.CENTER);
+            scrim.setBackgroundColor(0xC0000000);
+            scrim.setFocusable(true);
+            scrim.setFocusableInTouchMode(true);
+            scrim.setClickable(true);
+            scrim.setOnClickListener(view -> dismissLaunchPopup());
+
+            card = new LinearLayout(MainActivity.this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundColor(0xF0181818);
+            card.setPadding(48, 32, 48, 32);
+            card.setClickable(true);
+
+            TextView title = new TextView(MainActivity.this);
+            title.setText(Launch.baseName(rom));
+            title.setTextSize(16);
+            title.setTypeface(Typeface.MONOSPACE);
+            title.setTextColor(0xFFB0B0B0);
+            title.setPadding(16, 0, 16, 20);
+            card.addView(title, new LinearLayout.LayoutParams(-2, -2));
+
+            for (int i = 0; i < LAUNCH_POPUP.length; i++) {
+                final int index = i;
+                TextView row = new TextView(MainActivity.this);
+                row.setTextSize(28);
+                row.setTypeface(Typeface.MONOSPACE);
+                row.setPadding(16, 14, 16, 14);
+                row.setOnClickListener(view -> choose(index));
+                card.addView(row, new LinearLayout.LayoutParams(-2, -2));
+            }
+            scrim.addView(card, new LinearLayout.LayoutParams(-2, -2));
+            draw();
+        }
+
+        void draw() {
+            for (int i = 0; i < LAUNCH_POPUP.length; i++) {
+                TextView row = (TextView) card.getChildAt(i + 1);
+                row.setText((i == at ? "> " : "  ") + LAUNCH_POPUP[i]);
+                row.setTextColor(i == at ? 0xFFFFFFFF : 0xFF909090);
+            }
+        }
+
+        boolean onKey(KeyEvent event) {
+            int action = event.getAction();
+            if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) {
+                return false;
+            }
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_POWER) {
+                return false;
+            }
+            boolean pressed = action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (pressed) {
+                        at = (at + (code == KeyEvent.KEYCODE_DPAD_UP ? LAUNCH_POPUP.length - 1 : 1))
+                                % LAUNCH_POPUP.length;
+                        draw();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_A:
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                    if (pressed) {
+                        downKey = code;
+                    } else if (action == KeyEvent.ACTION_UP && downKey == code) {
+                        downKey = 0;
+                        choose(at);
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_B:
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (pressed) {
+                        downKey = code;
+                    } else if (action == KeyEvent.ACTION_UP && downKey == code) {
+                        downKey = 0;
+                        dismissLaunchPopup();
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        void choose(int item) {
+            dismissLaunchPopup();
+            fromList = true;
+            play(rom, null, item == 0 ? autoState.getPath() : null);
         }
     }
 
