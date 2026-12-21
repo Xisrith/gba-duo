@@ -109,6 +109,47 @@ final class Launch {
         return name != null && name.toLowerCase(java.util.Locale.ROOT).endsWith(".gba");
     }
 
+    /** The ROM's file name without its extension, used to name save-state slots. */
+    static String baseName(File rom) {
+        String name = rom.getName();
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    /** The manual save-state slot ({@code <ROM>.ss}). */
+    static File stateFile(File statesDir, File rom) {
+        return new File(statesDir, baseName(rom) + ".ss");
+    }
+
+    /** The automatic resume slot written on Quit and Home/background ({@code <ROM>.auto.ss}). */
+    static File autoStateFile(File statesDir, File rom) {
+        return new File(statesDir, baseName(rom) + ".auto.ss");
+    }
+
+    /**
+     * Which save state a launch intent asks to load at startup, or null for a cold boot from {@code .sav}. Explicit
+     * {@code --es state <path|name>} takes precedence; otherwise {@code --ez resume true} loads {@code <ROM>.auto.ss}
+     * when it exists. Missing or unreadable files fall back to cold boot in the native loader.
+     */
+    static String initialState(Intent intent, File statesDir, File rom) {
+        if (intent == null) {
+            return null;
+        }
+        return resolveInitialState(intent.getStringExtra("state"), intent.getBooleanExtra("resume", false), statesDir, rom);
+    }
+
+    static String resolveInitialState(String stateExtra, boolean resumeExtra, File statesDir, File rom) {
+        if (stateExtra != null && !stateExtra.trim().isEmpty()) {
+            String trimmed = stateExtra.trim();
+            return trimmed.startsWith("/") ? trimmed : new File(statesDir, trimmed).getPath();
+        }
+        if (resumeExtra) {
+            File auto = autoStateFile(statesDir, rom);
+            return auto.isFile() ? auto.getPath() : null;
+        }
+        return null;
+    }
+
     /** A link's file name: the last piece of its decoded path, without query or fragment. */
     private static String name(String link) {
         String decoded = decode(strip(link));

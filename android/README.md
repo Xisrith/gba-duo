@@ -36,11 +36,19 @@ The APK holds `libduoboy_libretro.so` (the core as `core/` builds it, with the `
 
 ## Launch
 
-Opened on its own, the app lists the `.gba` files of `/storage/emulated/0/ROMs/gba`; A starts one, B leaves.
+Opened on its own, the app lists the `.gba` files of `/storage/emulated/0/ROMs/gba`; A starts one, B leaves. When an
+auto-resume state (`<ROM>.auto.ss`) exists for the picked game, a compact **Resume / Launch** popup lets you resume from
+that state or cold-boot from `.sav` without deleting either state (D-pad, A to confirm, B/Back to cancel).
 
 A launcher starts a game by naming it, as the old app's `LaunchIntentResolver` read it: the intent's data (a
 `content://` or `file://` link) or a string extra `rom`, `ROM`, `path`, `PATH`, `file` or `FILE` (a link or a path).
-Only `.gba` names count. The three forms, for the debug build:
+Only `.gba` names count. Optional startup extras (available in both release and debug builds; explicit opt-in):
+
+- `--ez resume true` — loads `files/states/<ROM>.auto.ss` if present, falling back to cold boot if missing/unreadable.
+- `--es state <path|name>` — loads a specific `.ss` file (absolute path, or file name inside `files/states`), falling
+  back to cold boot if missing/unreadable. Takes precedence over `resume`.
+
+The three forms, for the debug build:
 
 ```bash
 adb shell am start -n com.xisrith.duoboy.dev/com.xisrith.duoboy.MainActivity --es rom "'/storage/emulated/0/ROMs/gba/Pokemon - FireRed Version (USA, Europe) (Rev 1).gba'"
@@ -107,7 +115,8 @@ The old app's default mapping, fixed. The Retroid's d-pad arrives as a hat axis,
 | What | Where |
 |---|---|
 | In-game save | `<save folder>/<ROM file name without .gba>.sav`, written by the core (mGBA's format). The save folder is `files/saves` in the app's storage, or the folder chosen in the file list's first row, the app's one setting (a folder outside the app needs All files access) |
-| Save state (one a game) | `files/states/<ROM file name without .gba>.ss` in the app's storage |
+| Save state (manual, one a game) | `files/states/<ROM file name without .gba>.ss` in the app's storage (Save/Load state in the in-game menu) |
+| Auto-resume state (one a game) | `files/states/<ROM file name without .gba>.auto.ss` in the app's storage, written automatically on Quit and Home/background without touching the manual `.ss` slot |
 
 Nothing is written beside the ROM. The save is in the file as the game writes it (the core maps the file), so it survives
 the app being killed; leaving the app also flushes it to the disk.

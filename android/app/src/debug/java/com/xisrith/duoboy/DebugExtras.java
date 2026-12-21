@@ -20,12 +20,13 @@ import java.io.File;
  * are when a game starts). An intent with none of them changes nothing.
  */
 final class DebugExtras {
-    static void apply(Intent intent, File states) {
-        if (intent == null || !(intent.hasExtra("state") || intent.hasExtra("keys") || intent.hasExtra("frames")
+    static void apply(Intent intent, File states, boolean includeState) {
+        boolean hasState = includeState && intent != null && intent.hasExtra("state");
+        if (intent == null || !(hasState || intent.hasExtra("keys") || intent.hasExtra("frames")
                 || intent.hasExtra("ff") || intent.hasExtra("cc") || intent.hasExtra("smooth"))) {
             return;
         }
-        String state = intent.getStringExtra("state");
+        String state = hasState ? intent.getStringExtra("state") : null;
         if (state != null && !state.startsWith("/")) {
             state = new File(states, state).getPath();
         }

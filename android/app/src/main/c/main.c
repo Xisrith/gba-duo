@@ -49,7 +49,8 @@ static bool g_paused;    /* the emulation thread's answer to g_pause */
 
 static char g_romPath[PATH_SIZE];
 static char g_saveDirectory[PATH_SIZE];
-static char g_savePath[PATH_SIZE]; /* the in-game save: <save directory>/<ROM name>.sav */
+static char g_savePath[PATH_SIZE];         /* the in-game save: <save directory>/<ROM name>.sav */
+static char g_initialStatePath[PATH_SIZE]; /* optional save state loaded right after the ROM (empty: cold boot) */
 
 /* The two windows as Java last gave them, and whether the emulation thread has yet to take each. */
 static ANativeWindow* g_window[SCREEN_COUNT];
@@ -515,6 +516,10 @@ static void* emu_thread(void* unused) {
 	bool loaded = retro_load_game(&game);
 	if (loaded) {
 		save_load();
+		if (g_initialStatePath[0]) {
+			bool stateOk = state_load(g_initialStatePath);
+			LOGI("state: initial %s %s", g_initialStatePath, stateOk ? "loaded" : "NOT loaded");
+		}
 	}
 	pthread_mutex_lock(&g_lock);
 	g_loaded = loaded ? 1 : -1;
@@ -630,9 +635,10 @@ static void string_copy(JNIEnv* env, jstring from, char* to, size_t size) {
 	}
 }
 
-/* Starts the game and waits until it is loaded; false when it does not load (no emulation thread is left then). */
+/* Starts the game and waits until it is loaded; false when it does not load (no emulation thread is left then).
+ * initialState (nullable): a save state loaded right after the ROM; a missing or unreadable file falls back to cold boot. */
 JNIEXPORT jboolean JNICALL Java_com_xisrith_duoboy_Native_start(JNIEnv* env, jclass class, jstring rom,
-                                                                jstring saveDirectory) {
+                                                                jstring saveDirectory, jstring initialState) {
 	(void) class;
 	pthread_mutex_lock(&g_lock);
 	if (g_alive) {
@@ -641,6 +647,7 @@ JNIEXPORT jboolean JNICALL Java_com_xisrith_duoboy_Native_start(JNIEnv* env, jcl
 	}
 	string_copy(env, rom, g_romPath, sizeof(g_romPath));
 	string_copy(env, saveDirectory, g_saveDirectory, sizeof(g_saveDirectory));
+	string_copy(env, initialState, g_initialStatePath, sizeof(g_initialStatePath));
 	/* The core's own rule for the save's name (core/libretro/libretro.c save_path). */
 	const char* name = strrchr(g_romPath, '/');
 	name = name ? name + 1 : g_romPath;
