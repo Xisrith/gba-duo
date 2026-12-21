@@ -24,6 +24,8 @@ struct TopScreenCore {
 	void (*keepTop)(void* self);
 	int32_t (*videoWidth)(void* self);
 	int32_t (*videoHeight)(void* self);
+	/* Optional (may be NULL): widen title screen / Main Menu to 284x160 without a split (TitleTop_NONE = off). */
+	void (*setTitleTop)(void* self, int32_t mode);
 };
 
 /** The top screen's view ([com.khumam.gbaduo.emu.GameView] on the device). */
@@ -55,6 +57,10 @@ struct TopScreenController {
 	/** The widened picture asked for with [widenBand], the last band asked for. */
 	const struct BattleTop* widen;
 	int32_t widenBand;
+
+	/** Widened title screen / Main Menu mode (TitleTop_NONE when off). */
+	int32_t titleMode;
+	int32_t titleModeApplied;
 };
 
 /* The constructor: core and view stay the caller's, for as long as the controller is used. */

@@ -5,6 +5,7 @@
 
 static void applySplit(struct TopScreenController* c);
 static void applyMirror(struct TopScreenController* c);
+static void applyTitle(struct TopScreenController* c);
 
 void TopScreenController_init(struct TopScreenController* controller, const struct TopScreenCore* core,
                               const struct TopScreenView* view) {
@@ -18,11 +19,14 @@ void TopScreenController_init(struct TopScreenController* controller, const stru
 	controller->mirrorApplied = false;
 	controller->widen = NULL;
 	controller->widenBand = SplitGate_NONE;
+	controller->titleMode = TitleTop_NONE;
+	controller->titleModeApplied = TitleTop_NONE;
 }
 
 void TopScreenController_apply(struct TopScreenController* controller) {
 	applyMirror(controller);
 	applySplit(controller);
+	applyTitle(controller);
 }
 
 void TopScreenController_step(struct TopScreenController* controller, const struct TopRequest* request) {
@@ -33,6 +37,7 @@ void TopScreenController_step(struct TopScreenController* controller, const stru
 	SplitGate_step(&controller->splitGate, request->band);
 	controller->hold = request->hold;
 	controller->mirror = request->mirror;
+	controller->titleMode = request->titleMode;
 	if (request->keepTop) {
 		controller->core->keepTop(controller->core->self);
 	}
@@ -87,4 +92,22 @@ static void applyMirror(struct TopScreenController* c) {
 	c->holdApplied = hold;
 	c->mirrorApplied = mirror;
 	/* Log.i(TAG, "menu: mirror=$mirror hold=$hold") */
+}
+
+/** Between frames: widened title screen / Main Menu mode (284x160 without a split). */
+static void applyTitle(struct TopScreenController* c) {
+	const struct TopScreenCore* core = c->core;
+	if (!core->setTitleTop) {
+		return;
+	}
+	int32_t wanted = (c->holdApplied || c->mirrorApplied || c->splitApplied != SplitGate_NONE) ? TitleTop_NONE
+	                                                                                          : c->titleMode;
+	if (wanted == c->titleModeApplied) {
+		return;
+	}
+	core->setTitleTop(core->self, wanted);
+	c->titleModeApplied = wanted;
+	int32_t width = core->videoWidth(core->self);
+	int32_t height = core->videoHeight(core->self);
+	c->view->setVideoSize(c->view->self, width, height);
 }

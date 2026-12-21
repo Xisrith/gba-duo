@@ -72,7 +72,7 @@ foreach(game firered emerald ruby sapphire advancewars)
 endforeach()
 if(DUO_SCREENS STREQUAL "RUNTIME")
     foreach(game firered emerald)
-        foreach(walk battle battle_bag bag party)
+        foreach(walk battle battle_bag bag party title)
             duo_test(${game}_${walk}_256x192 walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=256x192,256x192"
                 -DTWO_FRAME=${bottom_refresh})
         endforeach()

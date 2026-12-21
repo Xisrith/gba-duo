@@ -53,6 +53,8 @@ struct TopRequest {
 	bool mirror; /* default false */
 	/** Copy the top's picture now, for a later [hold] (one from before a fade to black). */
 	bool keepTop; /* default false */
+	/** Widened title sequence / Main Menu mode (TitleTop_NONE = 0, else 1..3; 284x160 without a split). */
+	int32_t titleMode; /* default TitleTop_NONE */
 };
 
 /** The bottom screen's surface.
