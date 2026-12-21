@@ -123,16 +123,16 @@ void CaseScreen_restart(struct CaseScreen* s) {
 static const struct MenuLayout TM_CASE_LAYOUT = {
 	.bandsSize = 2,
 	.bands = {
-		/* Top: left column (src 4..86 -> 0..82), cream list left (86..181 -> 82..177), x qty + right border (204..240 -> 177..213) */
-		{ .y0 = 0, .y1 = 112, .spansSize = 3, .spans = {
+		/* Top (0..96): left column (src 4..86 -> 0..82), cream list left (86..181 -> 82..177), x qty + right border (204..240 -> 177..213) */
+		{ .y0 = 0, .y1 = 96, .spansSize = 3, .spans = {
 			{ 4, 0, 82 },
 			{ 86, 82, 95 },
 			{ 204, 177, 36 },
 		} },
-		/* Bottom: stats labels (src 2..50 -> 0..48), stats values (54..94 -> 48..88), blue desc bar (96..221 -> 88..213) */
-		{ .y0 = 112, .y1 = 160, .spansSize = 3, .spans = {
-			{ 2, 0, 48 },
-			{ 54, 48, 40 },
+		/* Bottom (96..160): stats labels (src 4..50 -> 0..46), stats values (54..96 -> 46..88), blue desc bar (96..221 -> 88..213) */
+		{ .y0 = 96, .y1 = 160, .spansSize = 3, .spans = {
+			{ 4, 0, 46 },
+			{ 54, 46, 42 },
 			{ 96, 88, 125 },
 		} },
 	},
