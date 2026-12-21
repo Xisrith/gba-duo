@@ -36,6 +36,7 @@ struct OwLine {
 	uint16_t bgvofs[4];
 	uint16_t win0h, win1h, win0v, win1v;
 	uint16_t winin, winout;
+	uint16_t mosaic;
 	uint16_t bldcnt, bldalpha, bldy;
 };
 
@@ -100,6 +101,7 @@ static void ow_follow_scanline(struct GBAVideoRenderer* renderer, int y) {
 		l->win1v = io[REG_WIN1V >> 1];
 		l->winin = io[REG_WININ >> 1];
 		l->winout = io[REG_WINOUT >> 1];
+		l->mosaic = io[REG_MOSAIC >> 1];
 		l->bldcnt = io[REG_BLDCNT >> 1];
 		l->bldalpha = io[REG_BLDALPHA >> 1];
 		l->bldy = io[REG_BLDY >> 1];
@@ -894,10 +896,15 @@ static void draw_margin_run(const struct OwMap* m, const uint8_t* vram, const co
 		}
 	}
 
+	int bgMosH = (l->mosaic & 0xFu) + 1;
+	int bgMosV = ((l->mosaic >> 4) & 0xFu) + 1;
+	bool hasMosaic = (bgMosH > 1 || bgMosV > 1) &&
+	                 ((l->bgcnt[1] | l->bgcnt[2] | l->bgcnt[3]) & 0x0040u) != 0;
+
 	for (int i = 0; i < n; i++) {
 		int sx = x0 + i;
 		int bgIdx[3];
-		if (sameScroll) {
+		if (sameScroll && !hasMosaic) {
 			int wx = wx0 + sx + dh[0];
 			int wy = wy0 + y + dv[0];
 			uint16_t entries[3];
@@ -907,8 +914,11 @@ static void draw_margin_run(const struct OwMap* m, const uint8_t* vram, const co
 			}
 		} else {
 			for (int b = 0; b < 3; b++) {
-				int wx = wx0 + sx + dh[b];
-				int wy = wy0 + y + dv[b];
+				bool mos = hasMosaic && (l->bgcnt[b + 1] & 0x0040u) != 0;
+				int sxB = mos && bgMosH > 1 ? (sx - pos_mod(sx, bgMosH)) : sx;
+				int yB = mos && bgMosV > 1 ? (y - (y % bgMosV)) : y;
+				int wx = wx0 + sxB + dh[b];
+				int wy = wy0 + yB + dv[b];
 				uint16_t entries[3];
 				metatile_bg_entries(m, wx, wy, entries);
 				bgIdx[b] = entries[b] ? bg_tile_pixel(vram, entries[b], wx, wy) : 0;
