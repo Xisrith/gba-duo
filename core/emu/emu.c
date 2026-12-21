@@ -16,6 +16,7 @@
 #include <mgba/core/serialize.h>
 #include <mgba/gba/core.h>
 #include <mgba/internal/gba/gba.h>
+#include <mgba-util/memory.h>
 #include <mgba-util/vfs.h>
 
 #include "gen3_mem.h"
@@ -36,10 +37,18 @@ static float g_samplesPerFrame;
 
 /* The ROM file mapped once more, read-only, for the Gen III frontend (emu_memory): mGBA unmaps its own mapping when a
  * game writes to the cartridge (FireRed's AGBPrint register at boot) and runs from a copy, which would leave the
- * frontend's pointers into the ROM (kept from the load on) pointing at nothing. */
+ * frontend's pointers into the ROM (kept from the load on) pointing at nothing. When loaded from in-memory bytes,
+ * g_romCopy holds our immutable copy and g_rom points straight into it. */
 static struct VFile* g_romFile;
+static void* g_romCopy;
+static size_t g_romCopySize;
 static const uint8_t* g_rom;
 static size_t g_romSize;
+
+/* In-game save RAM exposed through RETRO_MEMORY_SAVE_RAM. Allocated at emu_load and handed to mGBA lazily before the
+ * first frame or state call, so a libretro frontend can copy existing save bytes into it after retro_load_game. */
+static void* g_savedata;
+static bool g_deferredSave;
 
 static emu_log_t g_log;
 static struct mLogger g_logger;
@@ -73,29 +82,53 @@ void emu_set_log(emu_log_t log) {
 	mLogSetDefaultLogger(&g_logger);
 }
 
-bool emu_load(const char* romPath, const char* savePath) {
+static void emu_finish_save_setup(void) {
+	if (!g_deferredSave || !g_core) {
+		return;
+	}
+	struct VFile* save = VFileFromMemory(g_savedata, SIZE_CART_FLASH1M);
+	if (save && !g_core->loadSave(g_core, save)) {
+		save->close(save);
+	}
+	g_deferredSave = false;
+}
+
+static void rom_copy_free(void) {
+	if (g_romCopy) {
+		mappedMemoryFree(g_romCopy, g_romCopySize);
+		g_romCopy = NULL;
+		g_romCopySize = 0;
+	}
+}
+
+bool emu_load(const char* romPath, const void* romData, size_t romSize) {
 	if (g_core) {
 		return false;
 	}
-	struct VFile* rom = VFileOpen(romPath, O_RDONLY);
-	if (!rom) {
-		return false;
+	struct VFile* rom = NULL;
+	if (romPath && *romPath) {
+		rom = VFileOpen(romPath, O_RDONLY);
 	}
-	/* Opened before the ROM is handed over, so a save that cannot be opened stops the load with nothing to undo. */
-	struct VFile* save = NULL;
-	if (savePath) {
-		save = VFileOpen(savePath, O_RDWR | O_CREAT);
-		if (!save) {
-			rom->close(rom);
+	if (!rom && romData && romSize) {
+		g_romCopy = anonymousMemoryMap(romSize);
+		if (!g_romCopy) {
 			return false;
 		}
+		g_romCopySize = romSize;
+		memcpy(g_romCopy, romData, romSize);
+		rom = VFileFromConstMemory(g_romCopy, romSize);
+		if (!rom) {
+			rom_copy_free();
+			return false;
+		}
+	}
+	if (!rom) {
+		return false;
 	}
 	struct mCore* core = mCoreFindVF(rom);
 	if (!core) {
 		rom->close(rom);
-		if (save) {
-			save->close(save);
-		}
+		rom_copy_free();
 		return false;
 	}
 	mCoreInitConfig(core, NULL);
@@ -103,39 +136,52 @@ bool emu_load(const char* romPath, const char* savePath) {
 	memset(g_stage, 0, sizeof(g_stage));
 	core->setVideoBuffer(core, g_stage, FRAME_W);
 
+	g_savedata = anonymousMemoryMap(SIZE_CART_FLASH1M);
+	if (!g_savedata) {
+		rom->close(rom);
+		mCoreConfigDeinit(&core->config);
+		core->deinit(core);
+		rom_copy_free();
+		return false;
+	}
+	memset(g_savedata, 0xFF, SIZE_CART_FLASH1M);
+
 	if (!core->loadROM(core, rom)) {
 		/* mGBA drops a ROM it could not map without closing it. */
 		rom->close(rom);
-		if (save) {
-			save->close(save);
-		}
+		mappedMemoryFree(g_savedata, SIZE_CART_FLASH1M);
+		g_savedata = NULL;
 		mCoreConfigDeinit(&core->config);
 		core->deinit(core);
+		rom_copy_free();
 		return false;
 	}
 	/* The frontend's own read-only view of the ROM (g_rom), as big as the part mGBA maps (at most the 32 MB the bus
 	 * reaches). Not touched until the frontend reads it, so it costs no memory before. */
-	g_romFile = VFileOpen(romPath, O_RDONLY);
-	g_romSize = g_romFile ? (size_t) g_romFile->size(g_romFile) : 0;
-	if (g_romSize > SIZE_CART0) {
-		g_romSize = SIZE_CART0;
-	}
-	g_rom = g_romSize ? g_romFile->map(g_romFile, g_romSize, MAP_READ) : NULL;
-	if (!g_rom) {
-		if (g_romFile) {
-			g_romFile->close(g_romFile);
-			g_romFile = NULL;
+	if (g_romCopy) {
+		g_romFile = NULL;
+		g_romSize = g_romCopySize > SIZE_CART0 ? SIZE_CART0 : g_romCopySize;
+		g_rom = (const uint8_t*) g_romCopy;
+	} else {
+		g_romFile = VFileOpen(romPath, O_RDONLY);
+		g_romSize = g_romFile ? (size_t) g_romFile->size(g_romFile) : 0;
+		if (g_romSize > SIZE_CART0) {
+			g_romSize = SIZE_CART0;
 		}
-		if (save) {
-			save->close(save);
+		g_rom = g_romSize ? g_romFile->map(g_romFile, g_romSize, MAP_READ) : NULL;
+		if (!g_rom) {
+			if (g_romFile) {
+				g_romFile->close(g_romFile);
+				g_romFile = NULL;
+			}
+			mappedMemoryFree(g_savedata, SIZE_CART_FLASH1M);
+			g_savedata = NULL;
+			mCoreConfigDeinit(&core->config);
+			core->deinit(core); /* closes the ROM */
+			return false;
 		}
-		mCoreConfigDeinit(&core->config);
-		core->deinit(core); /* closes the ROM */
-		return false;
 	}
-	if (save) {
-		core->loadSave(core, save);
-	}
+	g_deferredSave = true;
 	core->reset(core);
 
 	/* A GBA frame makes a steady number of samples, so emu_audio takes them once a frame. mGBA's own buffer gets
@@ -161,14 +207,71 @@ void emu_unload(void) {
 	battle_top_detach();
 #endif
 	mCoreConfigDeinit(&g_core->config);
-	g_core->deinit(g_core); /* closes the ROM and the save */
+	g_core->deinit(g_core); /* closes the ROM and the save VFile */
 	g_core = NULL;
-	g_romFile->unmap(g_romFile, (void*) g_rom, g_romSize);
-	g_romFile->close(g_romFile);
-	g_romFile = NULL;
+	if (g_savedata) {
+		mappedMemoryFree(g_savedata, SIZE_CART_FLASH1M);
+		g_savedata = NULL;
+	}
+	g_deferredSave = false;
+	if (g_romFile) {
+		g_romFile->unmap(g_romFile, (void*) g_rom, g_romSize);
+		g_romFile->close(g_romFile);
+		g_romFile = NULL;
+	}
+	rom_copy_free();
 	g_rom = NULL;
 	g_romSize = 0;
 	picture_reset();
+}
+
+void* emu_save_data(void) {
+	return g_savedata;
+}
+
+size_t emu_save_size(void) {
+	if (!g_core || !g_savedata) {
+		return 0;
+	}
+	struct GBA* gba = g_core->board;
+	if (gba->memory.savedata.type == SAVEDATA_AUTODETECT) {
+		return SIZE_CART_FLASH1M;
+	}
+	return GBASavedataSize(&gba->memory.savedata);
+}
+
+size_t emu_memory_maps(struct EmuMemoryRegion out[EMU_MEMORY_MAP_COUNT]) {
+	if (!g_core) {
+		return 0;
+	}
+	struct GBA* gba = g_core->board;
+	size_t savedataSize = emu_save_size();
+	size_t romSize = g_romSize;
+
+	memset(out, 0, sizeof(*out) * EMU_MEMORY_MAP_COUNT);
+
+	/* Internal working RAM */
+	out[0] = (struct EmuMemoryRegion) { gba->memory.iwram, BASE_WORKING_IRAM, SIZE_WORKING_IRAM, 0xFF000000, false };
+	/* Working RAM */
+	out[1] = (struct EmuMemoryRegion) { gba->memory.wram, BASE_WORKING_RAM, SIZE_WORKING_RAM, 0xFF000000, false };
+	/* Save RAM */
+	out[2] = (struct EmuMemoryRegion) { savedataSize ? g_savedata : NULL, BASE_CART_SRAM, savedataSize, 0, false };
+	/* ROM (all three waitstate mirrors, backed by our stable read-only view) */
+	out[3] = (struct EmuMemoryRegion) { (void*) g_rom, BASE_CART0, romSize, 0, true };
+	out[4] = (struct EmuMemoryRegion) { (void*) g_rom, BASE_CART1, romSize, 0, true };
+	out[5] = (struct EmuMemoryRegion) { (void*) g_rom, BASE_CART2, romSize, 0, true };
+	/* BIOS */
+	out[6] = (struct EmuMemoryRegion) { gba->memory.bios, BASE_BIOS, gba->memory.bios ? SIZE_BIOS : 0, 0, true };
+	/* VRAM */
+	out[7] = (struct EmuMemoryRegion) { gba->video.vram, BASE_VRAM, SIZE_VRAM, 0xFF000000, false };
+	/* Palette RAM */
+	out[8] = (struct EmuMemoryRegion) { gba->video.palette, BASE_PALETTE_RAM, SIZE_PALETTE_RAM, 0xFF000000, false };
+	/* OAM */
+	out[9] = (struct EmuMemoryRegion) { &gba->video.oam, BASE_OAM, SIZE_OAM, 0xFF000000, false };
+	/* Memory-mapped I/O */
+	out[10] = (struct EmuMemoryRegion) { gba->memory.io, BASE_IO, SIZE_IO, 0, false };
+
+	return EMU_MEMORY_MAP_COUNT;
 }
 
 void emu_memory(struct Gen3Mem* mem) {
@@ -193,6 +296,7 @@ void emu_reset(void) {
 }
 
 void emu_run(uint16_t keys) {
+	emu_finish_save_setup();
 	g_core->setKeys(g_core, keys);
 	g_core->runFrame(g_core);
 }
@@ -230,6 +334,7 @@ static struct VFile* state_to_memory(void) {
 }
 
 size_t emu_state_size(void) {
+	emu_finish_save_setup();
 	struct VFile* vf = state_to_memory();
 	if (!vf) {
 		return 0;
@@ -240,6 +345,7 @@ size_t emu_state_size(void) {
 }
 
 bool emu_state_save(void* data, size_t size) {
+	emu_finish_save_setup();
 	struct VFile* vf = state_to_memory();
 	if (!vf) {
 		return false;
@@ -255,6 +361,7 @@ bool emu_state_save(void* data, size_t size) {
 }
 
 bool emu_state_load(const void* data, size_t size) {
+	emu_finish_save_setup();
 	struct VFile* vf = VFileFromConstMemory(data, size);
 	if (!vf) {
 		return false;
