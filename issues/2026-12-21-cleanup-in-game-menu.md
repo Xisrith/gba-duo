@@ -22,3 +22,14 @@ Polish the in-game menu opened with `BACK` (`MainActivity.java`: Resume, Save st
 ## Original note
 
 > even smaller feature: clean up the in game menu with save/load and the like
+
+## Grill notes (2026-12-21)
+
+### Decisions
+- **Presentation:** Centered dark card over dimmed top screen (pure Android `View`, zero AndroidX), showing the game name as title, a highlight pill on the active row, and a subtle inline status banner instead of Android `Toast`s.
+- **Items:** Stick to the 5 core items (`Resume`, `Save state`, `Load state`, `Fast-forward speed`, `Quit`) — lean and fast to navigate.
+- **Item behavior:**
+  - `Load state`: greyed out when no manual `.ss` exists; shows saved timestamp when present.
+  - `Fast-forward speed`: cycles `2x → 3x → 4x` inline without auto-closing the menu.
+  - `Save state` / `Load state`: show confirmation in the inline status banner.
+

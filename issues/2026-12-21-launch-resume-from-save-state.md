@@ -27,3 +27,13 @@ Allow starting a game directly into its saved state, both from duoboy's own ROM 
 ## Original note
 
 > smaller feature: ability to launch from save state, in the APK UI this is like clicking a game and then getting a popup to launch or resume, but it also needs to be something that can be passed in as a launch param for frontends
+
+## Grill notes (2026-12-21)
+
+### Decisions
+- **Separate auto-resume slot:** Auto-save state on Quit and Home/background into a dedicated slot (`files/states/<ROM>.auto.ss`), keeping the manual Save state (`files/states/<ROM>.ss`) completely separate and untouched.
+- **APK ROM list UI:** Clicking a game when `<ROM>.auto.ss` exists opens a compact **Resume / Launch** popup (Resume loads `<ROM>.auto.ss`; Launch cold-boots from `.sav` without deleting either state). If no `.auto.ss` exists, launch directly.
+- **Frontend launch intent contract (release + debug):** Explicit opt-in:
+  - `--ez resume true` loads `<ROM>.auto.ss` if present, gracefully falling back to cold boot if missing/unreadable.
+  - `--es state <path|name>` loads a specific `.ss` file (available in release builds too, without breaking `DebugExtras`).
+
