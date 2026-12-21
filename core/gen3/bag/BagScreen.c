@@ -49,12 +49,12 @@
 /** The icon box's tile rows (4) right above the description box's (from [EM_BOX_TOP] to the bottom). */
 #define EM_ICON_TOP 11
 #define EM_BOX_TOP 15
-/** The bag sprite's corner: its art (56 wide) between the dots and the icon box, clear of the panel. */
-#define EM_BAG_X 20
-#define EM_BAG_Y 26
-/** The description's place in the bottom box, its width, and the lines it holds (every item's fits). */
+/** The bag sprite's corner: its art centred in the 82px left column (0..81) between the dots and icon box. */
+#define EM_BAG_X 9
+#define EM_BAG_Y 29
+/** The description's place in the bottom box (4px outer margin + 4px inner padding each side), 2 lines. */
 #define EM_TEXT_Y 3
-#define EM_TEXT_WIDTH 200
+#define EM_TEXT_WIDTH 196
 #define EM_TEXT_LINES 2
 #define STRIPES 0x0002
 
@@ -509,8 +509,15 @@ static void drawEmerald(struct BagScreen* s, const struct BagView* v) {
 	for (int32_t y = 0; y < HEIGHT; ++y) {
 		memcpy(out + y * WIDTH, s->game + y * EM_W, WIDTH * sizeof(uint32_t));
 	}
-	// The box's top right corner is its top left turned over, which brings the icon box's join along: above the
-	// box's top edge it takes the stripes, as the plain top edge beside it has.
+	// Give the category bar (y = 8..23) a 1px striped left border so it sits cleanly inside the screen edge,
+	// keeping its right end anchored to the panel tab at x = 79.
+	for (int32_t y = 8; y < 24; ++y) {
+		uint32_t stripe = out[y * WIDTH + 80];
+		memmove(out + y * WIDTH + 1, out + y * WIDTH, 78 * sizeof(uint32_t));
+		out[y * WIDTH + 0] = stripe;
+	}
+	// Centre the bottom description box with 4px striped margins on both left (x = 0..3, matching the icon
+	// box's left edge at x = 4) and right (x = 209..212), keeping both rounded corners cleanly over stripes.
 	int32_t cornerX = EM_W - 16;
 	for (int32_t y = EM_BOX_TOP * 8; y < EM_BOX_TOP * 8 + 8; ++y) {
 		uint32_t stripe = out[y * WIDTH + EM_W - 6];
@@ -520,23 +527,48 @@ static void drawEmerald(struct BagScreen* s, const struct BagView* v) {
 			}
 		}
 	}
+	for (int32_t y = EM_BOX_TOP * 8; y < HEIGHT; ++y) {
+		uint32_t stripe = out[y * WIDTH + WIDTH - 1];
+		uint32_t leftEdge[8];
+		uint32_t rightEdge[8];
+		memcpy(leftEdge, out + y * WIDTH, 8 * sizeof(uint32_t));
+		memcpy(rightEdge, out + y * WIDTH + 200, 8 * sizeof(uint32_t));
+		uint32_t mid = out[y * WIDTH + 48];
+		for (int32_t x = 0; x < 4; ++x) {
+			out[y * WIDTH + x] = stripe;
+		}
+		memcpy(out + y * WIDTH + 4, leftEdge, 8 * sizeof(uint32_t));
+		for (int32_t x = 12; x < 201; ++x) {
+			out[y * WIDTH + x] = mid;
+		}
+		memcpy(out + y * WIDTH + 201, rightEdge, 8 * sizeof(uint32_t));
+		for (int32_t x = 209; x < WIDTH; ++x) {
+			out[y * WIDTH + x] = stripe;
+		}
+		// Keep the top-left corner clean above the box's top edge (matching the top-right corner).
+		if (y < EM_BOX_TOP * 8 + 8 && mid == stripe) {
+			for (int32_t x = 4; x < 12; ++x) {
+				out[y * WIDTH + x] = stripe;
+			}
+		}
+	}
 	s->target = s->out;
 	s->targetW = WIDTH;
 	const int32_t* pal = v->female ? art->windowPaletteFemale : art->windowPalette;
 
 	// The bag (its frame for the pocket), above the icon box; the item's icon in its box; the pocket arrows at the
-	// ends of the name bar (2 further in than the game's, so the left one stays on the screen).
+	// ends of the name bar (left arrow nudged +1px for the 1px left striped margin).
 	blit(s, v->female ? &art->bagFemale : &art->bagMale, 8, 8, EM_BAG_X, EM_BAG_Y, art->bagPalette, (v->pocket + 1) * 64,
 	     false, false);
 	icon(s, v, 8, EM_ICON_TOP * 8 + 8);
 	if (!v->popup) {
-		arrow(s, LEFT, 6, 16);
+		arrow(s, LEFT, 7, 16);
 		arrow(s, RIGHT, 74, 16);
 	}
 
-	// The pocket name, centred in the bar's 64 pixels (the game's window 2), COLORID_POCKET_NAME {0, 1, 4}.
+	// The pocket name, centred in the bar's 64 pixels (nudged +1px with the bar), COLORID_POCKET_NAME {0, 1, 4}.
 	struct ByteArray name = v->pocket >= 0 && v->pocket < art->pocketNamesSize ? art->pocketNames[v->pocket] : EMPTY;
-	print(s, name, EM_NORMAL, (struct Win) { 8, 8, 64, 16 }, (0x40 - width(name, font(s, EM_NORMAL))) / 2, 1, pal, 1, 4,
+	print(s, name, EM_NORMAL, (struct Win) { 9, 8, 63, 16 }, (63 - width(name, font(s, EM_NORMAL))) / 2, 1, pal, 1, 4,
 	      &NO_VARS);
 
 	// The list (window 0: tiles 14,2 15x16, here 24 further left): FONT_NARROW, rows from upText_Y 1, a row every
@@ -580,8 +612,8 @@ static void drawEmerald(struct BagScreen* s, const struct BagView* v) {
 	scrollArrows(s, v, &w, 172 - EM_SHIFT, 12, 16 + EMERALD_ROWS * 16 + 4);
 
 	// The description along the bottom box, COLORID_NORMAL {0, 1, 3}, re-wrapped to its width (2 lines).
-	struct Win box = { 0, EM_BOX_TOP * 8, WIDTH, HEIGHT - EM_BOX_TOP * 8 };
-	print(s, wrap(s, description(s, v), font(s, EM_NORMAL), EM_TEXT_WIDTH), EM_NORMAL, box, 3, EM_TEXT_Y, pal, 1, 3,
+	struct Win box = { 4, EM_BOX_TOP * 8, WIDTH - 8, HEIGHT - EM_BOX_TOP * 8 };
+	print(s, wrap(s, description(s, v), font(s, EM_NORMAL), EM_TEXT_WIDTH), EM_NORMAL, box, 4, EM_TEXT_Y, pal, 1, 3,
 	      &NO_VARS);
 }
 

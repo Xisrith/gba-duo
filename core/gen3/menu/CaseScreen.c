@@ -156,20 +156,13 @@ static const struct MenuLayout BERRY_POUCH_LAYOUT = {
 };
 
 static const struct MenuLayout POKEBLOCK_LAYOUT = {
-	.bandsSize = 2,
+	.bandsSize = 1,
 	.bands = {
-		/* Top/Middle: left case + banner (src 4..98 -> 0..94), right list left (104..193 -> 94..183), LV + right border (210..240 -> 183..213) */
-		{ .y0 = 0, .y1 = 104, .spansSize = 3, .spans = {
-			{ 4, 0, 94 },
-			{ 104, 94, 89 },
-			{ 210, 183, 30 },
-		} },
-		/* Bottom: flavor left (src 4..46 -> 0..42), flavor right (50..102 -> 42..94), right list (104..193 -> 94..183, 210..240 -> 183..213) */
-		{ .y0 = 104, .y1 = 160, .spansSize = 4, .spans = {
-			{ 4, 0, 42 },
-			{ 50, 42, 52 },
-			{ 104, 94, 89 },
-			{ 210, 183, 30 },
+		/* Keep the entire left column (banner, case, flavor box + pointer) and Pokeblock names uncut (0..171),
+		 * trimming 27px only from the empty gap between names and Lv.XX (172..198), then Lv.XX + right border (199..239). */
+		{ .y0 = 0, .y1 = 160, .spansSize = 2, .spans = {
+			{ 0, 0, 172 },
+			{ 199, 172, 41 },
 		} },
 	},
 };
