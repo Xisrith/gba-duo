@@ -21,6 +21,7 @@
 #include "gen3_mem.h"
 #include "menu/CaseScreen.h"
 #include "menu/HelpScreen.h"
+#include "menu/SummaryScreen.h"
 #include "party/PartyScreen.h"
 
 #include <stdbool.h>
@@ -78,6 +79,7 @@ struct Gen3Bottom {
 	struct BagPanel bagPanel; // BAG v1
 	struct HelpScreen helpScreen;
 	struct CaseScreen caseScreen;
+	struct SummaryScreen summaryScreen;
 
 	// ---- From the game's own art, preloaded (FR / LG / Emerald) ------------------------------------------------
 

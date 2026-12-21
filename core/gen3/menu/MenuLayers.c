@@ -247,6 +247,11 @@ int32_t MenuLayers_readSprites(const struct Gen3Mem* mem, const uint32_t objPal[
 		if (y >= 160) {
 			y -= 256;
 		}
+		if (affine && ((a0 >> 9) & 1) != 0) {
+			/* Double-size affine sprite: OAM (x, y) is the top-left of a 2w x 2h bounding box. */
+			x += w / 2;
+			y += h / 2;
+		}
 		if (x + w <= 0 || y + h <= 0) {
 			continue;
 		}

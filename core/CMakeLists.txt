@@ -179,6 +179,7 @@ set(DUO_GEN3_SOURCES
     gen3/menu/MenuLayers.c
     gen3/menu/HelpScreen.c
     gen3/menu/CaseScreen.c
+    gen3/menu/SummaryScreen.c
     # step F (Gen3Frontend.c and Snapshot.c started in steps A and B)
     gen3/Snapshot.c
     gen3/Gen3Native.c
