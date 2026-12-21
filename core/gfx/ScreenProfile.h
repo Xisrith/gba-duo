@@ -79,7 +79,12 @@ struct ScreenProfile {
 	enum BottomScaleSource bottomScaleSource;
 	bool hasBottomScaleSource;
 
-	/** Bottom pixels per GBA pixel, at least 1.0 (matches physical pixel size with top unless overridden). Null without a bottom screen. */
+	/**
+	 * Bottom pixels per GBA pixel, at least 1.0 (matches physical pixel size with top unless overridden). Null without
+	 * a bottom screen.
+	 * DEPARTURE from Kotlin: kept as float (bottomScaleExact) rather than rounded to Int so dual 4:3 displays share
+	 * identical physical GBA pixel scaling (smoothed by the area-average shader when fractional).
+	 */
 	float bottomScale;
 	bool hasBottomScale;
 

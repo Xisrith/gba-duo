@@ -86,10 +86,8 @@ static bool isWide(const struct PartyScreenBuilder* b) {
 	return b->width >= PartyScreenBuilder_WIDE_WIDTH && b->height >= PartyScreenBuilder_WIDE_HEIGHT;
 }
 
-void PartyScreenBuilder_setSize(struct PartyScreenBuilder* b, int32_t width, int32_t height) {
-	bool wide = width >= PartyScreenBuilder_WIDE_WIDTH && height >= PartyScreenBuilder_WIDE_HEIGHT;
-	b->width = wide ? PartyScreenBuilder_WIDE_WIDTH : WIDTH;
-	b->height = wide ? PartyScreenBuilder_WIDE_HEIGHT : HEIGHT;
+bool PartyScreenBuilder_init(struct PartyScreenBuilder* b, const struct PartyArt* art) {
+	return PartyScreenBuilder_initSize(b, art, WIDTH, HEIGHT);
 }
 
 bool PartyScreenBuilder_initSize(struct PartyScreenBuilder* b, const struct PartyArt* art, int32_t width,
@@ -110,8 +108,10 @@ bool PartyScreenBuilder_initSize(struct PartyScreenBuilder* b, const struct Part
 	return true;
 }
 
-bool PartyScreenBuilder_init(struct PartyScreenBuilder* b, const struct PartyArt* art) {
-	return PartyScreenBuilder_initSize(b, art, WIDTH, HEIGHT);
+void PartyScreenBuilder_setSize(struct PartyScreenBuilder* b, int32_t width, int32_t height) {
+	bool wide = width >= PartyScreenBuilder_WIDE_WIDTH && height >= PartyScreenBuilder_WIDE_HEIGHT;
+	b->width = wide ? PartyScreenBuilder_WIDE_WIDTH : WIDTH;
+	b->height = wide ? PartyScreenBuilder_WIDE_HEIGHT : HEIGHT;
 }
 
 void PartyScreenBuilder_free(struct PartyScreenBuilder* b) {
@@ -141,12 +141,10 @@ const uint32_t* PartyScreenBuilder_build(struct PartyScreenBuilder* b, const str
 		drawSlot(b, view, i);
 	}
 	if (!view->idle) { // the idle party: the background where CANCEL and the message box go
-		int32_t rightEndDx = isWide(b) ? 0 : RIGHT_END_DX;
-		int32_t dy = isWide(b) ? (b->height - HEIGHT) / 2 : 0;
 		drawCancel(b, view);
 		drawMessage(b, view);
 		sprite(b, &view->cancelBall, b->art->pokeball, b->art->pokeballPalette, 32, 32, view->cancelBall.frame * 16,
-		       rightEndDx, dy);
+		       RIGHT_END_DX, 0);
 	}
 	return b->pixels;
 }
@@ -280,7 +278,8 @@ static void drawBackground(struct PartyScreenBuilder* b) {
 			} else if (y >= h - 16) {
 				sy = HEIGHT - (h - y);
 			} else {
-				sy = 16 + ((y - 16) % 8);
+				/* Interior stripes alternate every 2 rows in FR/LG and Emerald; 148 interior rows keep phase even. */
+				sy = 16 + ((y - 16) & 1);
 			}
 			memcpy(b->pixels + (size_t) y * GBA_WIDTH, b->background + (size_t) sy * GBA_WIDTH,
 			       GBA_WIDTH * sizeof(uint32_t));
@@ -397,7 +396,7 @@ static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view,
 		}
 	}
 	int32_t dx = wide ? 0 : (left ? LEFT_DX : RIGHT_DX);
-	int32_t dy = wide ? (view->idle ? 22 : (b->height - HEIGHT) / 2) : 0;
+	int32_t dy = wide && view->idle ? 22 : 0;
 	int32_t wx = (left ? GAME_LEFT_X : GAME_RIGHT_X) + dx;
 	int32_t wy = (left ? GAME_LEFT_Y : GAME_RIGHT_Y + (i - 1) * 24) + dy;
 	for (int32_t y = 0; y < wh; ++y) {

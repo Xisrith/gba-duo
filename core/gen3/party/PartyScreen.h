@@ -57,6 +57,8 @@ struct PartyScreen {
 };
 
 bool PartyScreen_init(struct PartyScreen* p, const struct Gen3Mem* rom);
+/** Updates the bottom canvas size and selects 240x180 (when >= 240x180) or 213x160 without reallocating. */
+void PartyScreen_resize(struct PartyScreen* p, int32_t widthPx, int32_t heightPx, int32_t scale);
 void PartyScreen_free(struct PartyScreen* p);
 
 /** OVERWORLD PARTY: the bottom screen draws something else now; the idle party is drawn afresh when it is back. */
@@ -73,7 +75,6 @@ bool PartyScreen_renderIdle(struct PartyScreen* p, const struct Gen3Battle* batt
                             int32_t minDim, bool redraw, PartyScreen_Paint* paint, void* paintContext);
 
 void PartyScreen_prepare(struct PartyScreen* p, const struct Gen3Battle* battle);
-void PartyScreen_resize(struct PartyScreen* p, int32_t widthPx, int32_t heightPx, int32_t scale);
 void PartyScreen_restart(struct PartyScreen* p);
 
 #endif

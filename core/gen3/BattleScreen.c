@@ -8,6 +8,10 @@
 
 #define TILE 8 /* the companion's TILE, here before its use */
 
+void BattleScreen_init(struct BattleScreen* screen, const struct BattleWindows* windows) {
+	BattleScreen_initSize(screen, windows, Gen3BattleLayout_WIDTH, Gen3BattleLayout_HEIGHT);
+}
+
 void BattleScreen_initSize(struct BattleScreen* screen, const struct BattleWindows* windows, int32_t width,
                            int32_t height) {
 	bool wide = width >= Gen3BattleLayout_WIDE_WIDTH && height >= Gen3BattleLayout_WIDE_HEIGHT;
@@ -21,10 +25,6 @@ void BattleScreen_initSize(struct BattleScreen* screen, const struct BattleWindo
 	screen->lower = Gen3BattleLayout_lowerAreaFor(windows, screen->width, screen->height);
 	Gen3BattleLayout_cellsFor(windows, screen->width, screen->height, screen->cells);
 	Gen3BattleLayout_yesNoCellsFor(windows, screen->width, screen->height, screen->yesNoCells);
-}
-
-void BattleScreen_init(struct BattleScreen* screen, const struct BattleWindows* windows) {
-	BattleScreen_initSize(screen, windows, Gen3BattleLayout_WIDTH, Gen3BattleLayout_HEIGHT);
 }
 
 static void frame(struct BattleScreen* screen, const uint32_t* src, const struct WindowDraw* d);

@@ -95,6 +95,10 @@ static bool isWide(int32_t width, int32_t height) {
 	return width >= WIDE_W && height >= WIDE_H;
 }
 
+struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows) {
+	return Gen3BattleLayout_topBoxFor(windows, WIDTH, HEIGHT);
+}
+
 struct Box Gen3BattleLayout_topBoxFor(const struct BattleWindows* windows, int32_t width, int32_t height) {
 	(void) windows;
 	if (isWide(width, height)) {
@@ -103,8 +107,8 @@ struct Box Gen3BattleLayout_topBoxFor(const struct BattleWindows* windows, int32
 	return (struct Box) { MARGIN, MARGIN, WIDTH - MARGIN, MARGIN + BandWindow_BAND_ROWS };
 }
 
-struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows) {
-	return Gen3BattleLayout_topBoxFor(windows, WIDTH, HEIGHT);
+struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows) {
+	return Gen3BattleLayout_lowerAreaFor(windows, WIDTH, HEIGHT);
 }
 
 struct Box Gen3BattleLayout_lowerAreaFor(const struct BattleWindows* windows, int32_t width, int32_t height) {
@@ -115,8 +119,8 @@ struct Box Gen3BattleLayout_lowerAreaFor(const struct BattleWindows* windows, in
 	return (struct Box) { MARGIN, top.bottom + GAP, WIDTH - MARGIN, HEIGHT - MARGIN };
 }
 
-struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows) {
-	return Gen3BattleLayout_lowerAreaFor(windows, WIDTH, HEIGHT);
+void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[4]) {
+	Gen3BattleLayout_cellsFor(windows, WIDTH, HEIGHT, out);
 }
 
 void Gen3BattleLayout_cellsFor(const struct BattleWindows* windows, int32_t width, int32_t height, struct Box out[4]) {
@@ -131,8 +135,8 @@ void Gen3BattleLayout_cellsFor(const struct BattleWindows* windows, int32_t widt
 	}
 }
 
-void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[4]) {
-	Gen3BattleLayout_cellsFor(windows, WIDTH, HEIGHT, out);
+void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]) {
+	Gen3BattleLayout_yesNoCellsFor(windows, WIDTH, HEIGHT, out);
 }
 
 void Gen3BattleLayout_yesNoCellsFor(const struct BattleWindows* windows, int32_t width, int32_t height,
@@ -146,12 +150,13 @@ void Gen3BattleLayout_yesNoCellsFor(const struct BattleWindows* windows, int32_t
 	}
 }
 
-void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]) {
-	Gen3BattleLayout_yesNoCellsFor(windows, WIDTH, HEIGHT, out);
-}
-
 static struct WindowDraw liveWindow(const struct BandWindow* w, const struct Box* box) {
 	return (struct WindowDraw) { *w, box->left, box->top, box->right, box->bottom, false, false };
+}
+
+int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* windows,
+                              struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]) {
+	return Gen3BattleLayout_liveFor(mode, windows, WIDTH, HEIGHT, out);
 }
 
 int32_t Gen3BattleLayout_liveFor(enum BattleMode mode, const struct BattleWindows* windows, int32_t width,
@@ -177,9 +182,4 @@ int32_t Gen3BattleLayout_liveFor(enum BattleMode mode, const struct BattleWindow
 	out[1].fromCommands = true;
 	out[1].dimmed = true;
 	return 2;
-}
-
-int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* windows,
-                              struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]) {
-	return Gen3BattleLayout_liveFor(mode, windows, WIDTH, HEIGHT, out);
 }

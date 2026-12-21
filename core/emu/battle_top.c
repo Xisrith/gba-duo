@@ -1279,6 +1279,24 @@ static color_t title_compose_pixel(const struct Draw* d, const struct Line* l, u
     return out | (layer[0] != 5 ? alpha : 0);
 }
 
+/* Selects the background layers extended on title screens (none for Main Menu, which uses backdrop only). */
+static int title_select_bgs(enum TitleTopMode mode, const struct Line* l, struct Art bgs[2], bool clampBg[2]) {
+    int bgCount = 0;
+    int videoMode = l->dispcnt & 7;
+    clampBg[0] = clampBg[1] = false;
+    if (mode == TITLE_TOP_FRLG && videoMode == 0) {
+        if (l->dispcnt & 0x400) title_bg_init(&bgs[bgCount++], 2, l->artcnt[1], l->arthofs[1], l->artvofs[1]);
+        if (l->dispcnt & 0x800) title_bg_init(&bgs[bgCount++], 3, l->bg3cnt, l->hofs, l->vofs);
+    } else if (mode == TITLE_TOP_EMERALD && videoMode == 1) {
+        if (l->dispcnt & 0x100) {
+            clampBg[bgCount] = true; /* BG0 cols 0 and 29 are pure sky gradient; cols 30-31 are empty */
+            title_bg_init(&bgs[bgCount++], 0, l->bg0cnt, l->bg0hofs, l->bg0vofs);
+        }
+        if (l->dispcnt & 0x200) title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
+    }
+    return bgCount;
+}
+
 static void title_draw_margin(const struct Draw* d, const struct Sprites* sprites, enum TitleTopMode mode,
                               const struct Line* l, int y, int x0, int x1, color_t* to, color_t alpha) {
     int edgeX = x0 < 0 ? 0 : GBA_VIDEO_HORIZONTAL_PIXELS - 1;
@@ -1288,58 +1306,44 @@ static void title_draw_margin(const struct Draw* d, const struct Sprites* sprite
         return;
     }
     struct Art bgs[2];
-    int clamp[2] = { -1, -1 };
-    int bgCount = 0;
-    int videoMode = l->dispcnt & 7;
-    if (mode == TITLE_TOP_FRLG && videoMode == 0) {
-        if (l->dispcnt & 0x400) title_bg_init(&bgs[bgCount++], 2, l->artcnt[1], l->arthofs[1], l->artvofs[1]);
-        if (l->dispcnt & 0x800) title_bg_init(&bgs[bgCount++], 3, l->bg3cnt, l->hofs, l->vofs);
-    } else if (mode == TITLE_TOP_EMERALD && videoMode == 1) {
-        if (l->dispcnt & 0x100) {
-            clamp[bgCount] = edgeX; /* BG0 cols 0 and 29 are pure sky gradient; cols 30-31 are empty */
-            title_bg_init(&bgs[bgCount++], 0, l->bg0cnt, l->bg0hofs, l->bg0vofs);
-        }
-        if (l->dispcnt & 0x200) title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
-    }
+    bool clampBg[2];
+    int bgCount = title_select_bgs(mode, l, bgs, clampBg);
     struct ObjPx objs[BATTLE_TOP_LEFT];
     bool hasSprites = sprites->count > 0 && sprite_run(d, sprites, y, x0, x1 - x0, objs);
     for (int x = x0; x < x1; x++) {
         int idx[2] = { 0, 0 };
-        for (int i = 0; i < bgCount; i++) idx[i] = title_bg_pixel(d->live, &bgs[i], x, y, clamp[i]);
+        for (int i = 0; i < bgCount; i++) idx[i] = title_bg_pixel(d->live, &bgs[i], x, y, clampBg[i] ? edgeX : -1);
         const struct ObjPx* obj = hasSprites ? &objs[x - x0] : NULL;
         to[x + BATTLE_TOP_LEFT] = title_compose_pixel(d, l, control, bgs, bgCount, idx, obj, alpha);
     }
 }
 
-/* Fills a full-width top or bottom vertical bar row using edgeY (0 or 159) background layers and backdrop. */
-static void title_draw_vertical_bar(const struct Draw* d, enum TitleTopMode mode, const struct Line* l, int edgeY,
-                                    color_t* to, color_t alpha) {
-    if (l->dispcnt & 0x80) {
-        for (int x = 0; x < BATTLE_TOP_W; x++) to[x] = 0xFFFFFF;
+/* Fills a full-width top or bottom vertical bar band using edgeY (0 or 159) background layers and backdrop. */
+static void title_fill_vertical_bar(const struct Draw* d, bool ready, enum TitleTopMode mode, const struct Line* l,
+                                    int edgeY, color_t* firstRow, unsigned rows, color_t alpha) {
+    if (rows == 0) return;
+    if (!ready) {
+        memset(firstRow, 0, (size_t) rows * BATTLE_TOP_W * sizeof(color_t));
         return;
     }
-    struct Art bgs[2];
-    bool clampBg[2] = { false, false };
-    int bgCount = 0;
-    int videoMode = l->dispcnt & 7;
-    if (mode == TITLE_TOP_FRLG && videoMode == 0) {
-        if (l->dispcnt & 0x400) title_bg_init(&bgs[bgCount++], 2, l->artcnt[1], l->arthofs[1], l->artvofs[1]);
-        if (l->dispcnt & 0x800) title_bg_init(&bgs[bgCount++], 3, l->bg3cnt, l->hofs, l->vofs);
-    } else if (mode == TITLE_TOP_EMERALD && videoMode == 1) {
-        if (l->dispcnt & 0x100) {
-            clampBg[bgCount] = true;
-            title_bg_init(&bgs[bgCount++], 0, l->bg0cnt, l->bg0hofs, l->bg0vofs);
+    if (l->dispcnt & 0x80) {
+        for (int x = 0; x < BATTLE_TOP_W; x++) firstRow[x] = 0xFFFFFF;
+    } else {
+        struct Art bgs[2];
+        bool clampBg[2];
+        int bgCount = title_select_bgs(mode, l, bgs, clampBg);
+        for (int x = -BATTLE_TOP_LEFT; x < BATTLE_TOP_W - BATTLE_TOP_LEFT; x++) {
+            int clampedX = x < 0 ? 0 : x >= GBA_VIDEO_HORIZONTAL_PIXELS ? GBA_VIDEO_HORIZONTAL_PIXELS - 1 : x;
+            uint8_t control = title_window_control(l, clampedX, edgeY);
+            int idx[2] = { 0, 0 };
+            for (int i = 0; i < bgCount; i++) {
+                idx[i] = title_bg_pixel(d->live, &bgs[i], x, edgeY, clampBg[i] ? clampedX : -1);
+            }
+            firstRow[x + BATTLE_TOP_LEFT] = title_compose_pixel(d, l, control, bgs, bgCount, idx, NULL, alpha);
         }
-        if (l->dispcnt & 0x200) title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
     }
-    for (int x = -BATTLE_TOP_LEFT; x < BATTLE_TOP_W - BATTLE_TOP_LEFT; x++) {
-        int clampedX = x < 0 ? 0 : x >= GBA_VIDEO_HORIZONTAL_PIXELS ? GBA_VIDEO_HORIZONTAL_PIXELS - 1 : x;
-        uint8_t control = title_window_control(l, clampedX, edgeY);
-        int idx[2] = { 0, 0 };
-        for (int i = 0; i < bgCount; i++) {
-            idx[i] = title_bg_pixel(d->live, &bgs[i], x, edgeY, clampBg[i] ? clampedX : -1);
-        }
-        to[x + BATTLE_TOP_LEFT] = title_compose_pixel(d, l, control, bgs, bgCount, idx, NULL, alpha);
+    for (unsigned r = 1; r < rows; r++) {
+        memcpy(firstRow + (size_t) r * BATTLE_TOP_W, firstRow, BATTLE_TOP_W * sizeof(color_t));
     }
 }
 
@@ -1375,27 +1379,8 @@ void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned st
         title_draw_margin(&d, &sprites, mode, l, y, GBA_VIDEO_HORIZONTAL_PIXELS, BATTLE_TOP_W - BATTLE_TOP_LEFT, to,
                           bgAlpha);
     }
-    if (topBar > 0) {
-        if (!ready) {
-            memset(out, 0, (size_t) topBar * BATTLE_TOP_W * sizeof(color_t));
-        } else {
-            title_draw_vertical_bar(&d, mode, &f->lines[0], 0, out, bgAlpha);
-            for (unsigned row = 1; row < topBar; row++) {
-                memcpy(out + (size_t) row * BATTLE_TOP_W, out, BATTLE_TOP_W * sizeof(color_t));
-            }
-        }
-    }
+    title_fill_vertical_bar(&d, ready, mode, &f->lines[0], 0, out, topBar, bgAlpha);
     unsigned botStart = topBar + GBA_VIDEO_VERTICAL_PIXELS;
-    if (botStart < outH) {
-        color_t* botFirst = out + (size_t) botStart * BATTLE_TOP_W;
-        if (!ready) {
-            memset(botFirst, 0, (size_t) (outH - botStart) * BATTLE_TOP_W * sizeof(color_t));
-        } else {
-            title_draw_vertical_bar(&d, mode, &f->lines[GBA_VIDEO_VERTICAL_PIXELS - 1], GBA_VIDEO_VERTICAL_PIXELS - 1,
-                                    botFirst, bgAlpha);
-            for (unsigned row = botStart + 1; row < outH; row++) {
-                memcpy(out + (size_t) row * BATTLE_TOP_W, botFirst, BATTLE_TOP_W * sizeof(color_t));
-            }
-        }
-    }
+    title_fill_vertical_bar(&d, ready, mode, &f->lines[GBA_VIDEO_VERTICAL_PIXELS - 1], GBA_VIDEO_VERTICAL_PIXELS - 1,
+                            out + (size_t) botStart * BATTLE_TOP_W, outH - botStart, bgAlpha);
 }

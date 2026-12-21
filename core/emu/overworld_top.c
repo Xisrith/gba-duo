@@ -990,6 +990,31 @@ static bool bg0_opaque_at(const uint8_t* vram, const struct OwLine* l, int sx, i
 	return ((px & 1) ? (byte >> 4) : (byte & 0x0Fu)) != 0;
 }
 
+static void draw_vertical_bar(const struct OwMap* map, bool valid, const uint8_t* vram, const color_t colors[512],
+                              const struct OwSprites* sprites, const struct OwLine* edgeLine, int edgeY, int yStart,
+                              int yEnd, int topBar, int wx0, int wy0, int hofsRef, int vofsRef, color_t* out) {
+	if (yStart >= yEnd) {
+		return;
+	}
+	bool fullBg0 = valid && bg0_opaque_at(vram, edgeLine, 0, edgeY) &&
+	               bg0_opaque_at(vram, edgeLine, GBA_VIDEO_HORIZONTAL_PIXELS - 1, edgeY);
+	const color_t* edgeRow = out + (size_t) (topBar + edgeY) * OVERWORLD_TOP_W;
+	for (int y = yStart; y < yEnd; y++) {
+		color_t* row = out + (size_t) (topBar + y) * OVERWORLD_TOP_W;
+		if (!valid) {
+			color_t fill = (edgeLine->dispcnt & 0x80u) ? 0xFFFFFFu : 0u;
+			for (int x = 0; x < OVERWORLD_TOP_W; x++) {
+				row[x] = fill;
+			}
+		} else if (fullBg0) {
+			memcpy(row, edgeRow, OVERWORLD_TOP_W * sizeof(color_t));
+		} else {
+			draw_margin_run(map, vram, colors, sprites, edgeLine, y, wx0, wy0, hofsRef, vofsRef,
+			                -OVERWORLD_TOP_LEFT, OVERWORLD_TOP_W, -1, row);
+		}
+	}
+}
+
 void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out, unsigned outH) {
 	if (outH < LINES) {
 		outH = LINES;
@@ -1081,42 +1106,9 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out, 
 		                row + OVERWORLD_TOP_LEFT + GBA_VIDEO_HORIZONTAL_PIXELS);
 	}
 
-	if (topBar > 0) {
-		bool fullBg0Top = hasMap && refY >= 0 && bg0_opaque_at(vram, &lines[0], 0, 0) &&
-		                  bg0_opaque_at(vram, &lines[0], GBA_VIDEO_HORIZONTAL_PIXELS - 1, 0);
-		for (int y = -topBar; y < 0; y++) {
-			color_t* row = out + (size_t) (topBar + y) * OVERWORLD_TOP_W;
-			if (!hasMap || refY < 0) {
-				color_t fill = (lines[0].dispcnt & 0x80u) ? 0xFFFFFFu : 0u;
-				for (int x = 0; x < OVERWORLD_TOP_W; x++) {
-					row[x] = fill;
-				}
-			} else if (fullBg0Top) {
-				memcpy(row, out + (size_t) topBar * OVERWORLD_TOP_W, OVERWORLD_TOP_W * sizeof(color_t));
-			} else {
-				draw_margin_run(&map, vram, colors, &drawSprites, &lines[0], y, wx0, wy0, hofsRef, vofsRef,
-				                -OVERWORLD_TOP_LEFT, OVERWORLD_TOP_W, -1, row);
-			}
-		}
-	}
-
-	if (botBar > 0) {
-		const struct OwLine* last = &lines[LINES - 1];
-		bool fullBg0Bot = hasMap && refY >= 0 && bg0_opaque_at(vram, last, 0, LINES - 1) &&
-		                  bg0_opaque_at(vram, last, GBA_VIDEO_HORIZONTAL_PIXELS - 1, LINES - 1);
-		for (int y = LINES; y < LINES + botBar; y++) {
-			color_t* row = out + (size_t) (topBar + y) * OVERWORLD_TOP_W;
-			if (!hasMap || refY < 0) {
-				color_t fill = (last->dispcnt & 0x80u) ? 0xFFFFFFu : 0u;
-				for (int x = 0; x < OVERWORLD_TOP_W; x++) {
-					row[x] = fill;
-				}
-			} else if (fullBg0Bot) {
-				memcpy(row, out + (size_t) (topBar + LINES - 1) * OVERWORLD_TOP_W, OVERWORLD_TOP_W * sizeof(color_t));
-			} else {
-				draw_margin_run(&map, vram, colors, &drawSprites, last, y, wx0, wy0, hofsRef, vofsRef,
-				                -OVERWORLD_TOP_LEFT, OVERWORLD_TOP_W, -1, row);
-			}
-		}
-	}
+	bool valid = hasMap && refY >= 0;
+	draw_vertical_bar(&map, valid, vram, colors, &drawSprites, &lines[0], 0, -topBar, 0, topBar, wx0, wy0, hofsRef,
+	                  vofsRef, out);
+	draw_vertical_bar(&map, valid, vram, colors, &drawSprites, &lines[LINES - 1], LINES - 1, LINES, LINES + botBar,
+	                  topBar, wx0, wy0, hofsRef, vofsRef, out);
 }
