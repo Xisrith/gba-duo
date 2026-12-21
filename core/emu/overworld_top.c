@@ -360,11 +360,19 @@ static uint16_t map_metatile_id(const struct OwMap* m, int mx, int my) {
 	return mt;
 }
 
+static inline int floor_div16(int v) {
+	return v >= 0 ? v / 16 : -((-v + 15) / 16);
+}
+
+static inline int floor_div8(int v) {
+	return v >= 0 ? v / 8 : -((-v + 7) / 8);
+}
+
 /* Returns the 3 GBA tilemap entries (BG1, BG2, BG3) for world pixel (wx, wy). */
 static void metatile_bg_entries(const struct OwMap* m, int wx, int wy, uint16_t out[3]) {
-	int mx = wx >> 4;
-	int my = wy >> 4;
-	int sub = (((wy >> 3) & 1) << 1) | ((wx >> 3) & 1);
+	int mx = floor_div16(wx);
+	int my = floor_div16(wy);
+	int sub = ((floor_div8(wy) & 1) << 1) | (floor_div8(wx) & 1);
 	uint16_t mt = map_metatile_id(m, mx, my);
 	const uint8_t* mtBase;
 	unsigned ltype;
@@ -547,7 +555,7 @@ static inline int imax(int a, int b) {
 }
 
 static void add_gba_sprite(const struct GBA* gba, const struct EmuOverworldTop* cfg, int spriteId, bool ignoreInvisible,
-                           int coordOffX, int coordOffY, struct OwSprites* out) {
+                           int coordOffX, int coordOffY, int topBar, int botBar, struct OwSprites* out) {
 	if (out->count >= SPRITES_COUNT) {
 		return;
 	}
@@ -589,13 +597,18 @@ static void add_gba_sprite(const struct GBA* gba, const struct EmuOverworldTop* 
 	int sx = pos1x + pos2x + cx + (coordOff ? coordOffX : 0);
 	int sy = pos1y + pos2y + cy + (coordOff ? coordOffY : 0);
 
-	/* Must overlap either the left margin [-22, 0) or the right margin [240, 262) and vertical screen [0, 160). */
-	if (sy >= LINES || sy + h <= 0) {
+	/* Must overlap the extended viewport [-22, 262) x [-topBar, 160 + botBar) and at least one outer margin. */
+	if (sy >= LINES + botBar || sy + h <= -topBar) {
 		return;
 	}
-	bool inLeft = sx < 0 && sx + w > -OVERWORLD_TOP_LEFT;
-	bool inRight = sx + w > GBA_VIDEO_HORIZONTAL_PIXELS && sx < OVERWORLD_TOP_W - OVERWORLD_TOP_LEFT;
-	if (!inLeft && !inRight) {
+	if (sx >= OVERWORLD_TOP_W - OVERWORLD_TOP_LEFT || sx + w <= -OVERWORLD_TOP_LEFT) {
+		return;
+	}
+	bool inLeft = sx < 0;
+	bool inRight = sx + w > GBA_VIDEO_HORIZONTAL_PIXELS;
+	bool inTop = topBar > 0 && sy < 0;
+	bool inBot = botBar > 0 && sy + h > LINES;
+	if (!inLeft && !inRight && !inTop && !inBot) {
 		return;
 	}
 
@@ -631,8 +644,8 @@ static void add_gba_sprite(const struct GBA* gba, const struct EmuOverworldTop* 
 	s->sortKey = ((sy + h) << 8) - subprio;
 }
 
-static void sprites_collect(const struct GBA* gba, const struct EmuOverworldTop* cfg, uint16_t dispcnt,
-                            struct OwSprites* out) {
+static void sprites_collect(const struct GBA* gba, const struct EmuOverworldTop* cfg, uint16_t dispcnt, int topBar,
+                            int botBar, struct OwSprites* out) {
 	out->count = 0;
 	out->linear = (dispcnt & 0x40u) != 0;
 	if (!(dispcnt & 0x1000u)) {
@@ -643,7 +656,7 @@ static void sprites_collect(const struct GBA* gba, const struct EmuOverworldTop*
 	bool seen[SPRITES_COUNT];
 	memset(seen, 0, sizeof(seen));
 
-	/* 1. Active gObjectEvents (ignoring the GBA's 240px offScreen / sprite->invisible culling). */
+	/* 1. Active gObjectEvents (ignoring the GBA's 240x160 offScreen / sprite->invisible culling). */
 	for (int i = 0; i < OBJECT_EVENTS_COUNT; i++) {
 		uint32_t oe = cfg->objectEvents + (uint32_t) i * 0x24u;
 		uint32_t flags = rd32(gba, oe + 0);
@@ -658,7 +671,7 @@ static void sprites_collect(const struct GBA* gba, const struct EmuOverworldTop*
 			continue;
 		}
 		seen[sid] = true;
-		add_gba_sprite(gba, cfg, sid, true, coordOffX, coordOffY, out);
+		add_gba_sprite(gba, cfg, sid, true, coordOffX, coordOffY, topBar, botBar, out);
 	}
 
 	/* 2. Other visible gSprites overlapping the margins (shadows, tall grass overlays, weather, etc.). */
@@ -666,7 +679,7 @@ static void sprites_collect(const struct GBA* gba, const struct EmuOverworldTop*
 		if (seen[sid]) {
 			continue;
 		}
-		add_gba_sprite(gba, cfg, sid, false, coordOffX, coordOffY, out);
+		add_gba_sprite(gba, cfg, sid, false, coordOffX, coordOffY, topBar, botBar, out);
 	}
 
 	/* Sort back-to-front (ascending sortKey, so higher Y / frontmost sprite is drawn last and wins). */
@@ -882,8 +895,10 @@ static void draw_margin_run(const struct OwMap* m, const uint8_t* vram, const co
 		}
 		return;
 	}
-	uint8_t control = window_control(l, edgeX, y);
-	struct OwObjPx objs[OVERWORLD_TOP_LEFT];
+	int winY = y < 0 ? 0 : y >= LINES ? LINES - 1 : y;
+	bool perPixelWin = edgeX < 0 && (l->dispcnt & 0xE000u) != 0;
+	uint8_t fixedControl = perPixelWin ? 0x3Fu : window_control(l, edgeX < 0 ? 0 : edgeX, winY);
+	struct OwObjPx objs[OVERWORLD_TOP_W];
 	bool hasObj = sprite_run(vram, sprites, y, x0, n, objs);
 
 	int dh[3], dv[3];
@@ -903,6 +918,11 @@ static void draw_margin_run(const struct OwMap* m, const uint8_t* vram, const co
 
 	for (int i = 0; i < n; i++) {
 		int sx = x0 + i;
+		uint8_t control = fixedControl;
+		if (perPixelWin) {
+			int winX = sx < 0 ? 0 : sx >= GBA_VIDEO_HORIZONTAL_PIXELS ? GBA_VIDEO_HORIZONTAL_PIXELS - 1 : sx;
+			control = window_control(l, winX, winY);
+		}
 		int bgIdx[3];
 		if (sameScroll && !hasMosaic) {
 			int wx = wx0 + sx + dh[0];
@@ -916,7 +936,7 @@ static void draw_margin_run(const struct OwMap* m, const uint8_t* vram, const co
 			for (int b = 0; b < 3; b++) {
 				bool mos = hasMosaic && (l->bgcnt[b + 1] & 0x0040u) != 0;
 				int sxB = mos && bgMosH > 1 ? (sx - pos_mod(sx, bgMosH)) : sx;
-				int yB = mos && bgMosV > 1 ? (y - (y % bgMosV)) : y;
+				int yB = mos && bgMosV > 1 ? (y - pos_mod(y, bgMosV)) : y;
 				int wx = wx0 + sxB + dh[b];
 				int wy = wy0 + yB + dv[b];
 				uint16_t entries[3];
@@ -970,7 +990,16 @@ static bool bg0_opaque_at(const uint8_t* vram, const struct OwLine* l, int sx, i
 	return ((px & 1) ? (byte >> 4) : (byte & 0x0Fu)) != 0;
 }
 
-void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) {
+void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out, unsigned outH) {
+	if (outH < LINES) {
+		outH = LINES;
+	}
+	if (outH > OVERWORLD_TOP_H) {
+		outH = OVERWORLD_TOP_H;
+	}
+	int topBar = (int) (outH - LINES) / 2;
+	int botBar = (int) outH - LINES - topBar;
+
 	struct OwState* s = &g_ow;
 	struct OwMap map;
 	bool hasMap = resolve_map(s->gba, &s->cfg, &map);
@@ -1005,7 +1034,7 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) 
 		hofsRef = lines[refY].bghofs[2] & 0xFF;
 		vofsRef = lines[refY].bgvofs[2] & 0xFF;
 		find_world_origin(s, &map, &lines[refY], sameMap, &wx0, &wy0);
-		sprites_collect(s->gba, &s->cfg, lines[refY].dispcnt, &liveSprites);
+		sprites_collect(s->gba, &s->cfg, lines[refY].dispcnt, topBar, botBar, &liveSprites);
 		if (sameMap && s->prevSpritesValid) {
 			drawSprites = s->prevSprites;
 		} else {
@@ -1020,7 +1049,7 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) 
 
 	const int rightW = OVERWORLD_TOP_W - OVERWORLD_TOP_LEFT - GBA_VIDEO_HORIZONTAL_PIXELS;
 	for (int y = 0; y < LINES; y++) {
-		color_t* row = out + (size_t) y * OVERWORLD_TOP_W;
+		color_t* row = out + (size_t) (topBar + y) * OVERWORLD_TOP_W;
 		const color_t* srcRow = frame + (size_t) y * stride;
 		memcpy(row + OVERWORLD_TOP_LEFT, srcRow, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(color_t));
 		if (!hasMap || refY < 0) {
@@ -1050,5 +1079,44 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) 
 		draw_margin_run(&map, vram, colors, &drawSprites, &lines[y], y, wx0, wy0, hofsRef, vofsRef,
 		                GBA_VIDEO_HORIZONTAL_PIXELS, rightW, GBA_VIDEO_HORIZONTAL_PIXELS - 1,
 		                row + OVERWORLD_TOP_LEFT + GBA_VIDEO_HORIZONTAL_PIXELS);
+	}
+
+	if (topBar > 0) {
+		bool fullBg0Top = hasMap && refY >= 0 && bg0_opaque_at(vram, &lines[0], 0, 0) &&
+		                  bg0_opaque_at(vram, &lines[0], GBA_VIDEO_HORIZONTAL_PIXELS - 1, 0);
+		for (int y = -topBar; y < 0; y++) {
+			color_t* row = out + (size_t) (topBar + y) * OVERWORLD_TOP_W;
+			if (!hasMap || refY < 0) {
+				color_t fill = (lines[0].dispcnt & 0x80u) ? 0xFFFFFFu : 0u;
+				for (int x = 0; x < OVERWORLD_TOP_W; x++) {
+					row[x] = fill;
+				}
+			} else if (fullBg0Top) {
+				memcpy(row, out + (size_t) topBar * OVERWORLD_TOP_W, OVERWORLD_TOP_W * sizeof(color_t));
+			} else {
+				draw_margin_run(&map, vram, colors, &drawSprites, &lines[0], y, wx0, wy0, hofsRef, vofsRef,
+				                -OVERWORLD_TOP_LEFT, OVERWORLD_TOP_W, -1, row);
+			}
+		}
+	}
+
+	if (botBar > 0) {
+		const struct OwLine* last = &lines[LINES - 1];
+		bool fullBg0Bot = hasMap && refY >= 0 && bg0_opaque_at(vram, last, 0, LINES - 1) &&
+		                  bg0_opaque_at(vram, last, GBA_VIDEO_HORIZONTAL_PIXELS - 1, LINES - 1);
+		for (int y = LINES; y < LINES + botBar; y++) {
+			color_t* row = out + (size_t) (topBar + y) * OVERWORLD_TOP_W;
+			if (!hasMap || refY < 0) {
+				color_t fill = (last->dispcnt & 0x80u) ? 0xFFFFFFu : 0u;
+				for (int x = 0; x < OVERWORLD_TOP_W; x++) {
+					row[x] = fill;
+				}
+			} else if (fullBg0Bot) {
+				memcpy(row, out + (size_t) (topBar + LINES - 1) * OVERWORLD_TOP_W, OVERWORLD_TOP_W * sizeof(color_t));
+			} else {
+				draw_margin_run(&map, vram, colors, &drawSprites, last, y, wx0, wy0, hofsRef, vofsRef,
+				                -OVERWORLD_TOP_LEFT, OVERWORLD_TOP_W, -1, row);
+			}
+		}
 	}
 }

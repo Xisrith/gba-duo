@@ -14,10 +14,11 @@
  * game's frame. */
 #if DUO_BATTLE_WIDE
 #define EMU_PICTURE_W 284
+#define EMU_PICTURE_H 192
 #else
 #define EMU_PICTURE_W FRAME_W
-#endif
 #define EMU_PICTURE_H FRAME_H
+#endif
 
 /* Samples a second of emu_audio. */
 #define EMU_SAMPLE_RATE 32768
@@ -122,6 +123,10 @@ unsigned emu_set_split(int y, int h);
 
 /* Whether a split is in effect (emu_set_split's answer is the picture's height, which a refused split can share). */
 bool emu_split_on(void);
+
+/* Between frames: target height for extended top pictures (160 on 16:9, 180 on 4:3, 192 on 256x192).
+ * Clamped to [FRAME_H, EMU_PICTURE_H]. Does nothing in a target built with DUO_BATTLE_WIDE 0. */
+void emu_set_top_height(unsigned height);
 
 /* Between frames: how the next split widens a Gen III battle's picture (battle_top.h): the background's stripes
  * repeat every period rows, the player's platform is the foe's moved by (dx, dy). period 0: not widened. Takes
