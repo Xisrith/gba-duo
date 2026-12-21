@@ -28,14 +28,23 @@ TEST(theTextBoxIsTwoLinesInTheGamesFrame) {
 	for (int k = 0; k < ALL_SIZE; ++k) {
 		const struct BattleWindows* w = all[k];
 		struct Box box = Gen3BattleLayout_topBox(w);
-		ASSERT_EQ_INT(w->messageAlone.borderTop + 2 * 16 + w->messageAlone.borderBottom, Box_height(&box));
+		ASSERT_EQ_INT(BandWindow_BAND_ROWS, Box_height(&box));
+		ASSERT_TRUE(Box_height(&box) >=
+		            w->messageAlone.borderTop + Gen3BattleLayout_TEXT_ROWS + w->messageAlone.borderBottom);
 		ASSERT_EQ_INT(Gen3BattleLayout_WIDTH - 2 * Gen3BattleLayout_MARGIN, Box_width(&box));
 		ASSERT_EQ_INT(Gen3BattleLayout_MARGIN, box.top);
 	}
 	struct Box frlg = Gen3BattleLayout_topBox(&BattleWindows_FRLG);
-	ASSERT_EQ_INT(46, Box_height(&frlg));
+	ASSERT_EQ_INT(48, Box_height(&frlg));
+	int32_t frlgInner = Box_height(&frlg) - BattleWindows_FRLG.messageAlone.borderTop -
+	                    BattleWindows_FRLG.messageAlone.borderBottom;
+	ASSERT_EQ_INT(1, (frlgInner - Gen3BattleLayout_TEXT_ROWS) / 2);
+
 	struct Box emerald = Gen3BattleLayout_topBox(&BattleWindows_EMERALD);
-	ASSERT_EQ_INT(42, Box_height(&emerald));
+	ASSERT_EQ_INT(48, Box_height(&emerald));
+	int32_t emeraldInner = Box_height(&emerald) - BattleWindows_EMERALD.messageAlone.borderTop -
+	                       BattleWindows_EMERALD.messageAlone.borderBottom;
+	ASSERT_EQ_INT(3, (emeraldInner - Gen3BattleLayout_TEXT_ROWS) / 2);
 }
 
 TEST(theButtonsShareOneGridInTheGamesCursorOrder) {
