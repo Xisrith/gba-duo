@@ -1,8 +1,6 @@
-# The reference pictures that must all be compared (tests/README.md). One key prefix a line; "*" alone: every file.
-# The CTest test gen3_coverage fails when a reference file whose name starts with a listed prefix was neither
-# compared (expect_picture, expect_text) nor read as an input by any test. A step adds its test classes' prefixes
-# when it lands; at the end of milestone 3 this file is the one line "*".
-#
-# Step E (the party) compared the last of the 866 reference files (PartyScreenRomTest/, and MenuFadePixelTest's
-# overlay text): every file of the manifest from here on.
-*
+# The reference pictures compared by the active Gen III tests (slim v1: Battle, Level-Up, Fade, Party HUD & Placeholder).
+Gen3AssetsRomTest/
+Gen3BattleScreenRomTest/
+Gen3LevelUpRomTest/
+MenuFadePixelTest/
+PartyScreenRomTest/

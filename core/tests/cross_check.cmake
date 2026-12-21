@@ -13,8 +13,7 @@ foreach(GAME firered emerald)
     need_rom()
     need_saves()
     # walk case:frame...
-    foreach(run "battle battle:10" "bag bag:140 bag_menu:240 bag_toss:300" "party party:150 party_menu:250"
-                "idle idle:30")
+    foreach(run "battle battle:10" "idle idle:30")
         separate_arguments(run)
         list(POP_FRONT run WALK)
         set(walk "W_${GAME}_${WALK}")

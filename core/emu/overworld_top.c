@@ -311,6 +311,9 @@ bool overworld_top_ready(void) {
 	if (rd32(s->gba, cfg->gMain + 4) != cfg->overworldCb2) {
 		return false;
 	}
+	if (cfg->helpActive != 0 && rd8(s->gba, cfg->helpActive) != 0) {
+		return false;
+	}
 	bool anyNonBlank = false;
 	for (int y = 0; y < LINES; y++) {
 		if (!bg_layout_is_overworld(&s->lines[y])) {

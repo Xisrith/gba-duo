@@ -53,15 +53,16 @@ if(crc_COLORS LESS 8)
     message(FATAL_ERROR "${what}: the 256x192 bottom canvas has ${crc_COLORS} colours")
 endif()
 
-# The Bag from a battle (the top held, the Bag mirrored and rebuilt): the bottom screen gone with the Bag open, back
-# once the battle's commands are up again.
+# The Bag from a battle (native Bag on top, dimmed battle commands on bottom): the bottom screen gone with the Bag
+# open, back once the battle's commands are up again.
 set(what "the Bag from a battle")
 need_state(state bag_wild_action_menu)
 duo_run(--rom "${ROM}" --state "${state}" --frames 330 --keys "${W_${GAME}_battle_bag_KEYS}" --frames-log
     --screens "284x160,213x160" --screens-at "150:284x160,0x0" --screens-at "280:284x160,213x160")
 frames_log()
-expect(3-149 284x160 any)
+expect(3-45 284x160 any)
+expect(80-149 240x160 any)
 expect(150-279 240x160 none)
-expect(280-282 240x160 any)
-expect(283-330 284x160 any)
+expect(280-281 240x160 any)
+expect(282-330 284x160 any)
 message("${GAME}: the canvases changed three times, cleanly")

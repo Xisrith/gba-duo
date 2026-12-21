@@ -154,32 +154,14 @@ set(DUO_GEN3_SOURCES
     gen3/BattleBand.c
     gen3/BattleButtons.c
     gen3/BattleScreen.c
-    # step C
-    gen3/popup/GameWindows.c
-    gen3/popup/PopupLayout.c
-    gen3/popup/PopupParents.c
-    gen3/popup/Popups.c
-    gen3/popup/Reflow.c
-    # step D
-    gen3/bag/BagRelease.c
-    gen3/bag/BagReader.c
-    gen3/bag/BagShowing.c
-    gen3/bag/BagArt.c
-    gen3/bag/BagScreen.c
-    gen3/bag/BagPanel.c
     gfx/Canvas.c
     gen3/MenuFade.c
-    # step E
+    # step E (idle party HUD + placeholder)
     gen3/party/PartyRelease.c
     gen3/party/PartyArt.c
     gen3/party/PartyState.c
     gen3/party/PartyScreenBuilder.c
     gen3/party/PartyScreen.c
-    # rebuilt full-screen menus (213x160 bottom screens)
-    gen3/menu/MenuLayers.c
-    gen3/menu/HelpScreen.c
-    gen3/menu/CaseScreen.c
-    gen3/menu/SummaryScreen.c
     # step F (Gen3Frontend.c and Snapshot.c started in steps A and B)
     gen3/Snapshot.c
     gen3/Gen3Native.c

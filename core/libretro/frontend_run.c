@@ -162,6 +162,7 @@ static void apply_overworld_top(bool bottom) {
 		.spriteCoordOffset = ow->spriteCoordOffset,
 		.primaryMetatiles = ow->primaryMetatiles,
 		.isFrlg = ow->isFrlg,
+		.helpActive = g_gen3.game->menus ? (uint32_t) g_gen3.game->menus->helpActive : 0,
 	};
 	emu_set_overworld_top(&cfg);
 }

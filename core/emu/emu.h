@@ -143,6 +143,7 @@ struct EmuOverworldTop {
 	uint32_t spriteCoordOffset;
 	uint16_t primaryMetatiles;
 	bool isFrlg;
+	uint32_t helpActive;
 };
 
 /* Between frames: enable or disable Gen III overworld top-screen widening (284x160). NULL disables. Does nothing

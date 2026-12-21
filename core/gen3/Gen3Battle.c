@@ -404,6 +404,9 @@ bool Gen3Battle_yesNoPopup(const struct Gen3Battle* battle, const struct Gen3Mem
 
 bool Gen3Battle_isBattleScene(const struct Gen3Battle* battle, const struct Gen3Mem* mem) {
 	const struct Gen3Game* game = battle->game;
+	if (Gen3Battle_helpActive(battle, mem)) {
+		return false;
+	}
 	return (gen3_read8(mem, game->gMain + game->inBattleOffset) & IN_BATTLE) != 0 &&
 	       gen3_read32(mem, game->gMain + 4) == game->battleMainCb2;
 }
@@ -435,26 +438,16 @@ void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mi
 	if (!menus) {
 		return;
 	}
-	if (Gen3Battle_helpActive(battle, mem)) {
-		MenuMirror_stepHelp(mirror, true);
-		return;
-	}
-	MenuMirror_stepHelp(mirror, false);
-	const struct MenuScreens* screens = &menus->screens;
+	// Slim v1: full-screen menus (Party, Bag, Summary, Help, etc.) run natively on the top screen.
+	// Only in-battle popups (level-up stat box, Yes/No prompt) hold the top battle frame while the
+	// bottom screen renders them.
 	int64_t callback2 = gen3_read32(mem, game->gMain + 4);
 	bool settled = Gen3Menus_fadeSettled(gen3_read32(mem, menus->paletteFade + 4));
 	bool inBattle = (gen3_read8(mem, game->gMain + game->inBattleOffset) & IN_BATTLE) != 0;
-	bool fromBattle = inBattle && screens->battleCommandsSize > 0 && (gen3_read32(mem, game->execFlags) & 1) != 0 &&
-	                  kt_contains_i32(screens->battleCommands, screens->battleCommandsSize, gen3_read8(mem, game->bufferA));
-	bool fromStartMenu = screens->startMenuCallbacksSize > 0 &&
-	                     kt_contains_i64(screens->startMenuCallbacks, screens->startMenuCallbacksSize,
-	                                     gen3_read32(mem, menus->startMenuCallback));
-	// Only while a fade is under way: either can still be set for a moment once the game is back home.
-	bool opening = (fromBattle || fromStartMenu) && !settled;
-	bool home = callback2 == game->battleMainCb2 || callback2 == menus->overworldCb2;
-	bool popup = inBattle && (Gen3Battle_levelUpPopup(battle, mem) || Gen3Battle_yesNoPopup(battle, mem));
-	MenuMirror_step(mirror, MenuScreens_callbacksGet(screens, callback2, NULL), opening, home, settled, popup,
-	                kt_contains_i64(menus->scenes, menus->scenesSize, callback2));
+	bool help = Gen3Battle_helpActive(battle, mem);
+	bool home = !help && (callback2 == game->battleMainCb2 || callback2 == menus->overworldCb2);
+	bool popup = inBattle && !help && (Gen3Battle_levelUpPopup(battle, mem) || Gen3Battle_yesNoPopup(battle, mem));
+	MenuMirror_step(mirror, false, false, home, settled, popup, false);
 }
 
 int32_t Gen3Battle_mirrorPadding(const struct Gen3Battle* battle, const struct Gen3Mem* snapshot) {

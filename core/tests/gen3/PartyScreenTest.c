@@ -1,14 +1,9 @@
-/* PartyScreenTest.c: tests of core/gen3/party/PartyScreen.c with no Kotlin test class behind them (no Kotlin test runs
- * PartyScreen: it draws through Android). What they check is only the C's own plumbing, on the research captures:
- * that render and renderIdle paint when the Kotlin's logic says they do (and not otherwise), and that what they paint
- * on a 213 x 160 canvas is the builder's picture, which the Kotlin reference holds (PartyScreenRomTest's pictures),
- * with the fade laid over it by MenuFade_paint. The fade's own pixels have no oracle (decision D18): where a capture is
- * faded the expected picture is the reference with the same MenuFade_paint laid over it, so those cases check the
- * order of the calls, not the blend. timesPerCall prints what the per-frame calls cost on this machine. */
+/* PartyScreenTest.c: tests of core/gen3/party/PartyScreen.c (live overworld party HUD, placeholder, and dimming). */
 #include "t.h"
 
 #include "Canvas.h"
 #include "Gen3Battle.h"
+#include "Gen3Bottom.h"
 #include "Gen3Game.h"
 #include "MenuFade.h"
 #include "party/PartyScreen.h"
@@ -20,7 +15,6 @@
 #define WIDTH PartyScreenBuilder_WIDTH
 #define HEIGHT PartyScreenBuilder_HEIGHT
 
-/* FireRed's battle (its assets) and the ROM the screen reads, made once for the run. */
 static const struct Gen3Battle* fireRed(const struct Gen3Mem** rom) {
 	static struct Gen3Mem mem;
 	static struct Gen3Battle* battle;
@@ -42,7 +36,6 @@ static const struct Gen3Battle* fireRed(const struct Gen3Mem** rom) {
 	return battle;
 }
 
-/* The paint lambda of the frontend: the block drawn on a canvas of the test's, the calls counted. */
 struct Painter {
 	struct Canvas canvas;
 	int paints;
@@ -66,9 +59,8 @@ static struct T_Capture* capture(const char* name) {
 	return c;
 }
 
-/* The reference picture key with the fade of snap (FireRed's gPaletteFade) laid over it as MenuFade_paint does. */
 static uint32_t* expectedFaded(const char* key, const struct T_Capture* snap, const struct Gen3Battle* battle,
-                               bool clearIfWhite) {
+                               bool clearIfWhite, int32_t minDim) {
 	unsigned w = 0;
 	unsigned h = 0;
 	const uint32_t* ref = t_reference_picture(key, &w, &h);
@@ -80,64 +72,12 @@ static uint32_t* expectedFaded(const char* key, const struct T_Capture* snap, co
 	if (clearIfWhite && fade.white) {
 		fade = MenuFade_CLEAR;
 	}
+	if (minDim > 0 && !fade.white && fade.level < minDim) {
+		fade.level = minDim;
+	}
 	struct Canvas c = { out, WIDTH, HEIGHT };
 	MenuFade_paint(&fade, &c);
 	return out;
-}
-
-TEST(theMenuIsPaintedAsBuiltOnceSteadyAndAgainOnlyWhenAsked) {
-	const struct Gen3Mem* rom = NULL;
-	const struct Gen3Battle* battle = fireRed(&rom);
-	struct T_Capture* snap = capture("party_firered_b_slot0");
-	struct PartyScreen* screen = t_alloc(sizeof(*screen));
-	ASSERT_TRUE(PartyScreen_init(screen, rom));
-	PartyScreen_prepare(screen, battle);
-	struct Painter* p = painter();
-	// The menu's key holds for 2 snapshots before it shows (Steady): nothing painted on the first.
-	ASSERT_FALSE(PartyScreen_render(screen, battle, &snap->mem, false, paintOn, p));
-	ASSERT_EQ_INT(0, p->paints);
-	ASSERT_TRUE(PartyScreen_render(screen, battle, &snap->mem, false, paintOn, p));
-	ASSERT_EQ_INT(1, p->paints);
-	uint32_t* expected = expectedFaded("PartyScreenRomTest/check/firered/b_slot0", snap, battle, false);
-	ASSERT_EQ_BYTES(expected, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
-	// Nothing changed: not painted again; redraw: painted again.
-	ASSERT_TRUE(PartyScreen_render(screen, battle, &snap->mem, false, paintOn, p));
-	ASSERT_EQ_INT(1, p->paints);
-	ASSERT_TRUE(PartyScreen_render(screen, battle, &snap->mem, true, paintOn, p));
-	ASSERT_EQ_INT(2, p->paints);
-	// No snapshot: drawn again only when asked, while it shows.
-	ASSERT_TRUE(PartyScreen_render(screen, battle, NULL, false, paintOn, p));
-	ASSERT_EQ_INT(2, p->paints);
-	ASSERT_TRUE(PartyScreen_render(screen, battle, NULL, true, paintOn, p));
-	ASSERT_EQ_INT(3, p->paints);
-	ASSERT_EQ_BYTES(expected, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
-	// The cursor moves (another view): painted at once, the same key.
-	struct T_Capture* next = capture("party_firered_b_slot1");
-	memcpy(next->bytes + T_SNAPSHOT_OFF_FRAME, snap->bytes + T_SNAPSHOT_OFF_FRAME, 8); /* the same session */
-	t_capture_refresh(next);
-	ASSERT_TRUE(PartyScreen_render(screen, battle, &next->mem, false, paintOn, p));
-	ASSERT_EQ_INT(4, p->paints);
-	ASSERT_EQ_BYTES(expectedFaded("PartyScreenRomTest/check/firered/b_slot1", next, battle, false), p->canvas.pixels,
-	                WIDTH * HEIGHT * sizeof(uint32_t));
-	PartyScreen_free(screen);
-}
-
-TEST(theBlackSetupIsPaintedFadedAllTheWay) {
-	const struct Gen3Mem* rom = NULL;
-	const struct Gen3Battle* battle = fireRed(&rom);
-	struct T_Capture* snap = capture("party_firered_b_open02");
-	struct PartyScreen* screen = t_alloc(sizeof(*screen));
-	ASSERT_TRUE(PartyScreen_init(screen, rom));
-	PartyScreen_prepare(screen, battle);
-	struct Painter* p = painter();
-	ASSERT_EQ_INT(16, MenuFade_of(&snap->mem, battle->game->menus->paletteFade, false).level);
-	PartyScreen_render(screen, battle, &snap->mem, false, paintOn, p);
-	ASSERT_TRUE(PartyScreen_render(screen, battle, &snap->mem, false, paintOn, p));
-	ASSERT_EQ_INT(1, p->paints);
-	for (int32_t i = 0; i < WIDTH * HEIGHT; ++i) {
-		ASSERT_EQ_HEX(0xFF000000u, p->canvas.pixels[i]); /* overlay 0xFF000000 over the picture: black */
-	}
-	PartyScreen_free(screen);
 }
 
 TEST(theIdlePartyAndThePlaceholderArePaintedAsBuilt) {
@@ -149,26 +89,33 @@ TEST(theIdlePartyAndThePlaceholderArePaintedAsBuilt) {
 	struct Painter* p = painter();
 	// Before the game proper: the placeholder (with its ball), the intro's white left out.
 	struct T_Capture* title = capture("party_firered_boot_title");
-	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &title->mem, false, paintOn, p));
+	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &title->mem, 0, false, paintOn, p));
 	ASSERT_EQ_INT(1, p->paints);
-	ASSERT_EQ_BYTES(expectedFaded("PartyScreenRomTest/placeholders/firered/with_ball", title, battle, true),
+	ASSERT_EQ_BYTES(expectedFaded("PartyScreenRomTest/placeholders/firered/with_ball", title, battle, true, 0),
 	                p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
-	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &title->mem, false, paintOn, p));
-	ASSERT_EQ_INT(1, p->paints); /* the same fade: not painted again */
+	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &title->mem, 0, false, paintOn, p));
+	ASSERT_EQ_INT(1, p->paints);
 	// The field: the game is loaded, the idle party drawn.
 	struct T_Capture* ow = capture("party_firered_ow6");
-	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p));
+	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p));
 	ASSERT_EQ_INT(2, p->paints);
-	ASSERT_EQ_BYTES(expectedFaded("PartyScreenRomTest/idle/firered/ow6", ow, battle, false), p->canvas.pixels,
-	                WIDTH * HEIGHT * sizeof(uint32_t));
-	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p));
+	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p));
 	ASSERT_EQ_INT(2, p->paints);
+	// Dimmed idle party (e.g., Bag/Party/Help open on top screen).
+	uint32_t* bright = t_alloc(WIDTH * HEIGHT * sizeof(uint32_t));
+	memcpy(bright, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
+	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, Gen3Bottom_MENU_DIM_LEVEL, false, paintOn, p));
+	ASSERT_EQ_INT(3, p->paints);
+	struct Canvas c = { bright, WIDTH, HEIGHT };
+	struct MenuFade dim = { Gen3Bottom_MENU_DIM_LEVEL, false };
+	MenuFade_paint(&dim, &c);
+	ASSERT_EQ_BYTES(bright, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
 	// Hidden: drawn afresh when it is back.
 	PartyScreen_idleHidden(screen);
-	ASSERT_FALSE(PartyScreen_renderIdle(screen, battle, NULL, true, paintOn, p));
-	ASSERT_EQ_INT(2, p->paints);
-	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p));
+	ASSERT_FALSE(PartyScreen_renderIdle(screen, battle, NULL, 0, true, paintOn, p));
 	ASSERT_EQ_INT(3, p->paints);
+	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p));
+	ASSERT_EQ_INT(4, p->paints);
 	PartyScreen_free(screen);
 }
 
@@ -183,10 +130,9 @@ TEST(theIdlePartyRepaintsOnlyWhenAnIconToggles) {
 	uint32_t* frame0 = t_alloc(WIDTH * HEIGHT * sizeof(uint32_t));
 	uint32_t* frame8 = t_alloc(WIDTH * HEIGHT * sizeof(uint32_t));
 	uint64_t savedFrame = ow->mem.frame;
-	// Frames 0..64: green/yellow/red slots toggle only at multiples of 8 (0, 8, 16, 24, 32, 40, 48, 56, 64 -> 9 paints).
 	for (uint64_t f = 0; f <= 64; ++f) {
 		ow->mem.frame = f;
-		ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p));
+		ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p));
 		int wantPaints = (int) (f / 8) + 1;
 		t_context("frame %llu", (unsigned long long) f);
 		ASSERT_EQ_INT(wantPaints, p->paints);
@@ -197,14 +143,12 @@ TEST(theIdlePartyRepaintsOnlyWhenAnIconToggles) {
 		}
 	}
 	t_context(NULL);
-	// Frame 8 differs from frame 0 (green-HP icons toggled), and frame 64 returns to frame 0 (full 64-frame LCM cycle).
 	ASSERT_TRUE(memcmp(frame0, frame8, WIDTH * HEIGHT * sizeof(uint32_t)) != 0);
 	ASSERT_EQ_BYTES(frame0, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
 	ow->mem.frame = savedFrame;
 	PartyScreen_free(screen);
 }
 
-/* A wider canvas: the picture centred (BottomFit, scale 1), the rest in its edge colour. */
 TEST(aWiderCanvasHasThePictureCentredInItsEdgeColour) {
 	const struct Gen3Mem* rom = NULL;
 	const struct Gen3Battle* battle = fireRed(&rom);
@@ -216,10 +160,10 @@ TEST(aWiderCanvasHasThePictureCentredInItsEdgeColour) {
 	const int32_t cw = 240;
 	const int32_t ch = 164;
 	p->canvas = (struct Canvas) { t_alloc((size_t) (cw * ch) * sizeof(uint32_t)), cw, ch };
-	struct T_Capture* field = capture("party_firered_boot_field"); /* loaded */
-	PartyScreen_renderIdle(screen, battle, &field->mem, false, paintOn, p);
-	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p));
-	uint32_t* expected = expectedFaded("PartyScreenRomTest/idle/firered/ow6", ow, battle, false);
+	struct T_Capture* field = capture("party_firered_boot_field");
+	PartyScreen_renderIdle(screen, battle, &field->mem, 0, false, paintOn, p);
+	ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p));
+	uint32_t* expected = expectedFaded("PartyScreenRomTest/idle/firered/ow6", ow, battle, false, 0);
 	const int32_t left = (cw - WIDTH) / 2;
 	const int32_t top = (ch - HEIGHT) / 2;
 	for (int32_t y = 0; y < ch; ++y) {
@@ -243,10 +187,6 @@ static double now(void) {
 TEST(timesPerCall) {
 	const struct Gen3Mem* rom = NULL;
 	const struct Gen3Battle* battle = fireRed(&rom);
-	struct T_Capture* a = capture("party_firered_b_slot0");
-	struct T_Capture* b = capture("party_firered_b_slot1");
-	memcpy(b->bytes + T_SNAPSHOT_OFF_FRAME, a->bytes + T_SNAPSHOT_OFF_FRAME, 8);
-	t_capture_refresh(b);
 	struct T_Capture* ow = capture("party_firered_ow6");
 	struct T_Capture* field = capture("party_firered_boot_field");
 	struct PartyScreen* screen = t_alloc(sizeof(*screen));
@@ -254,47 +194,19 @@ TEST(timesPerCall) {
 	PartyScreen_prepare(screen, battle);
 	struct Painter* p = painter();
 	const int n = 2000;
-	struct PartyView* view = t_alloc(sizeof(*view));
+	PartyScreen_renderIdle(screen, battle, &field->mem, 0, false, paintOn, p);
+	PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p);
 	double t0 = now();
 	for (int i = 0; i < n; ++i) {
-		PartyReader_read(screen->reader, &a->mem, false, false, view);
-	}
-	double read = (now() - t0) / n;
-	t0 = now();
-	for (int i = 0; i < n; ++i) {
-		PartyScreenBuilder_build(screen->builder, view);
-	}
-	double build = (now() - t0) / n;
-	PartyScreen_render(screen, battle, &a->mem, false, paintOn, p);
-	PartyScreen_render(screen, battle, &a->mem, false, paintOn, p);
-	t0 = now();
-	for (int i = 0; i < n; ++i) {
-		PartyScreen_render(screen, battle, &a->mem, false, paintOn, p);
-	}
-	double same = (now() - t0) / n;
-	t0 = now();
-	for (int i = 0; i < n; ++i) {
-		PartyScreen_render(screen, battle, i % 2 ? &a->mem : &b->mem, false, paintOn, p);
-	}
-	double changed = (now() - t0) / n;
-	PartyScreen_renderIdle(screen, battle, &field->mem, false, paintOn, p);
-	PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p);
-	t0 = now();
-	for (int i = 0; i < n; ++i) {
-		PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p);
+		PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p);
 	}
 	double idleSame = (now() - t0) / n;
 	t0 = now();
 	for (int i = 0; i < n; ++i) {
 		PartyScreen_idleHidden(screen);
-		PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p);
+		PartyScreen_renderIdle(screen, battle, &ow->mem, 0, false, paintOn, p);
 	}
 	double idleChanged = (now() - t0) / n;
-	printf("per call: read %.1f us, build %.1f us, render unchanged %.1f us, render changed %.1f us (built, painted), "
-	       "renderIdle unchanged %.1f us, renderIdle changed %.1f us\n",
-	       read * 1e6, build * 1e6, same * 1e6, changed * 1e6, idleSame * 1e6, idleChanged * 1e6);
-	printf("FireRed's party art: the struct %u bytes, its unpacked sheets bgTiles %d, pokeball %d, status %d bytes\n",
-	       (unsigned) sizeof(*screen->art), (int) screen->art->bgTiles.size, (int) screen->art->pokeball.size,
-	       (int) screen->art->status.size);
+	printf("per call: renderIdle unchanged %.1f us, renderIdle changed %.1f us\n", idleSame * 1e6, idleChanged * 1e6);
 	PartyScreen_free(screen);
 }

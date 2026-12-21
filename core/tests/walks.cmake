@@ -45,35 +45,35 @@ foreach(game firered emerald)
         CHECKS 100:picture 200:size=wide 200:picture
         CRC_FRAMES 20 45 70 100 130 200)
 
-    # The Bag from a battle: BAG chosen, the top keeps animating the recorded battle idle loop (36-frame period) while
-    # the Bag is mirrored, rebuilt on the bottom; back to the commands.
+    # The Bag from a battle: BAG chosen, native Bag runs on top (240x160) while bottom keeps the dimmed battle menu;
+    # back to the widened battle scene and bright commands.
     walk(${game} battle_bag STATE bag_wild_action_menu FRAMES 330 KEYS "20:RIGHT 40:A 200:B"
-        CHECKS 3-330:size=wide 30:picture 150:picture 150:topdiff=60 168:topdiff=150 186:top=150 150:bottomdiff=30 330:picture
+        CHECKS 3-45:size=wide 30:picture 150:size=240x160 150:picture 150:bottomdiff=30 330:size=wide 330:picture
         CRC_FRAMES 30 50 60 150 250 330)
 
-    # The party from a battle: POKéMON chosen, the party menu rebuilt on the bottom while the top keeps animating.
+    # The party from a battle: POKéMON chosen, native Party runs on top (240x160) while bottom keeps the dimmed battle menu.
     walk(${game} battle_party STATE party6_action_menu FRAMES 330 KEYS "20:DOWN 40:A 200:B"
-        CHECKS 3-330:size=wide 150:picture 150:topdiff=60 168:topdiff=150 186:top=150 330:picture
+        CHECKS 3-45:size=wide 30:picture 150:size=240x160 150:picture 150:bottomdiff=30 330:size=wide 330:picture
         CRC_FRAMES 30 60 150 250 330)
 
-    # The Bag from the overworld: START, BAG; another pocket and back; an item's menu; TOSS and its quantity box,
-    # one more; back to the list; the Bag closed, the idle party back. The top holds the widened start menu meanwhile.
+    # The Bag from the overworld: START, BAG; native Bag runs on top (240x160) while bottom keeps the dimmed live party
+    # HUD; closed, back to the widened overworld and bright party HUD.
     walk(${game} bag STATE ${bag_route} FRAMES 450
         KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:LEFT 210:A 250:DOWN 265:DOWN 280:A 310:UP 340:B 360:B"
-        CHECKS 1-450:size=wide 30:picture 140:picture 140:top=70 165:bottomdiff=140 195:bottom=140 240:bottomdiff=140
-               300:bottomdiff=240 330:bottomdiff=300 350:bottom=140 450:picture
+        CHECKS 1-70:size=wide 30:picture 140:size=240x160 140:picture 140:bottomdiff=30 165:topdiff=140
+               450:size=wide 450:picture
         CRC_FRAMES 30 80 100 140 165 195 240 300 330 350 380 450)
 
-    # The party from the overworld: START, POKéMON; the cursor moved; a Pokémon's menu; back; closed.
+    # The party from the overworld: START, POKéMON; native Party runs on top (240x160) while bottom keeps the dimmed
+    # live party HUD; closed, back to the widened overworld.
     walk(${game} party STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:DOWN 230:A 300:B 340:B"
-        CHECKS 1-450:size=wide 30:picture 150:picture 150:top=90 210:bottomdiff=150 250:bottomdiff=210 450:picture
+        CHECKS 1-90:size=wide 30:picture 150:size=240x160 150:picture 150:bottomdiff=30 210:topdiff=150
+               450:size=wide 450:picture
         CRC_FRAMES 30 100 150 210 250 310 350 450)
 
-    # The summary screen from the party menu, which the frontend does not rebuild: the game's whole frame mirrored (on a
-    # two-frame core with a canvas smaller than 240x160 it goes out whole at 240x160, mirror_frames.cmake; the stacked
-    # picture recorded here has it cut to the canvas, as the stacked core shows it); back to the party menu.
+    # The summary screen from the party menu: native Summary on top (240x160), dimmed live party HUD on bottom.
     walk(${game} summary STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A 330:B"
-        CHECKS 1-450:size=wide 320:picture 420:picture
+        CHECKS 1-90:size=wide 320:size=240x160 320:picture 420:size=240x160 420:picture
         CRC_FRAMES 300 320 360 420)
 
     # The idle party: icons toggle between their 2 ROM frames at HP-based speeds (8 frames green, 16 yellow, 32 red).
@@ -123,33 +123,34 @@ walk(emerald overworld_wide STATE route101_grass FRAMES 720
 # FireRed's rival battle: a trainer's intro.
 walk(firered rival_intro STATE rival_battle_intro FRAMES 200 CHECKS 100:picture 200:picture CRC_FRAMES 50 100 150 200)
 
-# Rebuilt Bag sub-menus: TM Case (FR), Berry Pouch (FR), and Pokeblock Case (Emerald).
+# Bag sub-menus: TM Case (FR), Berry Pouch (FR), and Pokeblock Case (Emerald) run natively on top (240x160) with
+# the dimmed live party HUD on bottom.
 walk(firered tm_case STATE bag_route1_grass FRAMES 420
     KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:DOWN 195:DOWN 215:A 245:A 340:A"
-    CHECKS 1-420:size=240x160 320:picture 380:picture 380:bottomdiff=320
+    CHECKS 320:size=240x160 320:picture 380:size=240x160 380:picture 380:topdiff=320
     CRC_FRAMES 320 380)
 walk(firered berry_pouch STATE bag_route1_grass FRAMES 440
     KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:DOWN 195:DOWN 210:DOWN 230:A 260:A 360:A"
-    CHECKS 1-440:size=240x160 340:picture 400:picture 400:bottomdiff=340
+    CHECKS 340:size=240x160 340:picture 400:size=240x160 400:picture 400:topdiff=340
     CRC_FRAMES 340 400)
 walk(emerald pokeblock_case STATE bag_route101_grass FRAMES 360
     KEYS "10:START 40:UP 55:UP 70:A 150:LEFT 180:DOWN 195:DOWN 215:A 245:A"
-    CHECKS 1-360:size=240x160 320:picture
+    CHECKS 320:size=240x160 320:picture
     CRC_FRAMES 320)
 
-# FireRed's L/R Help System (runs inside AgbMain without changing gMain.callback2): freezes the top screen and mirrors
-# Help on the bottom screen across overworld, battle, Bag, and Party, then returns cleanly on close.
+# FireRed's L/R Help System runs natively on the top screen (240x160) while the bottom screen keeps its previous view
+# (live party HUD or battle menu) dimmed, then un-dims cleanly on close.
 walk(firered help_overworld STATE party3_grass FRAMES 200 KEYS "30:L 70:A 110:B"
-    CHECKS 1-200:size=240x160 20:picture 95:picture 95:top=20 95:bottomdiff=20 160:picture 160:bottom=20
+    CHECKS 20:size=wide 20:picture 95:size=240x160 95:picture 95:bottomdiff=20 160:size=wide 160:picture
     CRC_FRAMES 20 60 95 160)
 walk(firered help_battle STATE wild_action_menu FRAMES 200 KEYS "30:L 70:A 110:B"
-    CHECKS 3-200:size=wide 20:picture 95:picture 95:top=60 95:bottomdiff=20 160:picture 160:bottom=20
+    CHECKS 20:size=wide 20:picture 95:size=240x160 95:picture 95:bottomdiff=20 160:size=wide 160:picture 160:bottom=20
     CRC_FRAMES 20 60 95 160)
 walk(firered help_bag STATE bag_route1_grass FRAMES 320 KEYS "10:START 40:UP 55:UP 70:A 140:L 180:A 220:B"
-    CHECKS 1-320:size=240x160 130:picture 205:picture 205:top=130 205:bottomdiff=130 270:picture 270:bottom=130
+    CHECKS 130:size=240x160 130:picture 205:size=240x160 205:picture 205:topdiff=130 270:size=240x160 270:picture
     CRC_FRAMES 130 170 205 270)
 walk(firered help_party STATE party6_grass FRAMES 340 KEYS "10:START 40:UP 55:UP 70:UP 90:A 160:L 200:A 240:B"
-    CHECKS 1-340:size=240x160 150:picture 225:picture 225:top=150 225:bottomdiff=150 290:picture 290:bottomdiff=225
+    CHECKS 150:size=240x160 150:picture 225:size=240x160 225:picture 225:topdiff=150 290:size=240x160 290:picture
     CRC_FRAMES 150 190 225 290)
 
 # In-battle Yes/No prompt (Master Ball catch -> "Give a nickname to the captured ...?"): two stacked full-width
