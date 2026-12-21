@@ -17,8 +17,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* C: the pixels of the picture (PartyScreenBuilder's size). */
-#define PartyScreen_PIXELS (PartyScreenBuilder_WIDTH * PartyScreenBuilder_HEIGHT)
+/* C: the maximum pixels of the picture (PartyScreenBuilder's largest layout: 240x180). */
+#define PartyScreen_PIXELS (PartyScreenBuilder_MAX_WIDTH * PartyScreenBuilder_MAX_HEIGHT)
 
 /* C: renderIdle's paint: ((Canvas) -> Unit) -> Unit, a function with one context (paintContext) that is
  * given the block to draw (a function with one context of its own) and runs it on its canvas. */
@@ -47,6 +47,9 @@ struct PartyScreen {
 
 	/** Bottom pixels per GBA pixel (1 in the core: it never scales). */
 	int32_t scale;
+	/** Active layout size (213x160 on 16:9x4:3, 240x180 on dual 4:3 / >= 240x180). */
+	int32_t layoutWidth;
+	int32_t layoutHeight;
 
 	struct PartyReader readerStorage;
 	struct PartyScreenBuilder builderStorage;
@@ -70,6 +73,7 @@ bool PartyScreen_renderIdle(struct PartyScreen* p, const struct Gen3Battle* batt
                             int32_t minDim, bool redraw, PartyScreen_Paint* paint, void* paintContext);
 
 void PartyScreen_prepare(struct PartyScreen* p, const struct Gen3Battle* battle);
+void PartyScreen_resize(struct PartyScreen* p, int32_t widthPx, int32_t heightPx, int32_t scale);
 void PartyScreen_restart(struct PartyScreen* p);
 
 #endif

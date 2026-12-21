@@ -82,10 +82,22 @@ static int32_t colorAt(const int32_t* pal, int32_t size, int32_t i) {
 	return i >= 0 && i < size ? pal[i] : 0;
 }
 
-bool PartyScreenBuilder_init(struct PartyScreenBuilder* b, const struct PartyArt* art) {
+static bool isWide(const struct PartyScreenBuilder* b) {
+	return b->width >= PartyScreenBuilder_WIDE_WIDTH && b->height >= PartyScreenBuilder_WIDE_HEIGHT;
+}
+
+void PartyScreenBuilder_setSize(struct PartyScreenBuilder* b, int32_t width, int32_t height) {
+	bool wide = width >= PartyScreenBuilder_WIDE_WIDTH && height >= PartyScreenBuilder_WIDE_HEIGHT;
+	b->width = wide ? PartyScreenBuilder_WIDE_WIDTH : WIDTH;
+	b->height = wide ? PartyScreenBuilder_WIDE_HEIGHT : HEIGHT;
+}
+
+bool PartyScreenBuilder_initSize(struct PartyScreenBuilder* b, const struct PartyArt* art, int32_t width,
+                                 int32_t height) {
 	memset(b, 0, sizeof(*b));
 	b->art = art;
-	b->pixels = calloc(WIDTH * HEIGHT, sizeof(uint32_t));
+	PartyScreenBuilder_setSize(b, width, height);
+	b->pixels = calloc(PartyScreenBuilder_MAX_WIDTH * PartyScreenBuilder_MAX_HEIGHT, sizeof(uint32_t));
 	b->background = calloc(GBA_WIDTH * HEIGHT, sizeof(uint32_t));
 	b->window = calloc(WINDOW_SIZE, sizeof(int32_t));
 	b->backgroundDrawn = false;
@@ -96,6 +108,10 @@ bool PartyScreenBuilder_init(struct PartyScreenBuilder* b, const struct PartyArt
 		return false;
 	}
 	return true;
+}
+
+bool PartyScreenBuilder_init(struct PartyScreenBuilder* b, const struct PartyArt* art) {
+	return PartyScreenBuilder_initSize(b, art, WIDTH, HEIGHT);
 }
 
 void PartyScreenBuilder_free(struct PartyScreenBuilder* b) {
@@ -113,7 +129,7 @@ static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view,
 static void drawCancel(struct PartyScreenBuilder* b, const struct PartyView* view);
 static void drawMessage(struct PartyScreenBuilder* b, const struct PartyView* view);
 static void sprite(struct PartyScreenBuilder* b, const struct SpriteView* s, struct ByteArray tiles, const int32_t* pal,
-                   int32_t w, int32_t h, int32_t tile, int32_t dx);
+                   int32_t w, int32_t h, int32_t tile, int32_t dx, int32_t dy);
 static int32_t drawTile(struct ByteArray tiles, int32_t tile, bool hflip, bool vflip, int32_t x, int32_t y);
 
 const uint32_t* PartyScreenBuilder_build(struct PartyScreenBuilder* b, const struct PartyView* view) {
@@ -125,20 +141,32 @@ const uint32_t* PartyScreenBuilder_build(struct PartyScreenBuilder* b, const str
 		drawSlot(b, view, i);
 	}
 	if (!view->idle) { // the idle party: the background where CANCEL and the message box go
+		int32_t rightEndDx = isWide(b) ? 0 : RIGHT_END_DX;
+		int32_t dy = isWide(b) ? (b->height - HEIGHT) / 2 : 0;
 		drawCancel(b, view);
 		drawMessage(b, view);
 		sprite(b, &view->cancelBall, b->art->pokeball, b->art->pokeballPalette, 32, 32, view->cancelBall.frame * 16,
-		       RIGHT_END_DX);
+		       rightEndDx, dy);
 	}
 	return b->pixels;
 }
 
 static void eraseCancelPill(struct PartyScreenBuilder* b) {
 	uint32_t* pixels = b->pixels;
+	int32_t w = b->width;
+	int32_t h = b->height;
 	// The background's empty button where CANCEL goes would read as a button: the panel's stripes from beside it.
+	if (isWide(b)) {
+		for (int32_t y = h - 24; y < h; ++y) {
+			for (int32_t x = CANCEL_X - 8; x < w; ++x) {
+				pixels[y * w + x] = pixels[y * w + x - PILL_SHIFT];
+			}
+		}
+		return;
+	}
 	for (int32_t y = CANCEL_Y - 8; y < CANCEL_Y + 24; ++y) {
-		for (int32_t x = CANCEL_X + RIGHT_END_DX - 8; x < WIDTH; ++x) {
-			pixels[y * WIDTH + x] = pixels[y * WIDTH + x - PILL_SHIFT];
+		for (int32_t x = CANCEL_X + RIGHT_END_DX - 8; x < w; ++x) {
+			pixels[y * w + x] = pixels[y * w + x - PILL_SHIFT];
 		}
 	}
 }
@@ -167,26 +195,28 @@ static struct Bounds spriteBounds(struct ByteArray tiles, int32_t w, int32_t h, 
 
 const uint32_t* PartyScreenBuilder_placeholder(struct PartyScreenBuilder* b, bool ball) {
 	uint32_t* pixels = b->pixels;
+	int32_t w = b->width;
+	int32_t h = b->height;
 	drawBackground(b);
 	eraseCancelPill(b);
 	// The panel framed on both sides: its left edge (the dark margin, the frame, the rounded corners) mirrored onto
 	// the right, as the game's tiles flipped horizontally.
-	uint32_t surround = pixels[(HEIGHT / 2) * WIDTH];
-	int32_t left = firstNotSurround(pixels, 0, WIDTH / 2, 1, 1, (HEIGHT / 2) * WIDTH, surround);
-	for (int32_t y = 0; y < HEIGHT; ++y) {
+	uint32_t surround = pixels[(h / 2) * w];
+	int32_t left = firstNotSurround(pixels, 0, w / 2, 1, 1, (h / 2) * w, surround);
+	for (int32_t y = 0; y < h; ++y) {
 		for (int32_t x = 0; x < left + CORNER; ++x) {
-			pixels[y * WIDTH + WIDTH - 1 - x] = pixels[y * WIDTH + x];
+			pixels[y * w + w - 1 - x] = pixels[y * w + x];
 		}
 	}
 	if (ball) {
 		// The ball's own pixels (not its 32x32 sprite) in the exact middle of the framed panel, in whole pixels.
-		int32_t top = firstNotSurround(pixels, 0, HEIGHT / 2, 1, WIDTH, WIDTH / 2, surround);
-		int32_t bottom = firstNotSurround(pixels, HEIGHT - 1, HEIGHT / 2, -1, WIDTH, WIDTH / 2, surround);
+		int32_t top = firstNotSurround(pixels, 0, h / 2, 1, w, w / 2, surround);
+		int32_t bottom = firstNotSurround(pixels, h - 1, h / 2, -1, w, w / 2, surround);
 		struct Bounds bb = spriteBounds(b->art->pokeball, BALL, BALL, 0); /* val (bx0, by0, bx1, by1) */
-		int32_t x = left + (WIDTH - 2 * left - (bb.x1 - bb.x0 + 1)) / 2 - bb.x0;
+		int32_t x = left + (w - 2 * left - (bb.x1 - bb.x0 + 1)) / 2 - bb.x0;
 		int32_t y = top + (bottom - top + 1 - (bb.y1 - bb.y0 + 1)) / 2 - bb.y0;
 		struct SpriteView at = { x, y, 0, true };
-		sprite(b, &at, b->art->pokeball, b->art->pokeballPalette, BALL, BALL, 0, 0);
+		sprite(b, &at, b->art->pokeball, b->art->pokeballPalette, BALL, BALL, 0, 0, 0);
 	}
 	return pixels;
 }
@@ -241,6 +271,22 @@ static void drawBackground(struct PartyScreenBuilder* b) {
 		}
 		b->backgroundDrawn = true;
 	}
+	if (isWide(b)) {
+		int32_t h = b->height;
+		for (int32_t y = 0; y < h; ++y) {
+			int32_t sy;
+			if (y < 16) {
+				sy = y;
+			} else if (y >= h - 16) {
+				sy = HEIGHT - (h - y);
+			} else {
+				sy = 16 + ((y - 16) % 8);
+			}
+			memcpy(b->pixels + (size_t) y * GBA_WIDTH, b->background + (size_t) sy * GBA_WIDTH,
+			       GBA_WIDTH * sizeof(uint32_t));
+		}
+		return;
+	}
 	for (int32_t y = 0; y < HEIGHT; ++y) {
 		for (int32_t x = 0; x < WIDTH; ++x) {
 			int32_t gx = x < BG_CUT ? x - LEFT_DX : x - RIGHT_END_DX;
@@ -252,7 +298,7 @@ static void drawBackground(struct PartyScreenBuilder* b) {
 // ---- The slot boxes -------------------------------------------------------------------------------------------
 
 static void boxPalette(const struct PartyScreenBuilder* b, const struct SlotView* slot, int32_t* p);
-static void hpBar(struct PartyScreenBuilder* b, const struct SlotView* slot, const int32_t* dims, bool left);
+static void hpBar(struct PartyScreenBuilder* b, const struct SlotView* slot, const int32_t* dims, bool left, bool wide);
 static void print(struct PartyScreenBuilder* b, int32_t* win, int32_t ww, int32_t wh, struct ByteArray text, int32_t x0,
                   int32_t y0, int32_t fg, int32_t shadow);
 static void put(struct PartyScreenBuilder* b, int32_t x, int32_t y, uint32_t c);
@@ -285,8 +331,9 @@ static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view,
 	int32_t* window = b->window;
 	const struct SlotView* slot = &view->slots[i];
 	bool left = i == 0;
+	bool wide = isWide(b);
 	const int32_t* dims = art->infoRects[left ? 0 : 1];
-	int32_t tilesW = left ? 10 : RIGHT_TILES;
+	int32_t tilesW = left ? 10 : (wide ? 18 : RIGHT_TILES);
 	int32_t tilesH = left ? 7 : 3;
 	int32_t ww = tilesW * 8;
 	int32_t wh = tilesH * 8;
@@ -304,8 +351,8 @@ static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view,
 	int32_t mapW = left ? 10 : 18;
 	for (int32_t ty = 0; ty < tilesH; ++ty) {
 		for (int32_t tx = 0; tx < tilesW; ++tx) {
-			// The right column skips three of the HP bar's six tiles (columns 14..16 of 18).
-			int32_t sx = left || tx < CUT_COLUMN ? tx : tx + CUT_TILES;
+			// On 213px the right column skips three of the HP bar's six tiles (columns 14..16 of 18); 240px keeps all 18.
+			int32_t sx = left || wide || tx < CUT_COLUMN ? tx : tx + CUT_TILES;
 			int32_t tile = map[ty * mapW + sx];
 			for (int32_t y = 0; y < 8; ++y) { /* drawTile(art.bgTiles, tile, false, false) { x, y, c -> */
 				for (int32_t x = 0; x < 8; ++x) {
@@ -321,7 +368,7 @@ static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view,
 	int32_t pal[16];
 	boxPalette(b, slot, pal);
 	if (!slot->empty) {
-		int32_t shift = left ? 0 : -CUT_PX; // what sits right of the cut (the HP numbers and the bar's end)
+		int32_t shift = left || wide ? 0 : -CUT_PX; // what sits right of the cut (the HP numbers and the bar's end)
 		print(b, window, ww, wh, (struct ByteArray) { slot->nickname, slot->nicknameSize }, dims[0], dims[1], 3, 2);
 		if (!slot->egg) {
 			if (slot->ailment == 0 || slot->ailment == PartyReader_AILMENT_PKRS) {
@@ -346,11 +393,13 @@ static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view,
 			textAddAll(&b->text, art->slashText);
 			digits(b, slot->maxHp, 3, true, &b->text);
 			print(b, window, ww, wh, textView(&b->text), dims[16] + shift, dims[17], 3, 2);
-			hpBar(b, slot, dims, left);
+			hpBar(b, slot, dims, left, wide);
 		}
 	}
-	int32_t wx = left ? GAME_LEFT_X + LEFT_DX : GAME_RIGHT_X + RIGHT_DX;
-	int32_t wy = left ? GAME_LEFT_Y : GAME_RIGHT_Y + (i - 1) * 24;
+	int32_t dx = wide ? 0 : (left ? LEFT_DX : RIGHT_DX);
+	int32_t dy = wide ? (view->idle ? 22 : (b->height - HEIGHT) / 2) : 0;
+	int32_t wx = (left ? GAME_LEFT_X : GAME_RIGHT_X) + dx;
+	int32_t wy = (left ? GAME_LEFT_Y : GAME_RIGHT_Y + (i - 1) * 24) + dy;
 	for (int32_t y = 0; y < wh; ++y) {
 		for (int32_t x = 0; x < ww; ++x) {
 			int32_t c = window[y * ww + x];
@@ -362,19 +411,18 @@ static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view,
 	if (slot->empty) {
 		return;
 	}
-	int32_t dx = left ? LEFT_DX : RIGHT_DX;
 	if (slot->hasBall) {
-		sprite(b, &slot->ball, art->pokeball, art->pokeballPalette, 32, 32, slot->ball.frame * 16, dx);
+		sprite(b, &slot->ball, art->pokeball, art->pokeballPalette, 32, 32, slot->ball.frame * 16, dx, dy);
 	}
 	struct PartyArt_Icon icon;
 	if (slot->hasIcon && PartyArt_icon(art, slot->iconSpecies, &icon)) { /* val (tiles, p) */
-		sprite(b, &slot->icon, icon.first, icon.second, 32, 32, slot->icon.frame * 16, dx);
+		sprite(b, &slot->icon, icon.first, icon.second, 32, 32, slot->icon.frame * 16, dx, dy);
 	}
 	if (slot->hasItem) {
-		sprite(b, &slot->item, art->heldItem, art->heldItemPalette, 8, 8, slot->item.frame, dx);
+		sprite(b, &slot->item, art->heldItem, art->heldItemPalette, 8, 8, slot->item.frame, dx, dy);
 	}
 	if (slot->hasStatus) {
-		sprite(b, &slot->status, art->status, art->statusPalette, 32, 8, slot->status.frame * 4, dx);
+		sprite(b, &slot->status, art->status, art->statusPalette, 32, 8, slot->status.frame * 4, dx, dy);
 	}
 }
 
@@ -458,12 +506,12 @@ static void fill(int32_t* window, int32_t ww, int32_t c, int32_t fx, int32_t fy,
 	}
 }
 
-/** DisplayPartyPokemonHPBar into the window, over the right column's shorter bar. */
-static void hpBar(struct PartyScreenBuilder* b, const struct SlotView* slot, const int32_t* dims, bool left) {
+/** DisplayPartyPokemonHPBar into the window, over the right column's bar (full 48px on 240px, 24px on 213px). */
+static void hpBar(struct PartyScreenBuilder* b, const struct SlotView* slot, const int32_t* dims, bool left, bool wide) {
 	int32_t x = dims[20];
 	int32_t y = dims[21];
-	int32_t full = left ? dims[22] : dims[22] - CUT_PX;
-	int32_t ww = left ? 80 : RIGHT_TILES * 8;
+	int32_t full = left || wide ? dims[22] : dims[22] - CUT_PX;
+	int32_t ww = left ? 80 : (wide ? 18 : RIGHT_TILES) * 8;
 	int32_t f = PartyScreenBuilder_scaledFraction(slot->hp, slot->maxHp, full);
 	fill(b->window, ww, HP_OFFSETS[1], x, y, f, 1);
 	fill(b->window, ww, HP_OFFSETS[0], x, y + 1, f, 2);
@@ -603,9 +651,9 @@ static void drawMessage(struct PartyScreenBuilder* b, const struct PartyView* vi
 
 // ---- Drawing helpers --------------------------------------------------------------------------------------
 
-/** A 4bpp sprite ([w] x [h], 1D tiles from [tile]) at its place on the game's screen, moved by [dx]. */
+/** A 4bpp sprite ([w] x [h], 1D tiles from [tile]) at its place on the game's screen, moved by ([dx], [dy]). */
 static void sprite(struct PartyScreenBuilder* b, const struct SpriteView* s, struct ByteArray tiles, const int32_t* pal,
-                   int32_t w, int32_t h, int32_t tile, int32_t dx) {
+                   int32_t w, int32_t h, int32_t tile, int32_t dx, int32_t dy) {
 	if (!s->visible) {
 		return;
 	}
@@ -619,7 +667,7 @@ static void sprite(struct PartyScreenBuilder* b, const struct SpriteView* s, str
 						continue;
 					}
 					if (c != 0) {
-						put(b, s->x + dx + tx * 8 + x, s->y + ty * 8 + y, rgb(pal[c]));
+						put(b, s->x + dx + tx * 8 + x, s->y + dy + ty * 8 + y, rgb(pal[c]));
 					}
 				}
 			}
@@ -729,8 +777,8 @@ static void digits(const struct PartyScreenBuilder* b, int32_t v, int32_t n, boo
 }
 
 static void put(struct PartyScreenBuilder* b, int32_t x, int32_t y, uint32_t c) {
-	if (x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) {
-		b->pixels[y * WIDTH + x] = c;
+	if (x >= 0 && x < b->width && y >= 0 && y < b->height) {
+		b->pixels[y * b->width + x] = c;
 	}
 }
 

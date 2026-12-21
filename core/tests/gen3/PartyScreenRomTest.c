@@ -493,3 +493,73 @@ TEST(idleIconAnimationLeafGreen) {
 	ASSUME(s != NULL, "ROMs not here");
 	checkIdleAnimation("party_leafgreen", s, false);
 }
+
+static void checkWide240x180(const char* prefix, struct Setup* s) {
+	const int32_t w = PartyScreenBuilder_WIDE_WIDTH;
+	const int32_t h = PartyScreenBuilder_WIDE_HEIGHT;
+	struct PartyScreenBuilder wb;
+	ASSERT_TRUE(PartyScreenBuilder_initSize(&wb, s->art, w, h));
+	uint32_t* plain = t_alloc((size_t) (w * h) * sizeof(uint32_t));
+	uint32_t* withBall = t_alloc((size_t) (w * h) * sizeof(uint32_t));
+	memcpy(plain, PartyScreenBuilder_placeholder(&wb, false), (size_t) (w * h) * sizeof(uint32_t));
+	memcpy(withBall, PartyScreenBuilder_placeholder(&wb, true), (size_t) (w * h) * sizeof(uint32_t));
+	/* Placeholder is symmetric left-to-right on every row. */
+	for (int32_t y = 0; y < h; ++y) {
+		for (int32_t x = 0; x < w / 2; ++x) {
+			if (plain[y * w + x] != plain[y * w + w - 1 - x]) {
+				t_context("%s 240x180 placeholder mirrored at (%d, %d)", prefix, (int) x, (int) y);
+				ASSERT_EQ_HEX(plain[y * w + x], plain[y * w + w - 1 - x]);
+			}
+		}
+	}
+	/* Ball is centred in the 240x180 framed panel within 1px on both axes. */
+	uint32_t surround = plain[(h / 2) * w];
+	int32_t left = -1, top = -1, bottom = -1;
+	for (int32_t x = 0; x < w && left < 0; ++x) {
+		if (plain[(h / 2) * w + x] != surround) left = x;
+	}
+	for (int32_t y = 0; y < h && top < 0; ++y) {
+		if (plain[y * w + w / 2] != surround) top = y;
+	}
+	for (int32_t y = h - 1; y >= 0 && bottom < 0; --y) {
+		if (plain[y * w + w / 2] != surround) bottom = y;
+	}
+	int32_t bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+	for (int32_t i = 0; i < w * h; ++i) {
+		if (plain[i] != withBall[i]) {
+			int32_t x = i % w, y = i / w;
+			if (x < bx0) bx0 = x;
+			if (x > bx1) bx1 = x;
+			if (y < by0) by0 = y;
+			if (y > by1) by1 = y;
+		}
+	}
+	ASSERT_TRUE(bx1 >= 0);
+	ASSERT_TRUE(absInt((bx0 - left) - (w - 1 - left - bx1)) <= 1);
+	ASSERT_TRUE(absInt((by0 - top) - (bottom - by1)) <= 1);
+
+	/* Idle party HUD at 240x180: 6 slots centred vertically (y = 30..149) with clean backdrop above and below. */
+	struct T_Capture* snap = snapshot(t_format("party_%s_ow6", prefix));
+	ASSERT_NOT_NULL(snap);
+	struct PartyView* view = t_alloc(sizeof(*view));
+	ASSERT_TRUE(PartyReader_readIdle(&s->reader, &snap->mem, false, view));
+	const uint32_t* idlePx = PartyScreenBuilder_build(&wb, view);
+	/* Top rows (0..15) and bottom rows (164..179) show the striped backdrop, not slot boxes or cancel pill. */
+	for (int32_t y = 164; y < h; ++y) {
+		for (int32_t x = 176; x < w; ++x) {
+			ASSERT_EQ_HEX(idlePx[y * w + x - 64], idlePx[y * w + x]);
+		}
+	}
+	/* Full 240px width: slot 1's right edge extends past x = 220 (uncut 18-tile slot box). */
+	ASSERT_NE_INT(plain[42 * w + 230], idlePx[42 * w + 230]);
+	PartyScreenBuilder_free(&wb);
+}
+
+TEST(wide240x180FireRedAndEmerald) {
+	struct Setup* fr = setup("firered", "BPRE", 1);
+	struct Setup* em = setup("emerald", "BPEE", 0);
+	ASSUME(fr != NULL && em != NULL && snapshot("party_firered_ow6") != NULL && snapshot("party_emerald_ow6") != NULL,
+	       "ROMs or captures not here");
+	checkWide240x180("firered", fr);
+	checkWide240x180("emerald", em);
+}

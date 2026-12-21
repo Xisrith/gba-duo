@@ -6,19 +6,25 @@
 
 #include <stdbool.h>
 
-#define WIDTH Gen3BattleLayout_WIDTH
-#define HEIGHT Gen3BattleLayout_HEIGHT
 #define TILE 8 /* the companion's TILE, here before its use */
 
-void BattleScreen_init(struct BattleScreen* screen, const struct BattleWindows* windows) {
+void BattleScreen_initSize(struct BattleScreen* screen, const struct BattleWindows* windows, int32_t width,
+                           int32_t height) {
+	bool wide = width >= Gen3BattleLayout_WIDE_WIDTH && height >= Gen3BattleLayout_WIDE_HEIGHT;
 	screen->windows = windows;
-	for (int32_t i = 0; i < WIDTH * HEIGHT; ++i) {
-		screen->pixels[i] = 0; /* IntArray(WIDTH * HEIGHT) */
+	screen->width = wide ? Gen3BattleLayout_WIDE_WIDTH : Gen3BattleLayout_WIDTH;
+	screen->height = wide ? Gen3BattleLayout_WIDE_HEIGHT : Gen3BattleLayout_HEIGHT;
+	for (int32_t i = 0; i < screen->width * screen->height; ++i) {
+		screen->pixels[i] = 0;
 	}
-	screen->top = Gen3BattleLayout_topBox(windows);
-	screen->lower = Gen3BattleLayout_lowerArea(windows);
-	Gen3BattleLayout_cells(windows, screen->cells);
-	Gen3BattleLayout_yesNoCells(windows, screen->yesNoCells);
+	screen->top = Gen3BattleLayout_topBoxFor(windows, screen->width, screen->height);
+	screen->lower = Gen3BattleLayout_lowerAreaFor(windows, screen->width, screen->height);
+	Gen3BattleLayout_cellsFor(windows, screen->width, screen->height, screen->cells);
+	Gen3BattleLayout_yesNoCellsFor(windows, screen->width, screen->height, screen->yesNoCells);
+}
+
+void BattleScreen_init(struct BattleScreen* screen, const struct BattleWindows* windows) {
+	BattleScreen_initSize(screen, windows, Gen3BattleLayout_WIDTH, Gen3BattleLayout_HEIGHT);
 }
 
 static void frame(struct BattleScreen* screen, const uint32_t* src, const struct WindowDraw* d);
@@ -29,7 +35,8 @@ static void dim(struct BattleScreen* screen, const struct Box* box, uint32_t bac
 
 /* pixels.fill(color) */
 static void fillAll(struct BattleScreen* screen, uint32_t color) {
-	for (int32_t i = 0; i < WIDTH * HEIGHT; ++i) {
+	int32_t n = screen->width * screen->height;
+	for (int32_t i = 0; i < n; ++i) {
 		screen->pixels[i] = color;
 	}
 }
@@ -70,18 +77,18 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
 	switch (state->mode) {
 	case BattleMode_ACTION:
 		for (int32_t i = 0; i < 4; ++i) {
-			BattleButtons_command(buttons, screen->pixels, WIDTH, &screen->cells[i], i, i == state->actionCursor);
+			BattleButtons_command(buttons, screen->pixels, screen->width, &screen->cells[i], i, i == state->actionCursor);
 		}
 		break;
 	case BattleMode_MOVES:
 		for (int32_t i = 0; i < 4; ++i) {
-			BattleButtons_move(buttons, screen->pixels, WIDTH, &screen->cells[i], state, i, i == state->moveCursor);
+			BattleButtons_move(buttons, screen->pixels, screen->width, &screen->cells[i], state, i, i == state->moveCursor);
 		}
 		break;
 	// The commands stay in place, dimmed, while the battle talks: the screen doesn't jump between turns.
 	case BattleMode_MESSAGE:
 		for (int32_t i = 0; i < 4; ++i) {
-			BattleButtons_command(buttons, screen->pixels, WIDTH, &screen->cells[i], i, false);
+			BattleButtons_command(buttons, screen->pixels, screen->width, &screen->cells[i], i, false);
 		}
 		dim(screen, &screen->lower, backdrop);
 		break;
@@ -99,7 +106,7 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
 	}
 	case BattleMode_YES_NO:
 		for (int32_t i = 0; i < 2; ++i) {
-			BattleButtons_yesNo(buttons, screen->pixels, WIDTH, &screen->yesNoCells[i], i, i == state->yesNoCursor);
+			BattleButtons_yesNo(buttons, screen->pixels, screen->width, &screen->yesNoCells[i], i, i == state->yesNoCursor);
 		}
 		break;
 	}
@@ -110,7 +117,7 @@ const uint32_t* BattleScreen_composeLive(struct BattleScreen* screen, enum Battl
                                          const uint32_t* band, const uint32_t* commands) {
 	fillAll(screen, backdrop);
 	struct WindowDraw live[Gen3BattleLayout_LIVE_MAX];
-	int32_t count = Gen3BattleLayout_live(mode, screen->windows, live);
+	int32_t count = Gen3BattleLayout_liveFor(mode, screen->windows, screen->width, screen->height, live);
 	for (int32_t k = 0; k < count; ++k) {
 		const struct WindowDraw* d = &live[k];
 		const uint32_t* src = band;
@@ -151,7 +158,7 @@ static void frame(struct BattleScreen* screen, const uint32_t* src, const struct
 			}
 			int32_t px = sx >= 0 ? sx : edgeX + (w->left + x) % TILE;
 			int32_t py = sy >= 0 ? sy : edgeY + y % TILE;
-			screen->pixels[(d->top + y) * WIDTH + d->left + x] = src[py * BattleBandBuilder_WIDTH + px];
+			screen->pixels[(d->top + y) * screen->width + d->left + x] = src[py * BattleBandBuilder_WIDTH + px];
 		}
 	}
 	fill(screen, WindowDraw_insideLeft(d), WindowDraw_insideTop(d), WindowDraw_insideRight(d), WindowDraw_insideBottom(d),
@@ -178,14 +185,14 @@ static void put(struct BattleScreen* screen, const uint32_t* src, int32_t sw, in
 			if (px < WindowDraw_insideLeft(d) || px >= WindowDraw_insideRight(d)) {
 				continue;
 			}
-			screen->pixels[py * WIDTH + px] = src[sy * sw + sx];
+			screen->pixels[py * screen->width + px] = src[sy * sw + sx];
 		}
 	}
 }
 
 static void fill(struct BattleScreen* screen, int32_t l, int32_t t, int32_t r, int32_t b, uint32_t color) {
 	for (int32_t y = t; y < b; ++y) {
-		for (int32_t i = y * WIDTH + l; i < y * WIDTH + r; ++i) { /* java.util.Arrays.fill(pixels, from, to, color) */
+		for (int32_t i = y * screen->width + l; i < y * screen->width + r; ++i) {
 			screen->pixels[i] = color;
 		}
 	}
@@ -194,8 +201,8 @@ static void fill(struct BattleScreen* screen, int32_t l, int32_t t, int32_t r, i
 static void dim(struct BattleScreen* screen, const struct Box* box, uint32_t backdrop) {
 	for (int32_t y = box->top; y < box->bottom; ++y) {
 		for (int32_t x = box->left; x < box->right; ++x) {
-			screen->pixels[y * WIDTH + x] = BattleScreen_blend(screen->pixels[y * WIDTH + x], backdrop,
-			                                                   BattleScreen_DIM_COEFF);
+			screen->pixels[y * screen->width + x] = BattleScreen_blend(screen->pixels[y * screen->width + x], backdrop,
+			                                                           BattleScreen_DIM_COEFF);
 		}
 	}
 }

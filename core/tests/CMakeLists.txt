@@ -77,6 +77,10 @@ if(DUO_SCREENS STREQUAL "RUNTIME")
             duo_test(${game}_${walk}_256x192 walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=256x192,256x192"
                 -DTWO_FRAME=${bottom_refresh})
         endforeach()
+        foreach(walk battle title overworld_wide idle)
+            duo_test(${game}_${walk}_240x180 walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=240x180,240x180"
+                -DTWO_FRAME=${bottom_refresh})
+        endforeach()
     endforeach()
 endif()
 
@@ -96,10 +100,11 @@ foreach(game firered emerald)
     endif()
 endforeach()
 
-# The bottom canvas against the verified painters (gen3/CrossCheckTest.c), on this target's canvases, and on 256x192
-# (the pictures centred) where the target takes its canvases at run time.
+# The bottom canvas against the verified painters (gen3/CrossCheckTest.c), on this target's canvases, and on 240x180
+# and 256x192 where the target takes its canvases at run time.
 duo_test(cross_check cross_check.cmake "-DSCREENS=${screens}" "-DGEN3_TESTS=$<TARGET_FILE:gen3-tests>")
 if(DUO_SCREENS STREQUAL "RUNTIME")
+    duo_test(cross_check_240x180 cross_check.cmake "-DSCREENS=240x180,240x180" "-DGEN3_TESTS=$<TARGET_FILE:gen3-tests>")
     duo_test(cross_check_256x192 cross_check.cmake "-DSCREENS=256x192,256x192" "-DGEN3_TESTS=$<TARGET_FILE:gen3-tests>")
 endif()
 

@@ -96,21 +96,33 @@ int32_t WindowDraw_insideBottom(const struct WindowDraw* d);
 #define Gen3BattleLayout_MARGIN 2
 #define Gen3BattleLayout_GAP 3
 
+/** Native dual-4:3 bottom layout (full 240px text box + roomier buttons); 213x160 stays untouched for 16:9x4:3. */
+#define Gen3BattleLayout_WIDE_WIDTH 240
+#define Gen3BattleLayout_WIDE_HEIGHT 180
+#define Gen3BattleLayout_WIDE_MARGIN 4
+#define Gen3BattleLayout_WIDE_GAP 4
+#define Gen3BattleLayout_MAX_WIDTH 240
+#define Gen3BattleLayout_MAX_HEIGHT 180
+
 /** Two lines of the game's font. */
 #define Gen3BattleLayout_TEXT_ROWS 32
 
 /** The text box: the game's battle band height ([BandWindow_BAND_ROWS]), the canvas wide. */
 struct Box Gen3BattleLayout_topBox(const struct BattleWindows* windows);
+struct Box Gen3BattleLayout_topBoxFor(const struct BattleWindows* windows, int32_t width, int32_t height);
 
 /** Everything below the text box: the buttons' grid, the level-up stats. */
 struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows);
+struct Box Gen3BattleLayout_lowerAreaFor(const struct BattleWindows* windows, int32_t width, int32_t height);
 
 /** The four buttons in the game's cursor order: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
  * C: the List's 4 boxes into out. */
 void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[4]);
+void Gen3BattleLayout_cellsFor(const struct BattleWindows* windows, int32_t width, int32_t height, struct Box out[4]);
 
 /** Two stacked full-width buttons in [lowerArea] with [GAP] between them: 0 YES (top), 1 NO (bottom). */
 void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]);
+void Gen3BattleLayout_yesNoCellsFor(const struct BattleWindows* windows, int32_t width, int32_t height, struct Box out[2]);
 
 /* The most windows live gives (each mode gives 2). */
 #define Gen3BattleLayout_LIVE_MAX 2
@@ -122,5 +134,7 @@ void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box
  */
 int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* windows,
                               struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]);
+int32_t Gen3BattleLayout_liveFor(enum BattleMode mode, const struct BattleWindows* windows, int32_t width,
+                                 int32_t height, struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]);
 
 #endif

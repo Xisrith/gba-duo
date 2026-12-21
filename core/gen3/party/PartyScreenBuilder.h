@@ -14,6 +14,10 @@
 
 #define PartyScreenBuilder_WIDTH 213
 #define PartyScreenBuilder_HEIGHT 160
+#define PartyScreenBuilder_WIDE_WIDTH 240
+#define PartyScreenBuilder_WIDE_HEIGHT 180
+#define PartyScreenBuilder_MAX_WIDTH 240
+#define PartyScreenBuilder_MAX_HEIGHT 180
 
 /** The left column (slot 0) moves left by 2; the right column by 3 up to its cut, by 27 after it. */
 #define PartyScreenBuilder_LEFT_DX (-2)
@@ -60,15 +64,22 @@ struct PartyScreenBuilder_Text {
  */
 struct PartyScreenBuilder {
 	const struct PartyArt* art;
-	uint32_t* pixels; /* WIDTH * HEIGHT */
+	int32_t width;
+	int32_t height;
+	uint32_t* pixels; /* MAX_WIDTH * MAX_HEIGHT (active: width * height) */
 	uint32_t* background; /* GBA_WIDTH * HEIGHT */
 	bool backgroundDrawn;
 	int32_t* window; /* 18 * 8 * 7 * 8: a box's window, palette indices (0 transparent) */
 	struct PartyScreenBuilder_Text text;
 };
 
-/* The constructor. False when the buffers cannot be allocated (nothing to free then). art stays the caller's. */
+/* The constructor (213x160). False when the buffers cannot be allocated (nothing to free then). art stays the caller's. */
 bool PartyScreenBuilder_init(struct PartyScreenBuilder* b, const struct PartyArt* art);
+/* Constructor for a chosen layout size (213x160 or 240x180). */
+bool PartyScreenBuilder_initSize(struct PartyScreenBuilder* b, const struct PartyArt* art, int32_t width,
+                                 int32_t height);
+/* Switches an initialized builder between 213x160 and 240x180 without reallocating. */
+void PartyScreenBuilder_setSize(struct PartyScreenBuilder* b, int32_t width, int32_t height);
 void PartyScreenBuilder_free(struct PartyScreenBuilder* b);
 
 /* The picture of view, WIDTH x HEIGHT ARGB (the same array each call: b->pixels). */
