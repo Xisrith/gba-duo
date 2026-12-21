@@ -29,12 +29,8 @@
 #include "plain/PlainFrontend.h"
 
 #include "Canvas.h"
-#include "Snapshot.h"
 
 #include <string.h>
-
-_Static_assert(FRONTEND_FRAME_W == Snapshot_BAND_WIDTH && FRONTEND_FRAME_H == Snapshot_BAND_MAX_ROWS,
-               "frontend_paint's frame is the mirrored frame Gen3Bottom draws");
 
 /* The game's memory as the frontend reads it, filled by core/emu after each frame. The frontend keeps a pointer to it
  * from the load on (its read8, read32, ROM and snapshot), so it is one struct that stays. */
@@ -207,34 +203,22 @@ void frontend_after_frame(void) {
 	TopScreenController_step(&g_topScreen, g_session->afterFrames(g_session->self));
 }
 
-/* BottomSurface's target: the block on the whole canvas, always there to draw on; and (C only) the game's frame on a
- * surface of its own, when there is one. */
+/* BottomSurface's target: the block on the whole canvas, always there to draw on. */
 struct Target {
 	struct Canvas canvas;
-	struct Canvas frame; /* pixels NULL: none */
-	enum frontend_painted painted;
+	bool painted;
 };
 
 static bool targetDraw(void* self, void (*block)(void* context, const struct Canvas* canvas), void* context) {
 	struct Target* target = self;
 	block(context, &target->canvas);
-	target->painted = FRONTEND_PAINTED_CANVAS;
+	target->painted = true;
 	return true;
 }
 
-static bool targetDrawFitted(void* self, void (*block)(void* context, const struct Canvas* canvas), void* context) {
-	struct Target* target = self;
-	if (!target->frame.pixels) {
-		return false;
-	}
-	block(context, &target->frame);
-	target->painted = FRONTEND_PAINTED_FRAME;
-	return true;
-}
-
-enum frontend_painted frontend_paint(uint32_t* canvas, unsigned width, unsigned height, uint32_t* frame) {
+bool frontend_paint(uint32_t* canvas, unsigned width, unsigned height) {
 	if (!g_painter) {
-		return FRONTEND_PAINTED_NOTHING; /* nothing to draw: the screen stays black */
+		return false; /* nothing to draw: the screen stays black */
 	}
 	if (g_resized) {
 		g_resized = false;
@@ -242,10 +226,9 @@ enum frontend_painted frontend_paint(uint32_t* canvas, unsigned width, unsigned 
 	}
 	struct Target target = {
 		{ canvas, (int32_t) width, (int32_t) height },
-		{ frame, FRONTEND_FRAME_W, FRONTEND_FRAME_H },
-		FRONTEND_PAINTED_NOTHING,
+		false,
 	};
-	struct BottomTarget bottomTarget = { &target, targetDraw, targetDrawFitted };
+	struct BottomTarget bottomTarget = { &target, targetDraw };
 	g_painter->frame(g_painter->self, &bottomTarget);
 	return target.painted;
 }
