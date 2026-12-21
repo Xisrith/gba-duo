@@ -24,6 +24,7 @@ struct TopScreenCore {
 	void (*keepTop)(void* self);
 	int32_t (*videoWidth)(void* self);
 	int32_t (*videoHeight)(void* self);
+	void (*recordTop)(void* self, bool active); /* optional: NULL when unused */
 };
 
 /** The top screen's view ([com.khumam.gbaduo.emu.GameView] on the device). */

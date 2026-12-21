@@ -124,4 +124,8 @@ void emu_hold_top(bool on);
  * before a fade to black). */
 void emu_keep_top(void);
 
+/* Between frames, while not held or mirrored: record the current battle top picture into the idle loop ring buffer
+ * while active (settled BattleMode_ACTION), for playback in a loop during emu_hold_top; reset once inactive. */
+void emu_record_top(bool active);
+
 #endif

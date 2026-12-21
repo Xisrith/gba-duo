@@ -7,7 +7,7 @@
 #include <stddef.h>
 
 /* private val whole = TopRequest() */
-static const struct TopRequest whole = { SplitGate_NONE, NULL, false, false, false };
+static const struct TopRequest whole = { SplitGate_NONE, NULL, false, false, false, false };
 
 static const struct FrontendSession* start(void* self, const struct LoadedGame* game, const struct ScreenProfile* screens) {
 	(void) self;

@@ -90,9 +90,14 @@ static int32_t nativeVideoHeight(void* self) {
 	return (int32_t) emu_video_height();
 }
 
+static void nativeRecordTop(void* self, bool active) {
+	(void) self;
+	emu_record_top(active);
+}
+
 static const struct TopScreenCore NativeTopScreenCore = {
 	NULL, nativeSetBattleTop, nativeSetSplit, nativeSplitOn, nativeSetMirror, nativeHoldTop, nativeKeepTop,
-	nativeVideoWidth, nativeVideoHeight,
+	nativeVideoWidth, nativeVideoHeight, nativeRecordTop,
 };
 
 /* EmuThread's TopScreenView: nothing to do in the core (see the top of this file). */

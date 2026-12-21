@@ -149,7 +149,7 @@ static void fake_setAspectOverride(void* self, const enum AspectRatio* aspect) {
 static void FakeCore_init(struct FakeCore* f, struct Log* log) {
 	*f = (struct FakeCore) { .log = log };
 	f->core = (struct TopScreenCore) { f, fake_setBattleTop, fake_setSplit, fake_splitOn, fake_setMirror, fake_holdTop,
-	                                   fake_keepTop, fake_videoWidth, fake_videoHeight };
+	                                   fake_keepTop, fake_videoWidth, fake_videoHeight, NULL };
 	f->view = (struct TopScreenView) { f, fake_setVideoSize, fake_setAspectOverride };
 }
 
@@ -477,4 +477,40 @@ TEST(anyRunMakesTheCallsTheOldLoopMade) {
 	}
 	t_context(NULL);
 	expect_text(key, recorded);
+}
+
+static void fake_recordTop(void* self, bool active) {
+	struct FakeCore* f = self;
+	log_add(f->log, "record(%s)", active ? "true" : "false");
+}
+
+TEST(recordTopOnlyActivatesDuringSettledBattleAction) {
+	setUp();
+	core.core.recordTop = fake_recordTop;
+
+	/* Overworld settled: never records even if battleAction were accidentally true. */
+	MenuMirror_step(&menus, false, false, true, true, false, false);
+	MenuMirror_step(&menus, false, false, true, true, false, false);
+	ASSERT_TRUE(menus.keep);
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, false, &menus, true));
+	ASSERT_EQ_STR("keep record(false)", log_joined(&log_));
+
+	/* Battle scene settled, non-ACTION mode (e.g. MESSAGE/MOVES): does not record. */
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, false));
+	ASSERT_EQ_STR("keep record(false)", log_joined(&log_));
+
+	/* Battle scene settled, ACTION mode: records. */
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, true));
+	ASSERT_EQ_STR("keep record(true)", log_joined(&log_));
+
+	/* Battle scene fading out to Bag (opening): hold=true, keep=false -> stops recording. */
+	MenuMirror_step(&menus, false, true, true, false, false, false);
+	ASSERT_TRUE(menus.hold);
+	ASSERT_FALSE(menus.keep);
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, true));
+	ASSERT_EQ_STR("record(false)", log_joined(&log_));
 }

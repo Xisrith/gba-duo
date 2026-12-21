@@ -190,6 +190,7 @@ void emu_memory(struct Gen3Mem* mem) {
 
 void emu_reset(void) {
 	g_core->reset(g_core);
+	picture_reset_loop();
 }
 
 void emu_run(uint16_t keys) {
@@ -263,10 +264,11 @@ bool emu_state_load(const void* data, size_t size) {
 	 * game sees the save as it was in the state, and the file gets those bytes when the game next saves. */
 	bool ok = mCoreLoadStateNamed(g_core, vf, SAVESTATE_RTC);
 	vf->close(vf);
-#if DUO_BATTLE_WIDE
 	if (ok) {
+		picture_reset_loop();
+#if DUO_BATTLE_WIDE
 		battle_top_restart(); /* maybe another battle, on another terrain */
-	}
 #endif
+	}
 	return ok;
 }

@@ -26,6 +26,14 @@ _Static_assert(EMU_PICTURE_W == BATTLE_TOP_W && EMU_PICTURE_H == BATTLE_TOP_H, "
 _Static_assert(sizeof(color_t) == sizeof(uint32_t), "mGBA draws 32-bit pixels");
 #endif
 
+/* Ring buffer for keeping the top battle screen animating during battle Bag/Party/Summary menus.
+ * Gen III's idle HP-bar / Pokemon bob cycle is 256 / 7 = 36.57 frames (4 states of ~9 frames each) in FR/LG and
+ * Emerald. Storing 36 frames as 15-bit RGB555 (lossless for GBA's 5-bit channels) takes ~3.12 MiB of static BSS. */
+#define BATTLE_LOOP_FRAMES 36
+/* Grace frames when BattleMode_ACTION exits before hold turns on (1-3 frames between CHOOSE_ACTION completing and
+ * CONTROLLER_OPENBAG / CONTROLLER_CHOOSEPOKEMON starting its palette fade). */
+#define BATTLE_LOOP_DROP_GRACE 6
+
 struct GbaDuoState {
 	/* The picture: videoWidth x videoHeight pixels, videoWidth to a row, XRGB8888. It has room for a widened battle
 	 * picture; the frame itself stays 240x160 until a split. */
@@ -50,9 +58,21 @@ struct GbaDuoState {
 	uint32_t topKept[EMU_PICTURE_W * EMU_PICTURE_H];
 	unsigned keptWidth;
 	unsigned keptHeight;
+	/* Battle idle loop ring buffer state (pixels live in g_battleLoop). */
+	unsigned loopWidth;
+	unsigned loopHeight;
+	unsigned loopWrite;
+	unsigned loopCount;
+	unsigned loopPlay;
+	unsigned loopDropStreak;
+	bool loopPlaying;
 };
 
 static struct GbaDuoState g_state;
+
+/* Battle idle loop frames, stored as RGB555 (lossless for GBA's 5-bit channels). Kept outside g_state so
+ * picture_reset() does not fault pages until a battle actually records frames. */
+static uint16_t g_battleLoop[BATTLE_LOOP_FRAMES][EMU_PICTURE_W * EMU_PICTURE_H];
 
 /* While split: the band cut off the bottom of the frame, FRAME_W wide, opaque, in mGBA's order (0xFFBBGGRR). While
  * mirrored: the whole frame. */
@@ -68,6 +88,37 @@ static void to_xrgb(uint32_t* to, const uint32_t* from, size_t n) {
 	for (size_t i = 0; i < n; i++) {
 		to[i] = xrgb(from[i]);
 	}
+}
+
+static inline uint16_t pack_rgb555(uint32_t px) {
+	return (uint16_t) (((px >> 9) & 0x7C00u) | ((px >> 6) & 0x03E0u) | ((px >> 3) & 0x001Fu));
+}
+
+static inline uint32_t unpack_rgb555(uint16_t px) {
+	uint32_t r = (px >> 10) & 0x1Fu;
+	uint32_t g = (px >> 5) & 0x1Fu;
+	uint32_t b = px & 0x1Fu;
+	uint32_t rgb = (r << 19) | (g << 11) | (b << 3);
+	return rgb | ((rgb >> 5) & 0x070707u);
+}
+
+void picture_reset_loop(void) {
+	g_state.loopWidth = 0;
+	g_state.loopHeight = 0;
+	g_state.loopWrite = 0;
+	g_state.loopCount = 0;
+	g_state.loopPlay = 0;
+	g_state.loopDropStreak = 0;
+	g_state.loopPlaying = false;
+}
+
+static void loop_play_frame(void) {
+	const uint16_t* src = g_battleLoop[g_state.loopPlay];
+	size_t n = (size_t) g_state.loopWidth * g_state.loopHeight;
+	for (size_t i = 0; i < n; i++) {
+		g_state.videoBuffer[i] = unpack_rgb555(src[i]);
+	}
+	g_state.loopPlay = (g_state.loopPlay + 1) % BATTLE_LOOP_FRAMES;
 }
 
 void picture_reset(void) {
@@ -113,6 +164,9 @@ static void whole_frame(void) {
 }
 
 void emu_compose(void) {
+	if (g_state.hold && g_state.loopPlaying) {
+		loop_play_frame();
+	}
 	if (g_state.mirror) {
 		mirror_frame();
 	} else if (g_state.splitY > 0) {
@@ -183,6 +237,7 @@ unsigned emu_set_split(int y, int h) {
 #if DUO_BATTLE_WIDE
 		g_state.battleTop = false;
 #endif
+		picture_reset_loop();
 		g_state.videoWidth = FRAME_W;
 		g_state.videoHeight = FRAME_H;
 		/* The last frame, whole, so the picture is right until the next one is drawn. */
@@ -216,11 +271,23 @@ void emu_set_mirror(bool on) {
 	g_state.mirror = on;
 }
 
-/* Between frames: hold the picture: while on it is not touched (a split band still goes out). Turning it on puts back
- * emu_keep_top's copy when it has the picture's size. */
+/* Between frames: hold the picture: while on it is not touched (a split band still goes out). Turning it on plays
+ * back the recorded battle idle loop if full, else puts back emu_keep_top's copy when it has the picture's size. */
 void emu_hold_top(bool on) {
-	if (on && !g_state.hold && g_state.keptWidth == g_state.videoWidth && g_state.keptHeight == g_state.videoHeight) {
-		memcpy(g_state.videoBuffer, g_state.topKept, (size_t) g_state.keptWidth * g_state.keptHeight * sizeof(uint32_t));
+	if (on && !g_state.hold) {
+		if (g_state.loopCount == BATTLE_LOOP_FRAMES && g_state.loopWidth == g_state.videoWidth &&
+		    g_state.loopHeight == g_state.videoHeight) {
+			g_state.loopPlaying = true;
+			g_state.loopPlay = g_state.loopWrite;
+		} else {
+			g_state.loopPlaying = false;
+			if (g_state.keptWidth == g_state.videoWidth && g_state.keptHeight == g_state.videoHeight) {
+				memcpy(g_state.videoBuffer, g_state.topKept,
+				       (size_t) g_state.keptWidth * g_state.keptHeight * sizeof(uint32_t));
+			}
+		}
+	} else if (!on && g_state.hold) {
+		picture_reset_loop();
 	}
 	g_state.hold = on;
 }
@@ -233,4 +300,33 @@ void emu_keep_top(void) {
 	memcpy(g_state.topKept, g_state.videoBuffer, (size_t) g_state.videoWidth * g_state.videoHeight * sizeof(uint32_t));
 	g_state.keptWidth = g_state.videoWidth;
 	g_state.keptHeight = g_state.videoHeight;
+}
+
+/* Between frames, while not held or mirrored: record settled BattleMode_ACTION frames into the idle loop ring buffer,
+ * or drop the buffer once inactive past the menu-transition grace window. */
+void emu_record_top(bool active) {
+	if (g_state.hold || g_state.mirror) {
+		return;
+	}
+	if (!active || g_state.splitY == 0) {
+		if (g_state.splitY == 0 || ++g_state.loopDropStreak >= BATTLE_LOOP_DROP_GRACE) {
+			picture_reset_loop();
+		}
+		return;
+	}
+	if (g_state.loopDropStreak > 0 || g_state.loopWidth != g_state.videoWidth ||
+	    g_state.loopHeight != g_state.videoHeight) {
+		picture_reset_loop();
+		g_state.loopWidth = g_state.videoWidth;
+		g_state.loopHeight = g_state.videoHeight;
+	}
+	uint16_t* dst = g_battleLoop[g_state.loopWrite];
+	size_t n = (size_t) g_state.videoWidth * g_state.videoHeight;
+	for (size_t i = 0; i < n; i++) {
+		dst[i] = pack_rgb555(g_state.videoBuffer[i]);
+	}
+	g_state.loopWrite = (g_state.loopWrite + 1) % BATTLE_LOOP_FRAMES;
+	if (g_state.loopCount < BATTLE_LOOP_FRAMES) {
+		g_state.loopCount++;
+	}
 }

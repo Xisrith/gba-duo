@@ -36,6 +36,9 @@ void TopScreenController_step(struct TopScreenController* controller, const stru
 	if (request->keepTop) {
 		controller->core->keepTop(controller->core->self);
 	}
+	if (controller->core->recordTop) {
+		controller->core->recordTop(controller->core->self, request->recordTop);
+	}
 }
 
 /** Between frames: the split [splitGate] settled on, applied to the core and both screens. */
