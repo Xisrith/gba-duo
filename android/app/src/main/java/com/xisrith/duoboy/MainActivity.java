@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -25,6 +26,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -45,6 +47,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     /** The one ROM folder the file list shows. */
     private static final File ROMS = new File("/storage/emulated/0/ROMs/gba");
     private static final String SAVE_FOLDER = "save_folder";
+    private static final String[] LAUNCH_POPUP = {"Resume", "Launch"};
 
     /** How often and how far apart {@link #updateScreens} looks again for a bottom screen that is off: 3 seconds. */
     private static final int RECHECKS = 12;
@@ -61,10 +64,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     /** Between onStart and onStop: the bottom screen is only up while the app is. */
     private boolean visible;
     private File stateFile;
+    private File autoStateFile;
     /** The list or message on screen, to draw again when the app comes back (a permission may have changed). */
     private Runnable screen;
     /** What Back does on a list or message; null: leave the app. */
     private Runnable onBack;
+
+    private FrameLayout listRoot;
+    private ListView listView;
+    private LaunchPopup launchPopup;
 
     private PauseMenuModel pauseMenu;
     private PauseMenuView menu;
@@ -107,7 +115,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String target = Launch.target(intent);
         if (target == null) {
             if (playing) {
-                DebugExtras.apply(intent, statesFolder());
+                DebugExtras.applyWhilePlaying(intent, statesFolder());
             } else {
                 showRoms();
             }
@@ -115,7 +123,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
         fromList = false;
         try {
-            play(Launch.file(this, target), intent);
+            play(Launch.file(this, target), intent, null);
         } catch (IOException e) {
             quitGame();
             showMessage(e.getMessage(), () -> open(getIntent()));
@@ -133,14 +141,16 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         return new File(getFilesDir(), "states");
     }
 
-    private void play(File rom, Intent intent) {
+    private void play(File rom, Intent intent, String initialState) {
         quitGame();
+        clearListUi();
         File saves = savesFolder();
         saves.mkdirs();
-        statesFolder().mkdirs();
+        File states = statesFolder();
+        states.mkdirs();
         String name = rom.getName();
-        int dot = name.lastIndexOf('.');
-        stateFile = new File(statesFolder(), (dot > 0 ? name.substring(0, dot) : name) + ".ss");
+        stateFile = Launch.stateFile(states, rom);
+        autoStateFile = Launch.autoStateFile(states, rom);
 
         FrameLayout root = new FrameLayout(this);
         SurfaceView top = new SurfaceView(this);
@@ -156,17 +166,32 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
         playing = true;
         updateScreens(); // the canvases, before the game loads
-        DebugExtras.apply(intent, statesFolder());
-        if (!Native.start(rom.getPath(), saves.getPath())) {
-            quitGame();
+        String startState = initialState != null ? initialState : Launch.initialState(intent, states, rom);
+        DebugExtras.applyOnLaunch(intent, states);
+        if (!Native.start(rom.getPath(), saves.getPath(), startState, autoStateFile.getPath())) {
+            quitGame(false);
             showMessage("Cannot start " + name + " with its save in " + saves, fromList ? this::showRoms : () -> open(getIntent()));
         }
     }
 
-    /** Unloads the game (the core closes its save) and takes the bottom screen down. */
+    /** Saves the current session into its dedicated auto-resume slot, leaving the manual save state untouched. */
+    private void saveAutoState() {
+        if (playing && autoStateFile != null) {
+            Native.state(autoStateFile.getPath(), true);
+        }
+    }
+
+    /** Unloads the game (saving the auto-resume state and closing the in-game save) and takes the bottom screen down. */
     private void quitGame() {
+        quitGame(true);
+    }
+
+    private void quitGame(boolean saveAuto) {
         if (!playing) {
             return;
+        }
+        if (saveAuto) {
+            saveAutoState();
         }
         playing = false;
         Native.stop();
@@ -266,6 +291,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (gameKey(event)) {
+            return true;
+        }
+        if (launchPopup != null && launchPopup.onKey(event)) {
             return true;
         }
         if (!playing && onBack != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
@@ -434,13 +462,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
-    /** Home, another app, the screen off: the game and the sound stop and the in-game save is on the disk. */
+    /** Home, another app, the screen off: the game and the sound stop, the in-game save flushes, and auto-state saves. */
     @Override
     protected void onPause() {
         super.onPause();
         if (playing) {
             releaseKeys();
             Native.setPaused(Native.PAUSE_AWAY, true);
+            saveAutoState();
         }
     }
 
@@ -461,7 +490,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     // ---- without a game: the file list, the save folder, a message ----
 
+    private void clearListUi() {
+        dismissLaunchPopup();
+        listRoot = null;
+        listView = null;
+    }
+
     private void showList(String title, List<String> labels, List<Runnable> actions) {
+        clearListUi();
+        FrameLayout root = new FrameLayout(this);
         ListView list = new ListView(this);
         TextView header = new TextView(this);
         header.setText(title);
@@ -470,8 +507,155 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         list.addHeaderView(header, null, false);
         list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
         list.setOnItemClickListener((parent, view, position, id) -> actions.get((int) id).run());
-        setContentView(list);
+        root.addView(list, new FrameLayout.LayoutParams(-1, -1));
+        listRoot = root;
+        listView = list;
+        setContentView(root);
         list.requestFocus();
+    }
+
+    private void pickRom(File rom) {
+        File autoState = Launch.autoStateFile(statesFolder(), rom);
+        if (autoState.isFile()) {
+            showLaunchPopup(rom, autoState);
+        } else {
+            fromList = true;
+            play(rom, null, null);
+        }
+    }
+
+    /** Compact controller-driven Resume / Launch prompt over the ROM list when an auto-resume state exists. */
+    private void showLaunchPopup(File rom, File autoState) {
+        dismissLaunchPopup();
+        if (listRoot == null) {
+            fromList = true;
+            play(rom, null, autoState.getPath());
+            return;
+        }
+        launchPopup = new LaunchPopup(rom, autoState);
+        listRoot.addView(launchPopup.scrim, new FrameLayout.LayoutParams(-1, -1));
+        launchPopup.scrim.requestFocus();
+    }
+
+    private void dismissLaunchPopup() {
+        if (launchPopup == null) {
+            return;
+        }
+        if (listRoot != null) {
+            listRoot.removeView(launchPopup.scrim);
+        }
+        launchPopup = null;
+        if (listView != null) {
+            listView.requestFocus();
+        }
+    }
+
+    private final class LaunchPopup {
+        final LinearLayout scrim;
+        final LinearLayout card;
+        final File rom;
+        final File autoState;
+        int at;
+        int downKey;
+
+        LaunchPopup(File rom, File autoState) {
+            this.rom = rom;
+            this.autoState = autoState;
+
+            scrim = new LinearLayout(MainActivity.this);
+            scrim.setOrientation(LinearLayout.VERTICAL);
+            scrim.setGravity(Gravity.CENTER);
+            scrim.setBackgroundColor(0xC0000000);
+            scrim.setFocusable(true);
+            scrim.setFocusableInTouchMode(true);
+            scrim.setClickable(true);
+            scrim.setOnClickListener(view -> dismissLaunchPopup());
+
+            card = new LinearLayout(MainActivity.this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundColor(0xF0181818);
+            card.setPadding(48, 32, 48, 32);
+            card.setClickable(true);
+
+            TextView title = new TextView(MainActivity.this);
+            title.setText(Launch.baseName(rom));
+            title.setTextSize(16);
+            title.setTypeface(Typeface.MONOSPACE);
+            title.setTextColor(0xFFB0B0B0);
+            title.setPadding(16, 0, 16, 20);
+            card.addView(title, new LinearLayout.LayoutParams(-2, -2));
+
+            for (int i = 0; i < LAUNCH_POPUP.length; i++) {
+                final int index = i;
+                TextView row = new TextView(MainActivity.this);
+                row.setTextSize(28);
+                row.setTypeface(Typeface.MONOSPACE);
+                row.setPadding(16, 14, 16, 14);
+                row.setOnClickListener(view -> choose(index));
+                card.addView(row, new LinearLayout.LayoutParams(-2, -2));
+            }
+            scrim.addView(card, new LinearLayout.LayoutParams(-2, -2));
+            draw();
+        }
+
+        void draw() {
+            for (int i = 0; i < LAUNCH_POPUP.length; i++) {
+                TextView row = (TextView) card.getChildAt(i + 1);
+                row.setText((i == at ? "> " : "  ") + LAUNCH_POPUP[i]);
+                row.setTextColor(i == at ? 0xFFFFFFFF : 0xFF909090);
+            }
+        }
+
+        boolean onKey(KeyEvent event) {
+            int action = event.getAction();
+            if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) {
+                return false;
+            }
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_POWER) {
+                return false;
+            }
+            boolean pressed = action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (pressed) {
+                        at = (at + (code == KeyEvent.KEYCODE_DPAD_UP ? LAUNCH_POPUP.length - 1 : 1))
+                                % LAUNCH_POPUP.length;
+                        draw();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_A:
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                    if (pressed) {
+                        downKey = code;
+                    } else if (action == KeyEvent.ACTION_UP && downKey == code) {
+                        downKey = 0;
+                        choose(at);
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_B:
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (pressed) {
+                        downKey = code;
+                    } else if (action == KeyEvent.ACTION_UP && downKey == code) {
+                        downKey = 0;
+                        dismissLaunchPopup();
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        void choose(int item) {
+            dismissLaunchPopup();
+            fromList = true;
+            play(rom, null, item == 0 ? autoState.getPath() : null);
+        }
     }
 
     /** The ROM folder's games; above them the app's one setting. */
@@ -493,10 +677,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             for (File file : files) {
                 if (file.isFile() && Launch.isRom(file.getName())) {
                     labels.add(file.getName());
-                    actions.add(() -> {
-                        fromList = true;
-                        play(file, null);
-                    });
+                    actions.add(() -> pickRom(file));
                 }
             }
         }
@@ -538,6 +719,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     /** A game that cannot be read or started. A opens All files access when that is missing; coming back tries again. */
     private void showMessage(String message, Runnable again) {
+        clearListUi();
         screen = again;
         onBack = fromList ? this::showRoms : null;
         boolean allowed = Environment.isExternalStorageManager();
