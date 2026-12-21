@@ -18,6 +18,10 @@
 #define SLOT_COLUMNS 18
 #define SLOT_MIDDLE 8
 #define SHEET_TILES 16
+#define MOVE_TYPE_WIDTH 32
+#define MOVE_TYPE_HEIGHT 16
+#define MOVE_TYPE_TILES_X 4
+#define MOVE_TYPE_TILES (MOVE_TYPE_TILES_X * 2)
 /** The box's text colours, as the party menu prints a Pokémon's name into it. */
 #define INK 3
 #define INK_SHADOW 2
@@ -230,6 +234,12 @@ static const int32_t* icon(const struct BattleButtons* buttons, int32_t type) {
 
 /* C: the Pair into width and height; (0, 0) for none. */
 static void typeIconSize(const struct BattleButtons* buttons, int32_t type, int32_t* width, int32_t* height) {
+	if (buttons->assets->hasMoveTypes) {
+		bool ok = type >= 0 && type < Gen3Assets_TYPES;
+		*width = ok ? MOVE_TYPE_WIDTH : 0;
+		*height = ok ? MOVE_TYPE_HEIGHT : 0;
+		return;
+	}
 	const int32_t* it = icon(buttons, type);
 	*width = it ? it[0] : 0;
 	*height = it ? it[1] : 0;
@@ -238,6 +248,29 @@ static void typeIconSize(const struct BattleButtons* buttons, int32_t type, int3
 static int32_t typeIcon(const struct BattleButtons* buttons, uint32_t* out, int32_t width, const struct Box* box,
                         int32_t type, int32_t x0, int32_t y0) {
 	const struct Gen3Assets* assets = buttons->assets;
+	if (assets->hasMoveTypes) {
+		if (type < 0 || type >= Gen3Assets_TYPES) {
+			return 0;
+		}
+		const int32_t* pal = assets->moveTypesPalette + assets->moveTypesPalBank[type] * 16;
+		/* gMoveTypes_Gfx is 32x16 with transparent rows 0 and 15 (14px ink in rows 1..14); shift up 1px so its top
+		 * border aligns with the 12px menuInfo badge and sits centered beside PP. */
+		int32_t top = y0 - 1;
+		for (int32_t y = 0; y < MOVE_TYPE_HEIGHT; ++y) {
+			for (int32_t x = 0; x < MOVE_TYPE_WIDTH; ++x) {
+				int32_t t = type * MOVE_TYPE_TILES + (y / 8) * MOVE_TYPE_TILES_X + x / 8;
+				int32_t o = t * 32 + (y % 8) * 4 + (x % 8) / 2;
+				if (o >= assets->moveTypesTiles.size) {
+					continue;
+				}
+				int32_t c = kt_shr((int8_t) assets->moveTypesTiles.data[o], 4 * (x & 1)) & 0xF;
+				if (c != 0) {
+					put(out, width, box, x0 + x, top + y, rgb(pal[c]));
+				}
+			}
+		}
+		return MOVE_TYPE_WIDTH;
+	}
 	const int32_t* ic = icon(buttons, type);
 	if (!ic) {
 		return 0;

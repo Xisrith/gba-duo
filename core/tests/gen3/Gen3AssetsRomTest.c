@@ -213,3 +213,35 @@ TEST(leafGreenAndEveryFrameTypeLoad) {
 	}
 	BattleBandBuilder_free(builder);
 }
+
+TEST(emeraldMoveTypeIconsUseThreeRomPalettes) {
+	struct Gen3Battle* em = battle("emerald", "BPEE", 0);
+	ASSUME(em != NULL, "Emerald ROM not here");
+	ASSERT_NOT_NULL(em->assets);
+	ASSERT_TRUE(em->assets->hasMoveTypes);
+	ASSERT_TRUE(em->assets->moveTypesTiles.size >= Gen3Assets_TYPES * 256);
+	/* Every type maps to one of the 3 palette banks (0..2), and all 3 banks are used. */
+	bool usedBank[Gen3Assets_MOVE_TYPE_PALETTES] = { false, false, false };
+	for (int32_t t = 0; t < Gen3Assets_TYPES; ++t) {
+		int32_t bank = em->assets->moveTypesPalBank[t];
+		ASSERT_TRUE(bank >= 0 && bank < Gen3Assets_MOVE_TYPE_PALETTES);
+		usedBank[bank] = true;
+	}
+	ASSERT_TRUE(usedBank[0] && usedBank[1] && usedBank[2]);
+	/* Electric (type 13) uses bank 0 with bright yellow highlight (0x3FFF) and yellow body (0x1B5F), not menuInfo's orange 0x0ADF. */
+	ASSERT_EQ_INT(0, em->assets->moveTypesPalBank[13]);
+	ASSERT_EQ_HEX(0x1B5F, em->assets->moveTypesPalette[1]);
+	ASSERT_EQ_HEX(0x3FFF, em->assets->moveTypesPalette[7]);
+
+	/* FireRed and LeafGreen only have the single-palette gMenuInfoElements sheet in their ROMs. */
+	struct Gen3Battle* fr = battle("firered", "BPRE", 1);
+	if (fr) {
+		ASSERT_NOT_NULL(fr->assets);
+		ASSERT_FALSE(fr->assets->hasMoveTypes);
+	}
+	struct Gen3Battle* lg = battle("leafgreen", "BPGE", 1);
+	if (lg) {
+		ASSERT_NOT_NULL(lg->assets);
+		ASSERT_FALSE(lg->assets->hasMoveTypes);
+	}
+}
