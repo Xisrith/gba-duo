@@ -12,6 +12,7 @@
 struct BattleTop;
 struct Gen3BattleTransition;
 struct Gen3LevelUp;
+struct OverworldTop;
 
 /**
  * Where the battle lives in one Gen III ROM release. RAM addresses from the pret decompilations and the GBADuo packs;
@@ -57,6 +58,8 @@ struct Gen3Game {
 	const struct BattleTop* battleTop;
 	/** Overworld-to-battle transition addresses (gTasks, Task_BattleTransition, gBattleTypeFlags); null: none (R/S). */
 	const struct Gen3BattleTransition* battleTransition;
+	/** How the top screen widens the overworld to 284x160 (native overworld_top.c); null: not widened (R/S). */
+	const struct OverworldTop* overworldTop;
 };
 
 /* ---- companion object ---- */
@@ -92,6 +95,24 @@ bool BattleTop_equals(const struct BattleTop* a, const struct BattleTop* b);
 
 extern const struct BattleTop BattleTop_FRLG;
 extern const struct BattleTop BattleTop_EMERALD;
+
+/** RAM layout for widening the Gen III overworld top screen to 284x160 (native overworld_top.c). */
+struct OverworldTop {
+	uint32_t gMain;
+	uint32_t inBattleOffset;
+	uint32_t overworldCb2;
+	uint32_t backupMapLayout;
+	uint32_t mapHeader;
+	uint32_t saveBlock1Ptr;
+	uint32_t objectEvents;
+	uint32_t sprites;
+	uint32_t spriteCoordOffset;
+	uint16_t primaryMetatiles;
+	bool isFrlg;
+};
+
+extern const struct OverworldTop OverworldTop_FRLG;
+extern const struct OverworldTop OverworldTop_EMERALD;
 
 /**
  * The level-up stat window (pret's Cmd_drawlvlupbox) in one release. Checked in a headless mGBA by levelling up from the

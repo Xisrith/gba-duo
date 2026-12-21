@@ -101,7 +101,7 @@ add_library(duoboy_libretro SHARED
     libretro/libretro.c)
 if(DUO_BATTLE_WIDE)
     # Kept from the old app as it was (its cpp/battle_top.c): its own style, its own comments.
-    target_sources(duoboy_libretro PRIVATE emu/battle_top.c)
+    target_sources(duoboy_libretro PRIVATE emu/battle_top.c emu/overworld_top.c)
 endif()
 set_target_properties(duoboy_libretro PROPERTIES
     PREFIX ""

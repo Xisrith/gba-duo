@@ -7,6 +7,7 @@
 
 #if DUO_BATTLE_WIDE
 #include "battle_top.h"
+#include "overworld_top.h"
 #endif
 
 #include <mgba/core/blip_buf.h>
@@ -194,6 +195,7 @@ bool emu_load(const char* romPath, const void* romData, size_t romSize) {
 	g_core = core;
 #if DUO_BATTLE_WIDE
 	battle_top_attach(core);
+	overworld_top_attach(core);
 #endif
 	picture_reset();
 	return true;
@@ -204,6 +206,7 @@ void emu_unload(void) {
 		return;
 	}
 #if DUO_BATTLE_WIDE
+	overworld_top_detach();
 	battle_top_detach();
 #endif
 	mCoreConfigDeinit(&g_core->config);

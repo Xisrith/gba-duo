@@ -139,7 +139,30 @@ static void bottom_open(void) {
 	g_resized = true;
 }
 
+static void apply_overworld_top(bool bottom) {
+	const struct OverworldTop* ow = (bottom && g_gen3.game) ? g_gen3.game->overworldTop : NULL;
+	if (!ow) {
+		emu_set_overworld_top(NULL);
+		return;
+	}
+	struct EmuOverworldTop cfg = {
+		.gMain = ow->gMain,
+		.inBattleOffset = ow->inBattleOffset,
+		.overworldCb2 = ow->overworldCb2,
+		.backupMapLayout = ow->backupMapLayout,
+		.mapHeader = ow->mapHeader,
+		.saveBlock1Ptr = ow->saveBlock1Ptr,
+		.objectEvents = ow->objectEvents,
+		.sprites = ow->sprites,
+		.spriteCoordOffset = ow->spriteCoordOffset,
+		.primaryMetatiles = ow->primaryMetatiles,
+		.isFrlg = ow->isFrlg,
+	};
+	emu_set_overworld_top(&cfg);
+}
+
 void frontend_load(unsigned topW, unsigned topH, bool bottom, unsigned bottomW, unsigned bottomH) {
+	memset(&g_gen3, 0, sizeof(g_gen3));
 	emu_memory(&g_mem);
 	/* LoadedGame(NativeCore.gameCode(), NativeCore.rawRead8(ROM_REVISION), ..): the header's game code at 0x080000AC
 	 * and its version byte at 0x080000BC (EmuThread's ROM_REVISION). */
@@ -164,9 +187,11 @@ void frontend_load(unsigned topW, unsigned topH, bool bottom, unsigned bottomW, 
 	if (bottom) {
 		bottom_open();
 	}
+	apply_overworld_top(bottom);
 }
 
 void frontend_unload(void) {
+	emu_set_overworld_top(NULL);
 	if (!g_session) {
 		return;
 	}
@@ -174,6 +199,7 @@ void frontend_unload(void) {
 	g_session = NULL;
 	g_painter = NULL;
 	g_bottom = false;
+	memset(&g_gen3, 0, sizeof(g_gen3));
 }
 
 void frontend_screens(unsigned topW, unsigned topH, bool bottom, unsigned bottomW, unsigned bottomH) {
@@ -182,13 +208,17 @@ void frontend_screens(unsigned topW, unsigned topH, bool bottom, unsigned bottom
 	g_painter = NULL;
 	if (bottom) {
 		bottom_open();
-	} else if (g_bottom) {
-		/* The game whole on the top at once (spec 6.2), the hold and the mirror first: a split does not end under
-		 * them. The controller as new, as the core is now. */
-		emu_hold_top(false);
-		emu_set_mirror(false);
-		emu_set_split(0, 0);
-		TopScreenController_init(&g_topScreen, &NativeTopScreenCore, &g_view);
+		apply_overworld_top(true);
+	} else {
+		apply_overworld_top(false);
+		if (g_bottom) {
+			/* The game whole on the top at once (spec 6.2), the hold and the mirror first: a split does not end under
+			 * them. The controller as new, as the core is now. */
+			emu_hold_top(false);
+			emu_set_mirror(false);
+			emu_set_split(0, 0);
+			TopScreenController_init(&g_topScreen, &NativeTopScreenCore, &g_view);
+		}
 	}
 	g_bottom = bottom;
 }

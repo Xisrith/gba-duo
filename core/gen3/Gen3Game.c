@@ -20,6 +20,7 @@
 		.battleTop = &BattleTop_FRLG, \
 		.battleTransition = &(const struct Gen3BattleTransition) { .tasks = 0x03005090, \
 			.transitionTask = (transitionTask_), .battleTypeFlags = 0x02022B4C }, \
+		.overworldTop = &OverworldTop_FRLG, \
 	}
 
 #define rs(name_, moveNames_, battleMoves_) \
@@ -29,7 +30,7 @@
 		.moveCursor = 0x02024E64, .battleCommunication = 0, .yesNoCursor = 0, .battleText = 0x020238CC, \
 		.moveNames = (moveNames_), .battleMoves = (battleMoves_), \
 		.windows = &BattleWindows_RS, .ui = NULL, .menus = NULL, .levelUp = NULL, .battleTop = NULL, \
-		.battleTransition = NULL, \
+		.battleTransition = NULL, .overworldTop = NULL, \
 	}
 
 static const struct {
@@ -54,6 +55,7 @@ static const struct {
 		.battleTop = &BattleTop_EMERALD,
 		.battleTransition = &(const struct Gen3BattleTransition) { .tasks = 0x03005E00,
 			.transitionTask = 0x08145FA9, .battleTypeFlags = 0x02022FEC },
+		.overworldTop = &OverworldTop_EMERALD,
 	} },
 	{ "AXVE/2", rs("Ruby 1.2", /* moveNames = */ 0x081F8338, /* battleMoves = */ 0x081FB144) },
 	{ "AXPE/2", rs("Sapphire 1.2", 0x081F82C8, 0x081FB0D4) },
@@ -87,6 +89,34 @@ bool BattleTop_equals(const struct BattleTop* a, const struct BattleTop* b) {
 
 const struct BattleTop BattleTop_FRLG = { .period = 4, .dx = 108, .dy = -46 };
 const struct BattleTop BattleTop_EMERALD = { .period = 8, .dx = 112, .dy = -53 };
+
+const struct OverworldTop OverworldTop_FRLG = {
+	.gMain = 0x030030F0u,
+	.inBattleOffset = 0x439u,
+	.overworldCb2 = 0x080565C9u,
+	.backupMapLayout = 0x03005040u,
+	.mapHeader = 0x02036DFCu,
+	.saveBlock1Ptr = 0x03005008u,
+	.objectEvents = 0x02036E38u,
+	.sprites = 0x0202063Cu,
+	.spriteCoordOffset = 0x02021BC8u,
+	.primaryMetatiles = 640u,
+	.isFrlg = true,
+};
+
+const struct OverworldTop OverworldTop_EMERALD = {
+	.gMain = 0x030022C0u,
+	.inBattleOffset = 0x439u,
+	.overworldCb2 = 0x08085E5Du,
+	.backupMapLayout = 0x03005DC0u,
+	.mapHeader = 0x02037318u,
+	.saveBlock1Ptr = 0x03005D8Cu,
+	.objectEvents = 0x02037350u,
+	.sprites = 0x02020630u,
+	.spriteCoordOffset = 0x02021BBCu,
+	.primaryMetatiles = 512u,
+	.isFrlg = false,
+};
 
 /* ---- Gen3LevelUp ---- */
 

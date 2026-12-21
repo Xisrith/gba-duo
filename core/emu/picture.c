@@ -21,8 +21,10 @@
 
 #if DUO_BATTLE_WIDE
 #include "battle_top.h"
+#include "overworld_top.h"
 
 _Static_assert(EMU_PICTURE_W == BATTLE_TOP_W && EMU_PICTURE_H == BATTLE_TOP_H, "emu.h's picture is battle_top.h's");
+_Static_assert(EMU_PICTURE_W == OVERWORLD_TOP_W && EMU_PICTURE_H == OVERWORLD_TOP_H, "emu.h's picture is overworld_top.h's");
 _Static_assert(sizeof(color_t) == sizeof(uint32_t), "mGBA draws 32-bit pixels");
 #endif
 
@@ -126,6 +128,9 @@ void picture_reset(void) {
 	memset(g_splitBand, 0, sizeof(g_splitBand));
 	g_state.videoWidth = FRAME_W;
 	g_state.videoHeight = FRAME_H;
+#if DUO_BATTLE_WIDE
+	overworld_top_set_config(NULL);
+#endif
 }
 
 /* After each emulated frame while split: the top of the frame (in the staging buffer) into the picture, the band into
@@ -158,8 +163,19 @@ static void mirror_frame(void) {
 
 /* The whole frame (in the staging buffer) into the picture: after each emulated frame while nothing else needs the
  * frame first (a split, a mirror or a hold), where the old app had mGBA draw straight into the picture; and when a
- * split ends. */
+ * split ends. When Gen III overworld widening is active and ready, composes the widened 284x160 overworld picture. */
 static void whole_frame(void) {
+#if DUO_BATTLE_WIDE
+	if (overworld_top_ready()) {
+		overworld_top_compose(g_stage, FRAME_W, g_state.videoBuffer);
+		to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) OVERWORLD_TOP_W * OVERWORLD_TOP_H);
+		g_state.videoWidth = OVERWORLD_TOP_W;
+		g_state.videoHeight = OVERWORLD_TOP_H;
+		return;
+	}
+#endif
+	g_state.videoWidth = FRAME_W;
+	g_state.videoHeight = FRAME_H;
 	to_xrgb(g_state.videoBuffer, g_stage, (size_t) FRAME_W * FRAME_H);
 }
 
@@ -257,6 +273,14 @@ void emu_set_battle_top(int period, int dx, int dy) {
 	(void) period;
 	(void) dx;
 	(void) dy;
+#endif
+}
+
+void emu_set_overworld_top(const struct EmuOverworldTop* config) {
+#if DUO_BATTLE_WIDE
+	overworld_top_set_config(config);
+#else
+	(void) config;
 #endif
 }
 
