@@ -121,6 +121,9 @@ bool Gen3Battle_isBattleScene(const struct Gen3Battle* battle, const struct Gen3
  * C: read8 / read32 are gen3_read8 / gen3_read32 on mem. */
 void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mirror, const struct Gen3Mem* mem);
 
+/** Whether the FR / LG L/R Help System is currently active (false for releases without one). */
+bool Gen3Battle_helpActive(const struct Gen3Battle* battle, const struct Gen3Mem* mem);
+
 /** Render thread: the padding colour's palette RAM index for the mirrored screen in [snapshot], or -1 on another. */
 int32_t Gen3Battle_mirrorPadding(const struct Gen3Battle* battle, const struct Gen3Mem* snapshot);
 

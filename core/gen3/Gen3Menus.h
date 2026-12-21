@@ -50,6 +50,8 @@ struct Gen3Menus {
 	 */
 	const int64_t* scenes; /* default empty */
 	int32_t scenesSize;
+	/** FR / LG sInHelpSystem: non-zero while the L/R Help System runs inside AgbMain; 0 for releases without it. */
+	int64_t helpActive;
 };
 
 /* ---- companion object ---- */
@@ -95,6 +97,9 @@ struct MenuMirror {
 	bool mirrored;
 	int32_t popupGone;
 	int32_t sceneStreak;
+	bool help;
+	bool helpSavedMirror;
+	bool helpSavedHold;
 };
 
 /* The Kotlin constructor: the initial values. */
@@ -107,6 +112,12 @@ void MenuMirror_init(struct MenuMirror* m);
  * C: popup and scene have no default (the Kotlin's is false).
  */
 void MenuMirror_step(struct MenuMirror* m, bool menu, bool opening, bool home, bool settled, bool popup, bool scene);
+
+/**
+ * FR / LG Help System overlay: while [help] is true, freezes the top screen and mirrors the Help frame to the bottom
+ * screen, saving the underlying [mirror] and [hold] state and restoring it once [help] becomes false.
+ */
+void MenuMirror_stepHelp(struct MenuMirror* m, bool help);
 
 void MenuMirror_reset(struct MenuMirror* m);
 

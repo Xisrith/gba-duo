@@ -178,7 +178,7 @@ static const int64_t screenStartMenu[] = { startMenuBag };
 static const struct Gen3Menus menus = {
 	.paletteFade = 0x02037AB8, .overworldCb2 = 0x080565C9, .startMenuCallback = 0x020370F0,
 	.screens = { screenCallbacks, 1, screenCommands, 1, screenStartMenu, 1 },
-	.scenes = NULL, .scenesSize = 0,
+	.scenes = NULL, .scenesSize = 0, .helpActive = 0x0203F177,
 };
 static struct Gen3Game gameCopy;
 static const struct Gen3Game* game;
@@ -303,4 +303,97 @@ TEST(aPopupOnlyHoldsWhileItIsThere) {
 
 static int64_t startMenuCallbackForTest(const struct Gen3Game* g) {
 	return g->menus->startMenuCallback;
+}
+
+static void ramSet8(int64_t address, uint8_t value) {
+	uint8_t* at = address >= 0x03000000 ? ram->bytes + T_SNAPSHOT_OFF_IWRAM + (address - 0x03000000)
+	                                    : ram->bytes + T_SNAPSHOT_OFF_EWRAM + (address - 0x02000000);
+	*at = value;
+}
+
+TEST(helpSystemMirrorsAndHoldsInOverworldAndRestoresOnClose) {
+	setUp();
+	struct MenuMirror mirror;
+	MenuMirror_init(&mirror);
+	ramSet(game->gMain + 4, game->menus->overworldCb2);
+	loops(2, &mirror);
+	ASSERT_TRUE(mirror.keep);
+	ASSERT_FALSE(mirror.hold);
+	ASSERT_FALSE(mirror.mirror);
+
+	ramSet8(game->menus->helpActive, 1);
+	loops(1, &mirror);
+	ASSERT_TRUE(Gen3Battle_helpActive(battle, &ram->mem));
+	ASSERT_EQ_INT(Gen3Menus_BACKDROP, Gen3Battle_mirrorPadding(battle, &ram->mem));
+	ASSERT_TRUE(mirror.hold);
+	ASSERT_TRUE(mirror.mirror);
+	ASSERT_FALSE(mirror.keep);
+
+	ramSet8(game->menus->helpActive, 0);
+	loops(1, &mirror);
+	ASSERT_FALSE(Gen3Battle_helpActive(battle, &ram->mem));
+	ASSERT_FALSE(mirror.hold);
+	ASSERT_FALSE(mirror.mirror);
+}
+
+TEST(helpSystemKeepsMirrorAndHoldWhenOpenedFromAMenu) {
+	setUp();
+	struct MenuMirror mirror;
+	MenuMirror_init(&mirror);
+	ramSet(game->gMain + 4, screen);
+	loops(2, &mirror);
+	ASSERT_TRUE(mirror.mirror);
+	ASSERT_TRUE(mirror.hold);
+	ASSERT_EQ_INT(29, Gen3Battle_mirrorPadding(battle, &ram->mem));
+
+	ramSet8(game->menus->helpActive, 1);
+	loops(5, &mirror);
+	ASSERT_TRUE(mirror.mirror);
+	ASSERT_TRUE(mirror.hold);
+	ASSERT_EQ_INT(Gen3Menus_BACKDROP, Gen3Battle_mirrorPadding(battle, &ram->mem));
+
+	ramSet8(game->menus->helpActive, 0);
+	loops(1, &mirror);
+	ASSERT_TRUE(mirror.mirror);
+	ASSERT_TRUE(mirror.hold);
+	ASSERT_EQ_INT(29, Gen3Battle_mirrorPadding(battle, &ram->mem));
+}
+
+TEST(helpSystemRestoresUnmirroredScreenSuchAsPokedex) {
+	setUp();
+	struct MenuMirror mirror;
+	MenuMirror_init(&mirror);
+	ramSet(game->gMain + 4, 0x080BB001LL); // neither home, nor mirrored menu, nor scene
+	loops(2, &mirror);
+	ASSERT_FALSE(mirror.mirror);
+	ASSERT_FALSE(mirror.hold);
+
+	ramSet8(game->menus->helpActive, 1);
+	loops(3, &mirror);
+	ASSERT_TRUE(mirror.mirror);
+	ASSERT_TRUE(mirror.hold);
+
+	ramSet8(game->menus->helpActive, 0);
+	loops(1, &mirror);
+	ASSERT_FALSE(mirror.mirror);
+	ASSERT_FALSE(mirror.hold);
+}
+
+TEST(helpSystemAddressMatchesReleaseSupport) {
+	setUp();
+	const struct Gen3Game* fr = Gen3Game_detect("BPRE", 1);
+	const struct Gen3Game* lg = Gen3Game_detect("BPGE", 1);
+	const struct Gen3Game* em = Gen3Game_detect("BPEE", 0);
+	ASSERT_NOT_NULL(fr);
+	ASSERT_NOT_NULL(lg);
+	ASSERT_NOT_NULL(em);
+	ASSERT_EQ_HEX(0x0203F177LL, fr->menus->helpActive);
+	ASSERT_EQ_HEX(0x0203F177LL, lg->menus->helpActive);
+	ASSERT_EQ_HEX(0, em->menus->helpActive);
+
+	struct Gen3Battle* emBattle = Gen3Battle_load(em, &ram->mem, NULL);
+	ASSERT_NOT_NULL(emBattle);
+	ramSet8(0x0203F177LL, 1);
+	ASSERT_FALSE(Gen3Battle_helpActive(emBattle, &ram->mem));
+	Gen3Battle_free(emBattle);
 }

@@ -256,12 +256,22 @@ bool Gen3Battle_isBattleScene(const struct Gen3Battle* battle, const struct Gen3
 	       gen3_read32(mem, game->gMain + 4) == game->battleMainCb2;
 }
 
+bool Gen3Battle_helpActive(const struct Gen3Battle* battle, const struct Gen3Mem* mem) {
+	const struct Gen3Menus* menus = battle->game->menus;
+	return menus && menus->helpActive != 0 && gen3_read8(mem, menus->helpActive) != 0;
+}
+
 void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mirror, const struct Gen3Mem* mem) {
 	const struct Gen3Game* game = battle->game;
 	const struct Gen3Menus* menus = game->menus;
 	if (!menus) {
 		return;
 	}
+	if (Gen3Battle_helpActive(battle, mem)) {
+		MenuMirror_stepHelp(mirror, true);
+		return;
+	}
+	MenuMirror_stepHelp(mirror, false);
 	const struct MenuScreens* screens = &menus->screens;
 	int64_t callback2 = gen3_read32(mem, game->gMain + 4);
 	bool settled = Gen3Menus_fadeSettled(gen3_read32(mem, menus->paletteFade + 4));
@@ -280,6 +290,9 @@ void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mi
 }
 
 int32_t Gen3Battle_mirrorPadding(const struct Gen3Battle* battle, const struct Gen3Mem* snapshot) {
+	if (Gen3Battle_helpActive(battle, snapshot)) {
+		return Gen3Menus_BACKDROP;
+	}
 	const struct Gen3Game* game = battle->game;
 	int32_t padding;
 	if (game->menus && MenuScreens_callbacksGet(&game->menus->screens, u32(snapshot, game->gMain + 4), &padding)) {

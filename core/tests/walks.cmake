@@ -102,6 +102,21 @@ walk(emerald levelup STATE levelup_ready FRAMES 1000 KEYS "20:A 50:A 200-700/45:
 # FireRed's rival battle: a trainer's intro.
 walk(firered rival_intro STATE rival_battle_intro FRAMES 200 CHECKS 100:picture 200:picture CRC_FRAMES 50 100 150 200)
 
+# FireRed's L/R Help System (runs inside AgbMain without changing gMain.callback2): freezes the top screen and mirrors
+# Help on the bottom screen across overworld, battle, Bag, and Party, then returns cleanly on close.
+walk(firered help_overworld STATE party3_grass FRAMES 200 KEYS "30:L 70:A 110:B"
+    CHECKS 1-200:size=240x160 20:picture 95:picture 95:top=20 95:bottomdiff=20 160:picture 160:bottom=20
+    CRC_FRAMES 20 60 95 160)
+walk(firered help_battle STATE wild_action_menu FRAMES 200 KEYS "30:L 70:A 110:B"
+    CHECKS 3-200:size=wide 20:picture 95:picture 95:top=60 95:bottomdiff=20 160:picture 160:bottom=20
+    CRC_FRAMES 20 60 95 160)
+walk(firered help_bag STATE bag_route1_grass FRAMES 320 KEYS "10:START 40:UP 55:UP 70:A 140:L 180:A 220:B"
+    CHECKS 1-320:size=240x160 130:picture 205:picture 205:top=130 205:bottomdiff=130 270:picture 270:bottom=130
+    CRC_FRAMES 130 170 205 270)
+walk(firered help_party STATE party6_grass FRAMES 340 KEYS "10:START 40:UP 55:UP 70:UP 90:A 160:L 200:A 240:B"
+    CHECKS 1-340:size=240x160 150:picture 225:picture 225:top=150 225:bottomdiff=150 290:picture 290:bottomdiff=225
+    CRC_FRAMES 150 190 225 290)
+
 # ---- Ruby and Sapphire: the battle band from the game's own pixels (BattleScreen.composeLive) ----
 
 foreach(game ruby sapphire)

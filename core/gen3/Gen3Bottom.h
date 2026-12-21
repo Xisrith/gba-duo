@@ -68,6 +68,7 @@ struct Gen3Bottom {
 	/** The top holds its picture (a menu opening or closing): the bottom is never cleared meanwhile. */
 	bool holding;
 	bool mirrorShown;
+	bool helpShown;
 	bool afterMirror;
 	uint32_t mirrorFrame[Snapshot_BAND_WIDTH * Snapshot_BAND_MAX_ROWS];
 	struct PartyScreen party; // PARTY v1

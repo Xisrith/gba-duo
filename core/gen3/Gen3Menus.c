@@ -110,14 +110,17 @@ bool Gen3Menus_fadeSettled(int64_t fade4) {
 const struct Gen3Menus Gen3Menus_FIRERED_11 = {
 	.paletteFade = 0x02037AB8, .overworldCb2 = 0x080565C9, .startMenuCallback = 0x020370F0,
 	.screens = MenuScreens_plus(FIRERED_11_BAG, FIRERED_11_PARTY), ITEMS(scenes, int64_t, FIRERED_11_SCENES),
+	.helpActive = 0x0203F177,
 };
 const struct Gen3Menus Gen3Menus_LEAFGREEN_11 = {
 	.paletteFade = 0x02037AB8, .overworldCb2 = 0x080565C9, .startMenuCallback = 0x020370F0,
 	.screens = MenuScreens_plus(LEAFGREEN_11_BAG, LEAFGREEN_11_PARTY), ITEMS(scenes, int64_t, LEAFGREEN_11_SCENES),
+	.helpActive = 0x0203F177,
 };
 const struct Gen3Menus Gen3Menus_EMERALD = {
 	.paletteFade = 0x02037FD4, .overworldCb2 = 0x08085E5D, .startMenuCallback = 0x03005DF4,
 	.screens = MenuScreens_plus(EMERALD_BAG, EMERALD_PARTY), ITEMS(scenes, int64_t, EMERALD_SCENES),
+	.helpActive = 0,
 };
 
 /* ---- MenuScreens ---- */
@@ -146,6 +149,9 @@ void MenuMirror_init(struct MenuMirror* m) {
 	m->mirrored = false;
 	m->popupGone = MenuMirror_OFF_LOOPS;
 	m->sceneStreak = 0;
+	m->help = false;
+	m->helpSavedMirror = false;
+	m->helpSavedHold = false;
 }
 
 static int32_t min_int(int32_t a, int32_t b) {
@@ -181,6 +187,23 @@ void MenuMirror_step(struct MenuMirror* m, bool menu, bool opening, bool home, b
 	m->keep = !m->hold && m->settledStreak >= MenuMirror_KEEP_LOOPS;
 }
 
+void MenuMirror_stepHelp(struct MenuMirror* m, bool help) {
+	if (help) {
+		if (!m->help) {
+			m->help = true;
+			m->helpSavedMirror = m->mirror;
+			m->helpSavedHold = m->hold;
+		}
+		m->mirror = true;
+		m->hold = true;
+		m->keep = false;
+	} else if (m->help) {
+		m->help = false;
+		m->mirror = m->helpSavedMirror;
+		m->hold = m->helpSavedHold;
+	}
+}
+
 void MenuMirror_reset(struct MenuMirror* m) {
 	m->mirror = false;
 	m->hold = false;
@@ -191,4 +214,7 @@ void MenuMirror_reset(struct MenuMirror* m) {
 	m->mirrored = false;
 	m->popupGone = MenuMirror_OFF_LOOPS;
 	m->sceneStreak = 0;
+	m->help = false;
+	m->helpSavedMirror = false;
+	m->helpSavedHold = false;
 }

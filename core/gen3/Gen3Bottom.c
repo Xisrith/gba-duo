@@ -55,6 +55,7 @@ static void initial(struct Gen3Bottom* p) {
 	p->mirroring = false;
 	p->holding = false;
 	p->mirrorShown = false;
+	p->helpShown = false;
 	p->afterMirror = false;
 	memset(p->mirrorFrame, 0, sizeof(p->mirrorFrame));
 	p->mirrorPadding = BLACK;
@@ -156,6 +157,7 @@ void Gen3Bottom_frame(struct Gen3Bottom* p, const struct BottomTarget* target) {
 		// Back from a menu: the last mirrored frame stays until the battle's next screen is steady (never the
 		// screen from before the menu, never a cleared one in between).
 		p->mirrorShown = false;
+		p->helpShown = false;
 		p->hasShown = false;
 		p->hasCandidate = false;
 		p->candidateCount = 0;
@@ -225,22 +227,37 @@ static void copyBand(uint32_t* to, const uint8_t* band, int32_t rows) {
  * the frame); kept as it was while the game is on a screen that names none (a setup or the way back home).
  */
 static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, const struct Gen3Mem* buffer) {
-	// ---- PARTY v1 (gen3/party/PartyScreen.kt): the party menu rebuilt at scale 6 while it chooses; else the mirror.
-	if (PartyScreen_render(&p->party, battle, buffer, p->redraw, paintOnTarget, p)) {
-		p->mirrorShown = true;
-		p->redraw = false;
-		p->clear = false;
-		return;
-	}
-	// BAG v1 (gen3/bag): the Bag's item list rebuilt at the bottom scale instead of the mirrored frame.
-	if (BagPanel_update(&p->bagPanel, battle, buffer)) {
-		if (p->bagPanel.dirty || p->redraw) {
-			BagPanel_drawTo(&p->bagPanel, p->target, p->surfaceWidth, p->surfaceHeight, p->scale);
+	// FR / LG Help System: runs inside AgbMain while gMain.callback2 stays on the underlying menu, so bypass the
+	// rebuilt Bag/Party painters while Help is active and force a redraw once Help closes.
+	bool help = buffer ? Gen3Battle_helpActive(battle, buffer) : p->helpShown;
+	bool wasHelp = p->helpShown;
+	if (!help) {
+		if (wasHelp) {
+			p->helpShown = false;
+			p->redraw = true;
 		}
-		p->mirrorShown = true;
-		p->redraw = false;
-		p->clear = false;
-		return;
+		// ---- PARTY v1 (gen3/party/PartyScreen.kt): the party menu rebuilt at scale 6 while it chooses; else the mirror.
+		if (PartyScreen_render(&p->party, battle, buffer, p->redraw, paintOnTarget, p)) {
+			p->mirrorShown = true;
+			p->redraw = false;
+			p->clear = false;
+			return;
+		}
+		// BAG v1 (gen3/bag): the Bag's item list rebuilt at the bottom scale instead of the mirrored frame.
+		if (BagPanel_update(&p->bagPanel, battle, buffer)) {
+			if (p->bagPanel.dirty || p->redraw) {
+				BagPanel_drawTo(&p->bagPanel, p->target, p->surfaceWidth, p->surfaceHeight, p->scale);
+			}
+			p->mirrorShown = true;
+			p->redraw = false;
+			p->clear = false;
+			return;
+		}
+		if (wasHelp && buffer && Gen3Battle_mirrorPadding(battle, buffer) < 0) {
+			return;
+		}
+	} else {
+		p->helpShown = true;
 	}
 	if (buffer) {
 		/* view = the slot's band area (BAND_WIDTH * BAND_MAX_ROWS * 4 bytes): mirrorFrame.copyPixelsFromBuffer(..).
