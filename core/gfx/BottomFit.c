@@ -41,3 +41,26 @@ struct Placement BottomFit_place(int32_t pictureWidth, int32_t pictureHeight, in
 	int32_t y = (surfaceHeight - h) / 2;
 	return (struct Placement) { x, y, x + w, y + h };
 }
+
+struct Placement BottomFit_placeExact(int32_t pictureWidth, int32_t pictureHeight, int32_t surfaceWidth,
+                                      int32_t surfaceHeight, float scale) {
+	if (pictureWidth <= 0 || pictureHeight <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
+		return (struct Placement) { 0, 0, 0, 0 };
+	}
+	float maxScale = kt_min_float((float) surfaceWidth / (float) pictureWidth,
+	                              (float) surfaceHeight / (float) pictureHeight);
+	float s;
+	if (maxScale >= 1.0f) {
+		s = scale < 1.0f ? 1.0f : scale;
+		if (s > maxScale) {
+			s = maxScale;
+		}
+	} else {
+		s = maxScale;
+	}
+	int32_t w = min_int(surfaceWidth, kt_round_float((float) pictureWidth * s));
+	int32_t h = min_int(surfaceHeight, kt_round_float((float) pictureHeight * s));
+	int32_t x = (surfaceWidth - w) / 2;
+	int32_t y = (surfaceHeight - h) / 2;
+	return (struct Placement) { x, y, x + w, y + h };
+}

@@ -44,8 +44,9 @@ const char* BottomScaleSource_name(enum BottomScaleSource source);
  * Sizes of the two screens, in GBA pixels, so that one GBA pixel has the same physical size on both.
  *
  * The top shows the game at its normal size: 240x160 as big as it fits, any fraction ([topScale], 6.75 on the
- * Retroid Pocket Duo Lite). The bottom draws whole-number pixels only, so [bottomScale] is the whole number whose
- * physical size is closest to the top's (6 there), and [bottomCanvas] is what fits the bottom at it (213x160).
+ * Retroid Pocket Duo Lite, 2.667 on 640x480). The bottom uses the exact physical matching scale ([bottomScale],
+ * 6.0 on the Duo Lite, 2.667 on 640x480) so one GBA pixel has the exact same physical size on both screens; the
+ * renderer smooths fractional scales with the area-average shader and draws whole-number scales nearest-neighbour.
  *
  * The physical sizes come from the OEM's xdpi/ydpi, which are often off. On the Duo Lite (GammaOS) both screens report
  * about 320 dpi, which makes the top 86 mm tall and the bottom 76 mm, while the panels are the same height. So the dpi
@@ -78,11 +79,11 @@ struct ScreenProfile {
 	enum BottomScaleSource bottomScaleSource;
 	bool hasBottomScaleSource;
 
-	/** Whole bottom pixels per GBA pixel, at least 1. Null without a bottom screen. */
-	int32_t bottomScale;
+	/** Bottom pixels per GBA pixel, at least 1.0 (matches physical pixel size with top unless overridden). Null without a bottom screen. */
+	float bottomScale;
 	bool hasBottomScale;
 
-	/** The bottom screen in whole GBA pixels at [bottomScale]; the leftover bottom pixels are the margin. */
+	/** The bottom screen in whole GBA pixels at [bottomScale]; any leftover sub-pixel fraction is the margin. */
 	struct GbaSize bottomCanvas;
 	bool hasBottomCanvas;
 };

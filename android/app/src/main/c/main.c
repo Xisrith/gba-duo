@@ -538,7 +538,7 @@ static void take(bool playing) {
 		w = w > 512 ? 512 : w; /* the core's largest bottom canvas (duo_screens.h) */
 		h = h > 384 ? 384 : h;
 		retro_duo_set_screens((unsigned) profile.topCanvas.width, (unsigned) profile.topCanvas.height, w, h);
-		video_set_scales(profile.topScale, profile.hasBottom ? profile.bottomScale : 1);
+		video_set_scales(profile.topScale, profile.hasBottom ? profile.bottomScale : 1.0f);
 		if (w != g_bottomCanvasW || h != g_bottomCanvasH) {
 			g_bottomCanvasW = w;
 			g_bottomCanvasH = h;

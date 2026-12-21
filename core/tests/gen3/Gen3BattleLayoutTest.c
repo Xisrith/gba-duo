@@ -18,7 +18,7 @@ TEST(theLayoutIsTheRetroidsBottomCanvas) {
 	struct ScreenProfile profile;
 	ScreenProfile_init(&profile, &top, &bottom, NULL);
 	ASSERT_TRUE(profile.hasBottomScale);
-	ASSERT_EQ_INT(6, profile.bottomScale);
+	ASSERT_TRUE(profile.bottomScale == 6.0f);
 	struct GbaSize canvas = { Gen3BattleLayout_WIDTH, Gen3BattleLayout_HEIGHT };
 	ASSERT_TRUE(profile.hasBottomCanvas);
 	ASSERT_TRUE(GbaSize_equals(&canvas, &profile.bottomCanvas));
