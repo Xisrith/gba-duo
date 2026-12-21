@@ -112,15 +112,15 @@ static const struct MenuLayout FRLG_PAGE1_LAYOUT = {
 			{ 40, 26, 78 },
 			{ 131, 104, 109 },
 		} },
-		/* Sprite box + right info (32..112): Left box narrowed 120->104, Right col 131..240 -> 104..213 */
-		{ .y0 = 32, .y1 = 112, .spansSize = 4, .spans = {
+		/* Sprite box + right info (32..104): Left box narrowed 120->104, Right col 131..240 -> 104..213 */
+		{ .y0 = 32, .y1 = 104, .spansSize = 4, .spans = {
 			{ 0, 0, 16 },
 			{ 24, 16, 72 },
 			{ 104, 88, 16 },
 			{ 131, 104, 109 },
 		} },
-		/* Trainer Memo header pill (112..128) */
-		{ .y0 = 112, .y1 = 128, .spansSize = 2, .spans = {
+		/* Trainer Memo header pill (104..128) — uncut so "TRAINER MEMO" stays intact */
+		{ .y0 = 104, .y1 = 128, .spansSize = 2, .spans = {
 			{ 0, 0, 110 },
 			{ 137, 110, 103 },
 		} },
@@ -247,110 +247,87 @@ static const struct MenuLayout FRLG_PAGE3_DETAILS_LAYOUT = {
 };
 
 /* ---- Emerald Summary Screen layouts (240px -> 213px) ----
- * In Emerald, the left Pokemon card is srcX 0..87 (88px) and the right panel starts at srcX 88..239 (152px).
- * We map left card to dstX 0..82 (82px) and right panel to dstX 82..213 (131px, saving 21px). */
+ * In Emerald, the left Pokemon card is srcX 0..81 (82px) and the right panel is srcX 82..239 (158px).
+ * Keeping srcX 2..81 -> dstX 0..79 (80px) leaves the entire left card (No, sprite, nickname, /species, ball,
+ * Lv, gender, STATUS, EFFECT/POWER/ACCURACY) 100% uncut with zero mid-word slicing. */
 
 /* Emerald Page 1 (INFO) */
 static const struct MenuLayout EM_PAGE1_LAYOUT = {
-	.bandsSize = 5,
+	.bandsSize = 3,
 	.bands = {
+		/* Header (0..16): title (2..86 -> 0..84), 4 dots (92..148 -> 84..140, centers at 86,102,118,134), hints (167..240 -> 140..213) */
 		{ .y0 = 0, .y1 = 16, .spansSize = 3, .spans = {
 			{ 2, 0, 84 },
-			{ 92, 84, 60 },
-			{ 171, 144, 69 },
+			{ 92, 84, 56 },
+			{ 167, 140, 73 },
 		} },
-		/* Card top (No004 + markings) + PROFILE / OT / IDNo (16..52): drop 21px blank gap between OT/ASH and IDNo */
-		{ .y0 = 16, .y1 = 52, .spansSize = 4, .spans = {
-			{ 4, 0, 34 },
-			{ 40, 34, 48 },
-			{ 88, 82, 66 },
+		/* Card top + PROFILE / OT / IDNo (16..52): drop 25px blank gap between OT and IDNo */
+		{ .y0 = 16, .y1 = 52, .spansSize = 3, .spans = {
+			{ 2, 0, 80 },
+			{ 82, 80, 68 },
 			{ 175, 148, 65 },
 		} },
-		/* Sprite box (52..112) + TYPE / ABILITY */
-		{ .y0 = 52, .y1 = 112, .spansSize = 2, .spans = {
-			{ 4, 0, 82 },
-			{ 88, 82, 131 },
-		} },
-		/* Card bottom (nickname / species) + TRAINER MEMO (112..140) */
-		{ .y0 = 112, .y1 = 140, .spansSize = 2, .spans = {
-			{ 4, 0, 82 },
-			{ 88, 82, 131 },
-		} },
-		/* Card bottom (ball + Lv + gender) + TRAINER MEMO (140..160) */
-		{ .y0 = 140, .y1 = 160, .spansSize = 3, .spans = {
-			{ 2, 0, 44 },
-			{ 48, 44, 38 },
-			{ 88, 82, 131 },
+		/* Card body + TYPE / ABILITY / TRAINER MEMO (52..160): trim 4px left padding of panel so full Ability desc fits */
+		{ .y0 = 52, .y1 = 160, .spansSize = 3, .spans = {
+			{ 2, 0, 78 },
+			{ 85, 78, 133 },
+			{ 238, 211, 2 },
 		} },
 	},
 };
 
 /* Emerald Page 2 (SKILLS) */
 static const struct MenuLayout EM_PAGE2_LAYOUT = {
-	.bandsSize = 5,
+	.bandsSize = 4,
 	.bands = {
 		{ .y0 = 0, .y1 = 16, .spansSize = 3, .spans = {
 			{ 2, 0, 84 },
-			{ 92, 84, 60 },
-			{ 171, 144, 69 },
+			{ 92, 84, 56 },
+			{ 167, 140, 73 },
 		} },
-		/* Card top + ITEM / RIBBON (16..56): drop 21px blank gap between ITEM and RIBBON */
-		{ .y0 = 16, .y1 = 56, .spansSize = 4, .spans = {
-			{ 4, 0, 34 },
-			{ 40, 34, 48 },
-			{ 88, 82, 66 },
+		/* Card top + ITEM / RIBBON (16..56): drop 25px blank gap between ITEM and RIBBON */
+		{ .y0 = 16, .y1 = 56, .spansSize = 3, .spans = {
+			{ 2, 0, 80 },
+			{ 82, 80, 68 },
 			{ 175, 148, 65 },
 		} },
-		/* Sprite box + 2-column STATS (56..112): left card 82, left labels 40, left vals + right labels 68, right vals 23 */
-		{ .y0 = 56, .y1 = 112, .spansSize = 4, .spans = {
-			{ 4, 0, 82 },
-			{ 88, 82, 40 },
-			{ 138, 122, 68 },
-			{ 217, 190, 23 },
+		/* Sprite box + 2-column STATS (56..112): trim only blank white padding left of numbers so all 6 labels stay uncut */
+		{ .y0 = 56, .y1 = 112, .spansSize = 5, .spans = {
+			{ 2, 0, 80 },
+			{ 85, 80, 44 },
+			{ 137, 124, 37 },
+			{ 176, 161, 36 },
+			{ 222, 197, 16 },
 		} },
-		/* Card bottom + EXP. POINTS / NEXT LV. (112..140): drop 21px empty white gap */
-		{ .y0 = 112, .y1 = 140, .spansSize = 3, .spans = {
-			{ 4, 0, 82 },
-			{ 88, 82, 64 },
-			{ 171, 146, 67 },
-		} },
-		/* Card bottom + EXP bar (140..160) */
-		{ .y0 = 140, .y1 = 160, .spansSize = 4, .spans = {
-			{ 2, 0, 44 },
-			{ 48, 44, 38 },
-			{ 88, 82, 64 },
-			{ 171, 146, 67 },
+		/* Card bottom + EXP. POINTS / NEXT LV. / EXP bar (112..160): drop 25px empty white gap */
+		{ .y0 = 112, .y1 = 160, .spansSize = 3, .spans = {
+			{ 2, 0, 80 },
+			{ 82, 80, 66 },
+			{ 173, 146, 67 },
 		} },
 	},
 };
 
 /* Emerald Page 3 & 4 (BATTLE MOVES / CONTEST MOVES — normal & Move Details / Move Replace) */
 static const struct MenuLayout EM_MOVES_LAYOUT = {
-	.bandsSize = 4,
+	.bandsSize = 3,
 	.bands = {
 		{ .y0 = 0, .y1 = 16, .spansSize = 3, .spans = {
 			{ 2, 0, 84 },
-			{ 92, 84, 60 },
-			{ 171, 144, 69 },
+			{ 92, 84, 56 },
+			{ 167, 140, 73 },
 		} },
-		/* Card top + Move list (16..52): drop 21px between move name and PP 35/35 */
-		{ .y0 = 16, .y1 = 52, .spansSize = 4, .spans = {
-			{ 4, 0, 34 },
-			{ 40, 34, 48 },
-			{ 88, 82, 84 },
-			{ 193, 166, 47 },
+		/* Card + Move list (16..108): left card uncut (2..81 -> 0..79), type + move name (82..171 -> 80..169), PP + border (196..240 -> 169..213) */
+		{ .y0 = 16, .y1 = 108, .spansSize = 3, .spans = {
+			{ 2, 0, 80 },
+			{ 82, 80, 89 },
+			{ 196, 169, 44 },
 		} },
-		/* Sprite box + Move list (52..108) */
-		{ .y0 = 52, .y1 = 108, .spansSize = 3, .spans = {
-			{ 4, 0, 82 },
-			{ 88, 82, 84 },
-			{ 193, 166, 47 },
-		} },
-		/* Card bottom (Lv/gender OR EFFECT/POWER/ACCURACY) + Move description (108..160) */
+		/* Card bottom (Lv/gender/STATUS OR EFFECT/POWER/ACCURACY) + Move description (108..160) */
 		{ .y0 = 108, .y1 = 160, .spansSize = 3, .spans = {
-			{ 2, 0, 44 },
-			{ 50, 44, 38 },
-			{ 88, 82, 131 },
+			{ 2, 0, 80 },
+			{ 82, 80, 129 },
+			{ 236, 209, 4 },
 		} },
 	},
 };
@@ -397,8 +374,8 @@ static int32_t detectPageFromHeader(const uint32_t* pixels, enum SummaryScreen_F
 		}
 		return best;
 	}
-	/* Emerald: 4 dots in srcX 92..152 -> dstX 84..144, centered at dstX 90, 103, 116, 129. */
-	int32_t xs[4] = { 90, 103, 116, 129 };
+	/* Emerald: 4 dots at srcX 94, 110, 126, 142 -> dstX 86, 102, 118, 134 (shift -8). */
+	int32_t xs[4] = { 86, 102, 118, 134 };
 	int32_t best = 0;
 	int32_t bestLuma = -1;
 	for (int32_t i = 0; i < 4; ++i) {
@@ -431,7 +408,7 @@ static bool summarySpritePlace(void* context, const struct Sprite* sp, int32_t* 
 	(void) dstY;
 	if (sp->pixels.width == 64 && sp->pixels.height == 64) {
 		if (family == SummaryScreen_EMERALD) {
-			*dstX = sp->x - 6;
+			*dstX = sp->x - 2;
 		} else {
 			*dstX = sp->x - 8;
 		}
