@@ -13,3 +13,17 @@ Rebuild the in-game PC Box / Pokémon Storage System as a native 213×160 bottom
 ## Original note
 
 additionally log issues to get the pokedex/trainer card/PC box work, log an issue for each
+
+## Grill notes (2026-12-20)
+
+### Decisions
+- **Two-screen DS-style split:**
+  - **Bottom screen (213×160):** Interactive workspace — rebuilt 6×5 Box grid, wallpaper, box header, cursor/hand + held Pokémon, context popups (Move/Summary/Release/Mark/etc.), and the sliding **Party tray** (sliding over the left edge of the box grid during Deposit/Withdraw/Move Pokémon so the cursor/hand never jumps screens).
+  - **Top screen:** Expanded **Selected Pokémon inspector** (front sprite, name, level, gender, types, ability, nature, held item, moves/markings — plus compact party overview when nothing is selected), using 100% ROM art/text.
+- **Summary transition:** Selecting Summary from PC Box transitions cleanly to the rebuilt Summary screen (`2026-12-20-rebuild-mirrored-menus-as-bottom-screens.md`).
+- **Modes & games:** Cover Withdraw, Deposit, Move Pokémon, and Move Items (Emerald) across FireRed, LeafGreen, and Emerald (strictly read-only against GBA memory).
+
+### Implementation pointers
+- Shares the custom top-screen painter hook in `core/libretro/frontend_run.c` introduced for the DS-style Pokédex.
+- Read `gStorage` (`sStorage` pointer) state, current box, cursor/hand position, held Pokémon, party tray open state, and box wallpapers from RAM per release (FR 1.1, LG 1.1, Emerald from `pokefirered`/`pokeemerald`).
+- Add unit tests, reference PNGs in `GEN3_REFERENCE`, and `duo-run` walks for FireRed and Emerald (including Deposit, Withdraw, Move Pokémon, and Move Items).
