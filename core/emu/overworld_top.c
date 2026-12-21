@@ -39,6 +39,26 @@ struct OwLine {
 	uint16_t bldcnt, bldalpha, bldy;
 };
 
+struct OwSprite {
+	int x, y, w, h;
+	int sw, sh;
+	bool affine;
+	int16_t pa, pb, pc, pd;
+	bool hflip, vflip;
+	bool full; /* 256 colours */
+	unsigned tile;
+	int bank;
+	int priority;
+	bool semi;
+	int sortKey; /* lower drawn first (behind), higher drawn last (in front) */
+};
+
+struct OwSprites {
+	struct OwSprite s[SPRITES_COUNT];
+	int count;
+	bool linear;
+};
+
 struct OwState {
 	struct GBA* gba;
 	struct GBAVideoRenderer* renderer;
@@ -47,6 +67,18 @@ struct OwState {
 	uint32_t frames;
 	bool enabled;
 	struct EmuOverworldTop cfg;
+	/* Temporal continuity for world origin (prevents +/-16px jumps on uniform tiles). */
+	bool prevOriginValid;
+	int prevWx0;
+	int prevWy0;
+	int prevHx;
+	int prevHy;
+	uint32_t prevMapAddr;
+	uint32_t prevLayoutAddr;
+	/* Double-buffered side-margin sprites: CB2_Overworld updates EWRAM gSprites/gSpriteCoordOffset for frame N+1
+	 * before VCount 160, so sprites collected at the end of frame N-1 match mGBA's OAM on frame N pixel-for-pixel. */
+	bool prevSpritesValid;
+	struct OwSprites prevSprites;
 };
 
 static struct OwState g_ow;
@@ -107,6 +139,11 @@ void overworld_top_detach(void) {
 	memset(s, 0, sizeof(*s));
 }
 
+void overworld_top_restart(void) {
+	g_ow.prevOriginValid = false;
+	g_ow.prevSpritesValid = false;
+}
+
 void overworld_top_set_config(const struct EmuOverworldTop* config) {
 	if (config) {
 		g_ow.cfg = *config;
@@ -114,6 +151,7 @@ void overworld_top_set_config(const struct EmuOverworldTop* config) {
 	} else {
 		g_ow.enabled = false;
 	}
+	overworld_top_restart();
 }
 
 /* ---- Read-only GBA bus helpers ---- */
@@ -167,6 +205,8 @@ static inline uint32_t rd32(const struct GBA* gba, uint32_t addr) {
 struct OwMap {
 	int width;
 	int height;
+	uint32_t mapAddr;
+	uint32_t layoutAddr;
 	const uint8_t* map; /* EWRAM BackupMapLayout.map, width * height * 2 bytes */
 	const uint8_t* border;
 	int borderW;
@@ -227,6 +267,8 @@ static bool resolve_map(const struct GBA* gba, const struct EmuOverworldTop* cfg
 	const uint8_t* borderPtr = bus_ptr(gba, borderAddr, (uint32_t) (borderW * borderH) * 2u);
 	out->width = bw;
 	out->height = bh;
+	out->mapAddr = mapAddr;
+	out->layoutAddr = layoutAddr;
 	out->map = mapPtr;
 	out->border = borderPtr;
 	out->borderW = borderW;
@@ -356,12 +398,28 @@ static inline uint16_t vram_map_entry(const uint8_t* vram, uint16_t bgcnt, int t
 	return le16(vram + at);
 }
 
+static inline int signed8(int v) {
+	v &= 0xFF;
+	return v >= 128 ? v - 256 : v;
+}
+
+#define SCORE_POINTS 21
+#define SCORE_MAX (SCORE_POINTS * 3)
+
 static int score_origin(const struct OwMap* m, const uint8_t* vram, const struct OwLine* ref, int wx0, int wy0) {
-	static const int pts[5][2] = { { 16, 16 }, { 112, 72 }, { 208, 128 }, { 48, 112 }, { 176, 32 } };
+	/* 21 points covering both left (x=0) and right (x=224) seam columns plus an interior grid, so uniform interiors
+	 * (grass/floor/water) cannot override trees/walls/houses at the 240x160 boundaries. */
+	static const int pts[SCORE_POINTS][2] = {
+		{ 0, 16 },   { 0, 48 },   { 0, 80 },   { 0, 112 },  { 0, 144 },
+		{ 224, 16 }, { 224, 48 }, { 224, 80 }, { 224, 112 }, { 224, 144 },
+		{ 32, 32 },  { 80, 16 },  { 128, 32 }, { 176, 32 },
+		{ 48, 80 },  { 112, 72 }, { 176, 80 },
+		{ 48, 128 }, { 112, 128 }, { 176, 128 }, { 208, 128 },
+	};
 	int hx = ref->bghofs[2] & 0xFF;
 	int hy = ref->bgvofs[2] & 0xFF;
 	int score = 0;
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < SCORE_POINTS; i++) {
 		int sx = pts[i][0];
 		int sy = pts[i][1];
 		uint16_t entries[3];
@@ -377,8 +435,10 @@ static int score_origin(const struct OwMap* m, const uint8_t* vram, const struct
 	return score;
 }
 
-static void find_world_origin(const struct GBA* gba, const struct EmuOverworldTop* cfg, const struct OwMap* m,
-                              const struct OwLine* ref, int* outWx0, int* outWy0) {
+static void find_world_origin(struct OwState* s, const struct OwMap* m, const struct OwLine* ref, bool sameMap,
+                              int* outWx0, int* outWy0) {
+	const struct GBA* gba = s->gba;
+	const struct EmuOverworldTop* cfg = &s->cfg;
 	const uint8_t* vram = (const uint8_t*) gba->video.vram;
 	uint32_t sb1 = rd32(gba, cfg->saveBlock1Ptr);
 	int16_t posX = (int16_t) rd16(gba, sb1 + 0);
@@ -387,15 +447,38 @@ static void find_world_origin(const struct GBA* gba, const struct EmuOverworldTo
 	int hy = ref->bgvofs[2] & 0xFF;
 	int estX = (int) posX * 16 + (hx & 15);
 	int estY = (int) posY * 16 + 32 + (hy & 15);
-	int bestScore = score_origin(m, vram, ref, estX, estY);
+
+	int bestScore = -1;
 	int bestX = estX;
 	int bestY = estY;
-	if (bestScore == 15) {
-		*outWx0 = bestX;
-		*outWy0 = bestY;
-		return;
+
+	/* 1. Temporal continuity: test previous frame's origin advanced by the exact PPU scroll delta first.
+	 * Only a strictly higher score may displace it, preventing +/-16px mid-step jumps on uniform tiles. */
+	if (sameMap) {
+		int predX = s->prevWx0 + signed8(hx - s->prevHx);
+		int predY = s->prevWy0 + signed8(hy - s->prevHy);
+		bestScore = score_origin(m, vram, ref, predX, predY);
+		bestX = predX;
+		bestY = predY;
+		if (bestScore == SCORE_MAX) {
+			goto done;
+		}
 	}
-	/* Mid-step walking or screen shake: +/- 1 metatile. */
+
+	/* 2. Direct estimate from SaveBlock1.pos + BG2HOFS/VOFS. */
+	{
+		int sc = score_origin(m, vram, ref, estX, estY);
+		if (sc > bestScore) {
+			bestScore = sc;
+			bestX = estX;
+			bestY = estY;
+			if (bestScore == SCORE_MAX) {
+				goto done;
+			}
+		}
+	}
+
+	/* 3. Mid-step walking or screen shake: +/- 1 metatile. */
 	for (int dy = -1; dy <= 1; dy++) {
 		for (int dx = -1; dx <= 1; dx++) {
 			if (dx == 0 && dy == 0) continue;
@@ -404,15 +487,14 @@ static void find_world_origin(const struct GBA* gba, const struct EmuOverworldTo
 				bestScore = sc;
 				bestX = estX + dx * 16;
 				bestY = estY + dy * 16;
-				if (bestScore == 15) {
-					*outWx0 = bestX;
-					*outWy0 = bestY;
-					return;
+				if (bestScore == SCORE_MAX) {
+					goto done;
 				}
 			}
 		}
 	}
-	/* Cutscene camera panning: +/- 6 metatiles. */
+
+	/* 4. Cutscene camera panning: +/- 6 metatiles. */
 	for (int dy = -6; dy <= 6; dy++) {
 		for (int dx = -6; dx <= 6; dx++) {
 			if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) continue;
@@ -421,39 +503,26 @@ static void find_world_origin(const struct GBA* gba, const struct EmuOverworldTo
 				bestScore = sc;
 				bestX = estX + dx * 16;
 				bestY = estY + dy * 16;
-				if (bestScore == 15) {
-					*outWx0 = bestX;
-					*outWy0 = bestY;
-					return;
+				if (bestScore == SCORE_MAX) {
+					goto done;
 				}
 			}
 		}
 	}
+
+done:
+	s->prevWx0 = bestX;
+	s->prevWy0 = bestY;
+	s->prevHx = hx;
+	s->prevHy = hy;
+	s->prevMapAddr = m->mapAddr;
+	s->prevLayoutAddr = m->layoutAddr;
+	s->prevOriginValid = true;
 	*outWx0 = bestX;
 	*outWy0 = bestY;
 }
 
 /* ---- Side-margin NPCs & sprites (Phase 2) ---- */
-
-struct OwSprite {
-	int x, y, w, h;
-	int sw, sh;
-	bool affine;
-	int16_t pa, pb, pc, pd;
-	bool hflip, vflip;
-	bool full; /* 256 colours */
-	unsigned tile;
-	int bank;
-	int priority;
-	bool semi;
-	int sortKey; /* lower drawn first (behind), higher drawn last (in front) */
-};
-
-struct OwSprites {
-	struct OwSprite s[SPRITES_COUNT];
-	int count;
-	bool linear;
-};
 
 struct OwObjPx {
 	uint16_t index;
@@ -738,11 +807,6 @@ static inline int bg_tile_pixel(const uint8_t* vram, uint16_t entry, int wx, int
 	return index ? (((entry >> 12) << 4) | index) : 0;
 }
 
-static inline int signed8(int v) {
-	v &= 0xFF;
-	return v >= 128 ? v - 256 : v;
-}
-
 /* Composites one margin pixel from BG1, BG2, BG3, optional sprite, and backdrop under line [l] and window [control]. */
 static color_t compose_pixel(const color_t colors[512], const struct OwLine* l, uint8_t control,
                              const int bgIdx[3], const struct OwObjPx* obj) {
@@ -852,7 +916,7 @@ static void draw_margin_run(const struct OwMap* m, const uint8_t* vram, const co
 }
 
 void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) {
-	const struct OwState* s = &g_ow;
+	struct OwState* s = &g_ow;
 	struct OwMap map;
 	bool hasMap = resolve_map(s->gba, &s->cfg, &map);
 
@@ -878,13 +942,25 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) 
 	int wy0 = 0;
 	int hofsRef = 0;
 	int vofsRef = 0;
-	static struct OwSprites sprites;
-	sprites.count = 0;
+	static struct OwSprites liveSprites;
+	static struct OwSprites drawSprites;
+	drawSprites.count = 0;
 	if (hasMap && refY >= 0) {
+		bool sameMap = s->prevOriginValid && s->prevMapAddr == map.mapAddr && s->prevLayoutAddr == map.layoutAddr;
 		hofsRef = lines[refY].bghofs[2] & 0xFF;
 		vofsRef = lines[refY].bgvofs[2] & 0xFF;
-		find_world_origin(s->gba, &s->cfg, &map, &lines[refY], &wx0, &wy0);
-		sprites_collect(s->gba, &s->cfg, lines[refY].dispcnt, &sprites);
+		find_world_origin(s, &map, &lines[refY], sameMap, &wx0, &wy0);
+		sprites_collect(s->gba, &s->cfg, lines[refY].dispcnt, &liveSprites);
+		if (sameMap && s->prevSpritesValid) {
+			drawSprites = s->prevSprites;
+		} else {
+			drawSprites = liveSprites;
+		}
+		s->prevSprites = liveSprites;
+		s->prevSpritesValid = true;
+	} else {
+		s->prevOriginValid = false;
+		s->prevSpritesValid = false;
 	}
 
 	const int rightW = OVERWORLD_TOP_W - OVERWORLD_TOP_LEFT - GBA_VIDEO_HORIZONTAL_PIXELS;
@@ -902,9 +978,9 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) 
 			}
 			continue;
 		}
-		draw_margin_run(&map, vram, colors, &sprites, &lines[y], y, wx0, wy0, hofsRef, vofsRef, -OVERWORLD_TOP_LEFT,
-		                OVERWORLD_TOP_LEFT, 0, row);
-		draw_margin_run(&map, vram, colors, &sprites, &lines[y], y, wx0, wy0, hofsRef, vofsRef,
+		draw_margin_run(&map, vram, colors, &drawSprites, &lines[y], y, wx0, wy0, hofsRef, vofsRef,
+		                -OVERWORLD_TOP_LEFT, OVERWORLD_TOP_LEFT, 0, row);
+		draw_margin_run(&map, vram, colors, &drawSprites, &lines[y], y, wx0, wy0, hofsRef, vofsRef,
 		                GBA_VIDEO_HORIZONTAL_PIXELS, rightW, GBA_VIDEO_HORIZONTAL_PIXELS - 1,
 		                row + OVERWORLD_TOP_LEFT + GBA_VIDEO_HORIZONTAL_PIXELS);
 	}

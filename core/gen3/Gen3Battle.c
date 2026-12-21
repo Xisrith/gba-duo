@@ -17,6 +17,10 @@
 #define CHOOSE_MOVE 20
 static const int32_t MENU_COMMANDS[] = { 21, 22 }; // CONTROLLER_OPENBAG, CONTROLLER_CHOOSEPOKEMON
 #define LEARN_MOVE_STATE 0x1F // gBattleScripting.learnMoveState
+#define TEXT_PRINTER_SIZE 0x24
+#define TEXT_PRINTER_WIN_ID 0x04
+#define TEXT_PRINTER_ACTIVE 0x1B
+#define B_WIN_OAK_OLD_MAN 24
 #define BS_SETBYTE 0x2E
 #define BS_WAITSTATE 0x3A
 #define BS_YESNOBOX_LEARNMOVE 0x5A
@@ -161,6 +165,41 @@ static int32_t string(const struct Gen3Mem* s, int64_t address, int32_t max, uin
 	return size;
 }
 
+static int32_t printerOffset(const struct Gen3Mem* s, int64_t printer, int64_t battleText, int32_t size) {
+	int32_t printed = (int32_t) (uint32_t) (uint64_t) (u32(s, printer) - battleText); /* .toInt() */
+	if (printed < 0 || printed > size + 1) {
+		return -1;
+	}
+	return printed < size ? printed : size;
+}
+
+/* FR/LG's Oak and Viridian Old Man battle tutorials print gDisplayedStringBattle on B_WIN_OAK_OLD_MAN (windowId 24,
+ * sTextPrinters[24]) rather than B_WIN_MSG (sTextPrinters[0]), leaving sTextPrinters[0] frozen on the previous string's
+ * end offset. Check whichever printer is active (or just finished printing this string). */
+static int32_t messagePrinted(const struct Gen3Mem* s, int64_t textPrinters, int64_t battleText, int32_t size) {
+	int64_t oakPrinter = textPrinters + (int64_t) B_WIN_OAK_OLD_MAN * TEXT_PRINTER_SIZE;
+	bool hasOak = u8(s, oakPrinter + TEXT_PRINTER_WIN_ID) == B_WIN_OAK_OLD_MAN;
+	if (u8(s, textPrinters + TEXT_PRINTER_ACTIVE) != 0) {
+		int32_t p = printerOffset(s, textPrinters, battleText, size);
+		return p >= 0 ? p : 0;
+	}
+	if (hasOak && u8(s, oakPrinter + TEXT_PRINTER_ACTIVE) != 0) {
+		int32_t p = printerOffset(s, oakPrinter, battleText, size);
+		return p >= 0 ? p : 0;
+	}
+	int32_t p0 = printerOffset(s, textPrinters, battleText, size);
+	if (hasOak) {
+		int32_t pOak = printerOffset(s, oakPrinter, battleText, size);
+		if (pOak == size && p0 != size) {
+			return size;
+		}
+		if (p0 < 0 && pOak >= 0) {
+			return pOak;
+		}
+	}
+	return p0 >= 0 ? p0 : 0;
+}
+
 static void levelUpStats(const struct Gen3Battle* battle, const struct Gen3Mem* s, int32_t* page, int32_t* stats,
                          int32_t* statsSize);
 
@@ -227,9 +266,7 @@ bool Gen3Battle_bandState(const struct Gen3Battle* battle, const struct Gen3Mem*
 		// The whole message, and how far the game has printed it: its text printer's current character.
 		out->textSize = string(s, game->battleText, MESSAGE_MAX, out->text);
 		// Done printing, the printer has stepped past the end mark: the whole message.
-		int32_t printed = (int32_t) (uint32_t) (uint64_t) (u32(s, ui->textPrinters) - game->battleText); /* .toInt() */
-		int32_t size = out->textSize;
-		out->printed = printed >= 0 && printed <= size + 1 ? (printed < size ? printed : size) : 0;
+		out->printed = messagePrinted(s, ui->textPrinters, game->battleText, out->textSize);
 		break;
 	}
 	}

@@ -329,6 +329,42 @@ TEST(battleYesNoPromptAndTopHold) {
 	freeBattle();
 }
 
+TEST(oakTutorialMessageTracksWindow24Printer) {
+	setUp();
+	inBattle();
+	put32(game->execFlags, 0);
+	/* Put a 32-byte message in gDisplayedStringBattle while sTextPrinters[0] stays frozen at +15
+	 * (left over from "Go! BULBASAUR!") and sTextPrinters[24] (B_WIN_OAK_OLD_MAN) actively prints. */
+	for (int32_t i = 0; i < 32; ++i) {
+		put8(game->battleText + i, 0xBB);
+	}
+	put8(game->battleText + 32, 0xFF);
+	int64_t p0 = game->ui->textPrinters;
+	int64_t p24 = p0 + 24 * 0x24;
+	put32(p0, game->battleText + 15);
+	put8(p0 + 0x04, 0);
+	put8(p0 + 0x1B, 0);
+	put32(p24, game->battleText + 9);
+	put8(p24 + 0x04, 24);
+	put8(p24 + 0x1B, 1);
+
+	struct BandState bs;
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_INT(9, bs.printed);
+
+	/* Advances through the tutorial message even though sTextPrinters[0] never moves. */
+	put32(p24, game->battleText + 28);
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_INT(28, bs.printed);
+
+	/* Once sTextPrinters[24] finishes (active=0, currentChar=end+1), full message stays shown. */
+	put32(p24, game->battleText + 33);
+	put8(p24 + 0x1B, 0);
+	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
+	ASSERT_EQ_INT(32, bs.printed);
+	freeBattle();
+}
+
 TEST(typeChartCombinesBothTypes) {
 	ASSERT_EQ_INT(16, TypeChart_multiplier(11, 10, 5)); // water on fire/rock: x4
 	ASSERT_EQ_INT(0, TypeChart_multiplier(0, 7, 7));    // normal on ghost: no effect

@@ -25,6 +25,9 @@ void overworld_top_detach(void);
 /* Sets the Gen III release's overworld RAM layout, or NULL to disable overworld widening. */
 void overworld_top_set_config(const struct EmuOverworldTop* config);
 
+/* Clears temporal origin and double-buffered sprite history (on reset or state load). */
+void overworld_top_restart(void);
+
 /* Whether the last frame is a Gen III overworld frame ready to be widened to 284x160. */
 bool overworld_top_ready(void);
 
