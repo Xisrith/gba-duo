@@ -69,6 +69,7 @@ static void initial(struct Gen3Bottom* p) {
 	memset(p->screenBitmap, 0, sizeof(p->screenBitmap));
 	p->fadeShown = MenuFade_CLEAR;
 	p->darkGap = 0;
+	BattleTransition_init(&p->battleTransition);
 	p->hasMenuCopy = false;
 }
 
@@ -148,6 +149,7 @@ void Gen3Bottom_frame(struct Gen3Bottom* p, const struct BottomTarget* target) {
 		p->holding = (flags & Snapshot_FLAG_HOLD) != 0;
 	}
 	if (p->mirroring) {
+		BattleTransition_init(&p->battleTransition);
 		renderMirror(p, b, buffer);
 		return;
 	}
@@ -175,6 +177,24 @@ void Gen3Bottom_frame(struct Gen3Bottom* p, const struct BottomTarget* target) {
 static void paintOnTarget(void* paintContext, PartyScreen_Block* block, void* context) {
 	struct Gen3Bottom* p = paintContext;
 	p->target->draw(p->target->self, block, context);
+}
+
+struct TransitionPaintContext {
+	struct Gen3Bottom* p;
+	PartyScreen_Block* inner;
+	void* innerContext;
+};
+
+static void transitionPaintBlock(void* context, const struct Canvas* canvas) {
+	struct TransitionPaintContext* d = context;
+	d->inner(d->innerContext, canvas);
+	BattleTransition_paint(&d->p->battleTransition, canvas);
+}
+
+static void paintWithTransition(void* paintContext, PartyScreen_Block* block, void* context) {
+	struct Gen3Bottom* p = paintContext;
+	struct TransitionPaintContext d = { p, block, context };
+	p->target->draw(p->target->self, transitionPaintBlock, &d);
 }
 
 static void blit(const struct Canvas* c, const uint32_t* b, int32_t bw, int32_t bh, int32_t sl, int32_t st, int32_t sr,
@@ -358,17 +378,31 @@ static void renderFromAssets(struct Gen3Bottom* p, const struct Gen3Battle* batt
 	/* val next = if (candidateCount >= SCREEN_CHANGE_SNAPSHOTS) candidate else shown */
 	bool hasNext = p->candidateCount >= SCREEN_CHANGE_SNAPSHOTS ? p->hasCandidate : p->hasShown;
 	struct BandState next = p->candidateCount >= SCREEN_CHANGE_SNAPSHOTS ? p->candidate : p->shown;
+	BattleTransition_step(&p->battleTransition, battle->game->battleTransition, buffer, hasNext);
+	if (!hasNext && p->battleTransition.stage == BattleTransition_BLACK) {
+		PartyScreen_idleHidden(&p->party);
+		if (!p->clear || p->redraw) {
+			present(p, false, 0, MenuFade_CLEAR);
+			p->hasShown = false;
+			p->redraw = false;
+			p->clear = true;
+		}
+		return;
+	}
 	// ---- OVERWORLD PARTY (gen3/party/PartyScreen.kt): outside the battle scene the idle party (before the game proper
 	// or the first Pokémon the placeholder), faded with the game (false: a release without the party art, black).
-	if (!hasNext && PartyScreen_renderIdle(&p->party, battle, buffer, p->redraw, paintOnTarget, p)) {
-		p->hasShown = false;
-		p->redraw = false;
-		p->clear = false;
-		p->fadeShown = MenuFade_CLEAR;
-		return;
-	} else {
-		PartyScreen_idleHidden(&p->party); // OVERWORLD PARTY: the bottom screen shows something else from here
+	if (!hasNext) {
+		bool transitioning = p->battleTransition.stage == BattleTransition_OUT;
+		PartyScreen_Paint* paint = transitioning ? paintWithTransition : paintOnTarget;
+		if (PartyScreen_renderIdle(&p->party, battle, buffer, p->redraw || transitioning, paint, p)) {
+			p->hasShown = false;
+			p->redraw = false;
+			p->clear = false;
+			p->fadeShown = MenuFade_CLEAR;
+			return;
+		}
 	}
+	PartyScreen_idleHidden(&p->party); // OVERWORLD PARTY: the bottom screen shows something else from here
 	if (!hasNext && p->holding) {
 		// A menu's way in or out. Outside a battle the black screen, under the game's fade (MENU FADE). In a
 		// battle what shows stays until the hold ends.
@@ -394,7 +428,13 @@ static void renderFromAssets(struct Gen3Bottom* p, const struct Gen3Battle* batt
 	}
 	// Between two fades (FR's battle end: a fast fade out, then a normal one) the game's fade reads clear for a
 	// snapshot or two while the screen stays dark: a black picture stays black that long.
-	if (p->fadeShown.level >= MenuFade_FULL - 1 && fade.level == 0 && p->darkGap < DARK_GAP_SNAPSHOTS) {
+	if (hasNext && p->battleTransition.stage == BattleTransition_IN) {
+		struct MenuFade inFade = BattleTransition_fadeIn(&p->battleTransition);
+		if (inFade.level > fade.level) {
+			fade = inFade;
+		}
+		p->darkGap = 0;
+	} else if (p->fadeShown.level >= MenuFade_FULL - 1 && fade.level == 0 && p->darkGap < DARK_GAP_SNAPSHOTS) {
 		fade = p->fadeShown;
 		p->darkGap++;
 	} else {

@@ -12,6 +12,7 @@
 
 #include "BattleBand.h"
 #include "BattleScreen.h"
+#include "BattleTransition.h"
 #include "Frontend.h"
 #include "Gen3Battle.h"
 #include "Gen3BattleLayout.h"
@@ -96,6 +97,8 @@ struct Gen3Bottom {
 	/** The game's fade the bottom screen was last drawn with (MENU FADE). */
 	struct MenuFade fadeShown;
 	int32_t darkGap;
+	/** Overworld-to-battle transition fade and themed procedural wipe state. */
+	struct BattleTransition battleTransition;
 
 	// ---- From the game's live pixels (Ruby / Sapphire until their art is mapped) ------------------------------
 

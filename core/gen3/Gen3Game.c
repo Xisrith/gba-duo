@@ -8,7 +8,7 @@
 
 /* ---- Gen3Game's companion object ---- */
 
-#define frlg(name_, moveNames_, battleMoves_, ui_, menus_, levelUpScript) \
+#define frlg(name_, moveNames_, battleMoves_, ui_, menus_, levelUpScript, transitionTask_) \
 	{ \
 		.name = (name_), .gMain = 0x030030F0, .inBattleOffset = 0x439, .battleMainCb2 = 0x08011115, \
 		.battleMons = 0x02023BE4, .bufferA = 0x02022BC4, .execFlags = 0x02023BC8, .actionCursor = 0x02023FF8, \
@@ -17,6 +17,8 @@
 		.levelUp = &(const struct Gen3LevelUp) { .scriptInstr = 0x02023D74, .script = (levelUpScript), \
 			.battleScripting = 0x02023FC4, .battleStruct = 0x02023FE8, .battleResources = 0x02023FF4, .party = 0x02024284 }, \
 		.battleTop = &BattleTop_FRLG, \
+		.battleTransition = &(const struct Gen3BattleTransition) { .tasks = 0x03005090, \
+			.transitionTask = (transitionTask_), .battleTypeFlags = 0x02022B4C }, \
 	}
 
 #define rs(name_, moveNames_, battleMoves_) \
@@ -25,6 +27,7 @@
 		.battleMons = 0x02024A80, .bufferA = 0x02023A60, .execFlags = 0x02024A64, .actionCursor = 0x02024E60, \
 		.moveCursor = 0x02024E64, .battleText = 0x020238CC, .moveNames = (moveNames_), .battleMoves = (battleMoves_), \
 		.windows = &BattleWindows_RS, .ui = NULL, .menus = NULL, .levelUp = NULL, .battleTop = NULL, \
+		.battleTransition = NULL, \
 	}
 
 static const struct {
@@ -32,9 +35,10 @@ static const struct {
 	struct Gen3Game value;
 } KNOWN[] = {
 	{ "BPRE/1", frlg("FireRed 1.1", /* moveNames = */ 0x08247104, /* battleMoves = */ 0x08250C74,
-	                 &Gen3UiAddresses_FIRERED_11, &Gen3Menus_FIRERED_11, /* levelUpScript = */ 0x081D8A65) },
+	                 &Gen3UiAddresses_FIRERED_11, &Gen3Menus_FIRERED_11, /* levelUpScript = */ 0x081D8A65,
+	                 /* transitionTask = */ 0x080D098D) },
 	{ "BPGE/1", frlg("LeafGreen 1.1", 0x082470E0, 0x08250C50, &Gen3UiAddresses_LEAFGREEN_11, &Gen3Menus_LEAFGREEN_11,
-	                 0x081D8A41) },
+	                 0x081D8A41, 0x080D0961) },
 	{ "BPEE/0", {
 		.name = "Emerald", .gMain = 0x030022C0, .inBattleOffset = 0x439, .battleMainCb2 = 0x08038421,
 		.battleMons = 0x02024084,
@@ -45,6 +49,8 @@ static const struct {
 		.levelUp = &(const struct Gen3LevelUp) { .scriptInstr = 0x02024214, .script = 0x082DABBD,
 			.battleScripting = 0x02024474, .battleStruct = 0x0202449C, .battleResources = 0x020244A8, .party = 0x020244EC },
 		.battleTop = &BattleTop_EMERALD,
+		.battleTransition = &(const struct Gen3BattleTransition) { .tasks = 0x03005E00,
+			.transitionTask = 0x08145FA9, .battleTypeFlags = 0x02022FEC },
 	} },
 	{ "AXVE/2", rs("Ruby 1.2", /* moveNames = */ 0x081F8338, /* battleMoves = */ 0x081FB144) },
 	{ "AXPE/2", rs("Sapphire 1.2", 0x081F82C8, 0x081FB0D4) },

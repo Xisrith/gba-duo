@@ -102,6 +102,19 @@ walk(emerald levelup STATE levelup_ready FRAMES 1000 KEYS "20:A 50:A 200-700/45:
 # FireRed's rival battle: a trainer's intro.
 walk(firered rival_intro STATE rival_battle_intro FRAMES 200 CHECKS 100:picture 200:picture CRC_FRAMES 50 100 150 200)
 
+# Overworld-to-battle transition: Phase 1 pulse, Phase 2 wild horizontal-blinds wipe to black, solid black during
+# CB2_InitBattle, and smooth battle UI fade-in on BattleMainCB2.
+walk(firered battle_transition STATE route1_grass FRAMES 370
+    KEYS "10:LEFT*20 40:RIGHT*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20 190:LEFT*20 220:RIGHT*20"
+    CHECKS 100:size=240x160 100:picture 270:bottomdiff=100 315:black 348:bottomdiff=315 348:bottomdiff=365
+           365:size=wide 365:picture
+    CRC_FRAMES 225 270 315 348 365)
+walk(emerald battle_transition STATE route101_grass FRAMES 295
+    KEYS "10:UP*20 40:UP*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20"
+    CHECKS 60:size=240x160 60:picture 205:bottomdiff=60 240:black 272:bottomdiff=240 272:bottomdiff=285
+           285:size=wide 285:picture
+    CRC_FRAMES 150 205 240 272 285)
+
 # ---- Ruby and Sapphire: the battle band from the game's own pixels (BattleScreen.composeLive) ----
 
 foreach(game ruby sapphire)
