@@ -118,6 +118,17 @@ walk(firered help_party STATE party6_grass FRAMES 340 KEYS "10:START 40:UP 55:UP
     CHECKS 1-340:size=240x160 150:picture 225:picture 225:top=150 225:bottomdiff=150 290:picture 290:bottomdiff=225
     CRC_FRAMES 150 190 225 290)
 
+# In-battle Yes/No prompt (Master Ball catch -> "Give a nickname to the captured ...?"): two stacked full-width
+# Yes/No buttons replace the action grid on the bottom screen, cursor moves YES -> NO -> YES, while the top holds.
+walk(firered battle_yesno STATE bag_wild_action_menu FRAMES 2100
+    KEYS "20:RIGHT 40:A 140:RIGHT 180:RIGHT 210:DOWN 225:DOWN 240:DOWN 260:A 285:A 1150:A 1550:A 1700:A 1980:DOWN 2040:UP"
+    CHECKS 1950:picture 2010:picture 2010:top=1950 2010:bottomdiff=1950 2070:top=1950 2070:bottom=1950
+    CRC_FRAMES 1950 2010 2070)
+walk(emerald battle_yesno STATE bag_wild_action_menu FRAMES 2280
+    KEYS "20:RIGHT 40:A 140:RIGHT 170:DOWN 185:DOWN 200:DOWN 220:A 245:A 1000:A 1400:A 1650:A 1800:A 2150:DOWN 2210:UP"
+    CHECKS 2100:picture 2180:picture 2180:top=2100 2180:bottomdiff=2100 2250:top=2100 2250:bottom=2100
+    CRC_FRAMES 2100 2180 2250)
+
 # ---- Ruby and Sapphire: the battle band from the game's own pixels (BattleScreen.composeLive) ----
 
 foreach(game ruby sapphire)

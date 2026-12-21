@@ -89,12 +89,30 @@ TEST(theLevelUpStatsTakeTheWholeGrid) {
 	}
 }
 
+TEST(theYesNoButtonsStackFullWidthInLowerArea) {
+	for (int k = 0; k < ALL_SIZE; ++k) {
+		const struct BattleWindows* w = all[k];
+		struct Box area = Gen3BattleLayout_lowerArea(w);
+		struct Box cells[2];
+		Gen3BattleLayout_yesNoCells(w, cells);
+		ASSERT_EQ_INT(area.left, cells[0].left);
+		ASSERT_EQ_INT(area.right, cells[0].right);
+		ASSERT_EQ_INT(area.left, cells[1].left);
+		ASSERT_EQ_INT(area.right, cells[1].right);
+		ASSERT_EQ_INT(area.top, cells[0].top);
+		ASSERT_EQ_INT(cells[0].bottom + Gen3BattleLayout_GAP, cells[1].top);
+		ASSERT_EQ_INT(area.bottom, cells[1].bottom);
+		ASSERT_EQ_INT(Box_height(&cells[0]), Box_height(&cells[1]));
+		ASSERT_TRUE(Box_height(&cells[0]) >= 16 + 8);
+	}
+}
+
 TEST(theLiveWindowsAreOnTheCanvas) {
 	static const enum BattleMode values[] = { BattleMode_MESSAGE, BattleMode_ACTION, BattleMode_MOVES,
-		                                      BattleMode_LEVEL_UP };
+		                                      BattleMode_LEVEL_UP, BattleMode_YES_NO };
 	for (int k = 0; k < ALL_SIZE; ++k) {
 		const struct BattleWindows* windows = all[k];
-		for (int m = 0; m < 4; ++m) {
+		for (int m = 0; m < 5; ++m) {
 			struct WindowDraw live[Gen3BattleLayout_LIVE_MAX];
 			int32_t count = Gen3BattleLayout_live(values[m], windows, live);
 			for (int32_t i = 0; i < count; ++i) {

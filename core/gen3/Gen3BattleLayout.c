@@ -107,6 +107,15 @@ void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[
 	}
 }
 
+void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]) {
+	struct Box area = Gen3BattleLayout_lowerArea(windows);
+	int32_t h = (Box_height(&area) - GAP) / 2;
+	for (int32_t i = 0; i < 2; ++i) {
+		int32_t y = area.top + i * (h + GAP);
+		out[i] = (struct Box) { area.left, y, area.right, y + h };
+	}
+}
+
 /* live's local functions top(w) and bottom(w), split = MARGIN + BandWindow.BAND_ROWS */
 static struct WindowDraw top(const struct BandWindow* w, int32_t split) {
 	return (struct WindowDraw) { *w, MARGIN, MARGIN, WIDTH - MARGIN, split, false, false };
@@ -130,6 +139,7 @@ int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* 
 		return 2;
 	case BattleMode_MESSAGE:
 	case BattleMode_LEVEL_UP:
+	case BattleMode_YES_NO:
 		break;
 	}
 	out[0] = top(&windows->messageAlone, split);

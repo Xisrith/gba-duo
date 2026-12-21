@@ -109,6 +109,9 @@ struct Box Gen3BattleLayout_lowerArea(const struct BattleWindows* windows);
  * C: the List's 4 boxes into out. */
 void Gen3BattleLayout_cells(const struct BattleWindows* windows, struct Box out[4]);
 
+/** Two stacked full-width buttons in [lowerArea] with [GAP] between them: 0 YES (top), 1 NO (bottom). */
+void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]);
+
 /* The most windows live gives (each mode gives 2). */
 #define Gen3BattleLayout_LIVE_MAX 2
 

@@ -38,6 +38,7 @@ struct Gen3UiAddresses {
 	struct FontAddress fonts[Gen3UiAddresses_MAX_FONTS];
 	int32_t fontsSize;
 	int64_t battleMenuText;
+	int64_t yesNoText;
 	int64_t ppText;
 	int64_t typeText;
 	int64_t dynamicColorsText;
@@ -160,6 +161,7 @@ struct Gen3Assets {
 	struct Gen3AssetsFont fonts[Gen3UiAddresses_MAX_FONTS];
 	int32_t fontsSize;
 	struct ByteArray battleMenu;
+	struct ByteArray yesNoChoice;
 	struct ByteArray ppLabel;
 	struct ByteArray typeLabel;
 	struct ByteArray dynamicColors;

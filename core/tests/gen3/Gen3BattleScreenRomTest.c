@@ -372,3 +372,47 @@ TEST(theLevelUpStatsFitTheGrid) {
 	}
 	ASSUME(checked > 0, "ROMs not here");
 }
+
+TEST(theYesNoButtonsHighlightTheChosenRow) {
+	int checked = 0;
+	for (int k = 0; k < RELEASES; ++k) {
+		const struct Release* r = &releases[k];
+		struct Gen3Battle* b = battle(r);
+		if (!b) {
+			continue;
+		}
+		struct BattleBandBuilder* builder = newBuilder(b);
+		ASSERT_EQ_INT(2, builder->buttons.yesNoLabelsSize);
+		struct Box cells[2];
+		Gen3BattleLayout_yesNoCells(b->game->windows, cells);
+		for (int32_t i = 0; i < 2; ++i) {
+			ASSERT_TRUE(BattleButtons_yesNoLabelWidth(&builder->buttons, i) + 16 <= Box_width(&cells[i]));
+		}
+		struct BattleScreen* screen = t_alloc(sizeof(*screen));
+		BattleScreen_init(screen, b->game->windows);
+		size_t bandBytes = BattleBandBuilder_WIDTH * BattleBandBuilder_ROWS * sizeof(uint32_t);
+		size_t picBytes = Gen3BattleLayout_WIDTH * Gen3BattleLayout_HEIGHT * sizeof(uint32_t);
+		uint32_t* band = t_alloc(bandBytes);
+		uint32_t* menu = t_alloc(bandBytes);
+		uint32_t* pics[2] = { t_alloc(picBytes), t_alloc(picBytes) };
+		struct BandState cmd = prompt(r, 0, 0);
+		memcpy(menu, BattleBandBuilder_build(builder, &cmd), bandBytes);
+		for (int32_t c = 0; c < 2; ++c) {
+			struct BandState yn;
+			BandState_init(&yn, BattleMode_YES_NO, 0);
+			enc("Will player change?", yn.text, &yn.textSize);
+			yn.printed = yn.textSize;
+			yn.yesNoCursor = c;
+			memcpy(band, BattleBandBuilder_build(builder, &yn), bandBytes);
+			memcpy(pics[c], BattleScreen_compose(screen, &yn, builder->backdrop, band, menu, builder, &cmd), picBytes);
+			ASSERT_NE_INT(edge(pics[c], &cells[c]), edge(pics[c], &cells[1 - c]));
+		}
+		/* Top box stays identical when toggling YES <-> NO; chosen highlight swaps between the two rows. */
+		struct Box top = Gen3BattleLayout_topBox(b->game->windows);
+		ASSERT_TRUE(sameRegion(pics[0], pics[1], &top));
+		ASSERT_EQ_HEX(edge(pics[0], &cells[0]), edge(pics[1], &cells[1]));
+		ASSERT_EQ_HEX(edge(pics[0], &cells[1]), edge(pics[1], &cells[0]));
+		checked++;
+	}
+	ASSUME(checked > 0, "ROMs not here");
+}

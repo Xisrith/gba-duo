@@ -13,8 +13,16 @@
 
 #define IN_BATTLE 0x02
 #define CHOOSE_ACTION 18
+#define CHOOSE_YES_NO 19
 #define CHOOSE_MOVE 20
 static const int32_t MENU_COMMANDS[] = { 21, 22 }; // CONTROLLER_OPENBAG, CONTROLLER_CHOOSEPOKEMON
+#define LEARN_MOVE_STATE 0x1F // gBattleScripting.learnMoveState
+#define BS_SETBYTE 0x2E
+#define BS_WAITSTATE 0x3A
+#define BS_YESNOBOX_LEARNMOVE 0x5A
+#define BS_YESNOBOX_STOP_LEARNMOVE 0x5B
+#define BS_YESNOBOX 0x67
+#define BS_TRYGIVECAUGHTMONNICK 0xF3
 #define BATTLE_MON_SIZE 0x58
 #define MOVES 0x0C
 #define TYPE1 0x21
@@ -56,6 +64,8 @@ const char* BattleMode_name(enum BattleMode mode) {
 		return "MOVES";
 	case BattleMode_LEVEL_UP:
 		return "LEVEL_UP";
+	case BattleMode_YES_NO:
+		return "YES_NO";
 	}
 	return "?";
 }
@@ -67,7 +77,8 @@ bool BattleMove_equals(const struct BattleMove* a, const struct BattleMove* b) {
 
 bool BattleView_equals(const struct BattleView* a, const struct BattleView* b) {
 	if (a->mode != b->mode || strcmp(a->message, b->message) != 0 || strcmp(a->monName, b->monName) != 0 ||
-	    a->actionCursor != b->actionCursor || a->movesSize != b->movesSize || a->moveCursor != b->moveCursor) {
+	    a->actionCursor != b->actionCursor || a->movesSize != b->movesSize || a->moveCursor != b->moveCursor ||
+	    a->yesNoCursor != b->yesNoCursor) {
 		return false;
 	}
 	for (int32_t i = 0; i < a->movesSize; ++i) {
@@ -135,6 +146,7 @@ int32_t Gen3Battle_moveType(const struct Gen3Battle* battle, int32_t id) {
 }
 
 static bool modeOf(const struct Gen3Battle* battle, const struct Gen3Mem* s, enum BattleMode* out);
+static bool yesNoActive(const struct Gen3Battle* battle, const struct Gen3Mem* s, int32_t* cursorOut);
 
 /* bandState's local function string(address, max): into out (max bytes of room); returns the count. */
 static int32_t string(const struct Gen3Mem* s, int64_t address, int32_t max, uint8_t* out) {
@@ -203,6 +215,14 @@ bool Gen3Battle_bandState(const struct Gen3Battle* battle, const struct Gen3Mem*
 		out->levelUpPage = page;
 		break;
 	}
+	case BattleMode_YES_NO: {
+		int32_t cursor = 0;
+		yesNoActive(battle, s, &cursor);
+		out->textSize = string(s, game->battleText, MESSAGE_MAX, out->text);
+		out->printed = out->textSize;
+		out->yesNoCursor = cursor;
+		break;
+	}
 	case BattleMode_MESSAGE: {
 		// The whole message, and how far the game has printed it: its text printer's current character.
 		out->textSize = string(s, game->battleText, MESSAGE_MAX, out->text);
@@ -250,6 +270,101 @@ bool Gen3Battle_levelUpPopup(const struct Gen3Battle* battle, const struct Gen3M
 	return instr >= lu->script && instr <= Gen3LevelUp_drawBox(lu);
 }
 
+static bool romByte(const struct Gen3Battle* battle, const struct Gen3Mem* s, int64_t address, uint8_t* out) {
+	const uint8_t* p = s ? gen3_rom_bytes(s, address, 1) : NULL;
+	if (p) {
+		*out = p[0];
+		return true;
+	}
+	if (!battle->rom || address < 0x08000000) {
+		return false;
+	}
+	uint64_t off = (uint64_t) (address - 0x08000000);
+	if (off >= battle->romSize) {
+		return false;
+	}
+	*out = battle->rom[off];
+	return true;
+}
+
+static bool isYesNoOpcode(uint8_t op) {
+	return op == BS_YESNOBOX || op == BS_YESNOBOX_LEARNMOVE || op == BS_YESNOBOX_STOP_LEARNMOVE ||
+	       op == BS_TRYGIVECAUGHTMONNICK;
+}
+
+static bool yesNoActive(const struct Gen3Battle* battle, const struct Gen3Mem* s, int32_t* cursorOut) {
+	const struct Gen3Game* game = battle->game;
+	if (game->yesNoCursor != 0 && (u32(s, game->execFlags) & 1) != 0 && u8(s, game->bufferA) == CHOOSE_YES_NO) {
+		*cursorOut = u8(s, game->yesNoCursor) & 1;
+		return true;
+	}
+	const struct Gen3LevelUp* lu = game->levelUp;
+	if (!lu || game->battleCommunication == 0) {
+		return false;
+	}
+	int64_t instr = u32(s, lu->scriptInstr);
+	uint8_t op;
+	if (!romByte(battle, s, instr, &op)) {
+		return false;
+	}
+	if ((op == BS_YESNOBOX || op == BS_TRYGIVECAUGHTMONNICK) && u8(s, game->battleCommunication) == 1) {
+		*cursorOut = u8(s, game->battleCommunication + 1) & 1;
+		return true;
+	}
+	if ((op == BS_YESNOBOX_LEARNMOVE || op == BS_YESNOBOX_STOP_LEARNMOVE) &&
+	    u8(s, lu->battleScripting + LEARN_MOVE_STATE) == 1) {
+		*cursorOut = u8(s, game->battleCommunication + 1) & 1;
+		return true;
+	}
+	return false;
+}
+
+bool Gen3Battle_yesNoPopup(const struct Gen3Battle* battle, const struct Gen3Mem* mem) {
+	const struct Gen3Game* game = battle->game;
+	if (gen3_read32(mem, game->gMain + 4) != game->battleMainCb2) {
+		return false;
+	}
+	if (game->yesNoCursor != 0 && (gen3_read32(mem, game->execFlags) & 1) != 0 &&
+	    gen3_read8(mem, game->bufferA) == CHOOSE_YES_NO) {
+		return true;
+	}
+	const struct Gen3LevelUp* lu = game->levelUp;
+	if (!lu || game->battleCommunication == 0) {
+		return false;
+	}
+	int64_t instr = gen3_read32(mem, lu->scriptInstr);
+	uint8_t op;
+	if (!romByte(battle, mem, instr, &op)) {
+		return false;
+	}
+	if (op == BS_YESNOBOX || op == BS_YESNOBOX_STOP_LEARNMOVE) {
+		return true;
+	}
+	if (op == BS_TRYGIVECAUGHTMONNICK) {
+		int32_t st = gen3_read8(mem, game->battleCommunication);
+		return st == 0 || st == 1;
+	}
+	if (op == BS_YESNOBOX_LEARNMOVE) {
+		int32_t st = gen3_read8(mem, lu->battleScripting + LEARN_MOVE_STATE);
+		return st == 0 || st == 1 || st == 4;
+	}
+	/* Look ahead past waitstate / setbyte while the preceding printstring prints so the hold is on before
+	 * HandleBattleWindow(YESNOBOX_X_Y, 0) ever draws B_WIN_YESNO on the top screen. */
+	if (op == BS_WAITSTATE) {
+		instr += 1;
+		if (!romByte(battle, mem, instr, &op)) {
+			return false;
+		}
+	}
+	if (op == BS_SETBYTE) {
+		uint8_t nextOp;
+		if (romByte(battle, mem, instr + 6, &nextOp) && isYesNoOpcode(nextOp)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool Gen3Battle_isBattleScene(const struct Gen3Battle* battle, const struct Gen3Mem* mem) {
 	const struct Gen3Game* game = battle->game;
 	return (gen3_read8(mem, game->gMain + game->inBattleOffset) & IN_BATTLE) != 0 &&
@@ -284,7 +399,7 @@ void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mi
 	// Only while a fade is under way: either can still be set for a moment once the game is back home.
 	bool opening = (fromBattle || fromStartMenu) && !settled;
 	bool home = callback2 == game->battleMainCb2 || callback2 == menus->overworldCb2;
-	bool popup = inBattle && Gen3Battle_levelUpPopup(battle, mem);
+	bool popup = inBattle && (Gen3Battle_levelUpPopup(battle, mem) || Gen3Battle_yesNoPopup(battle, mem));
 	MenuMirror_step(mirror, MenuScreens_callbacksGet(screens, callback2, NULL), opening, home, settled, popup,
 	                kt_contains_i64(menus->scenes, menus->scenesSize, callback2));
 }
@@ -331,6 +446,11 @@ static bool modeOf(const struct Gen3Battle* battle, const struct Gen3Mem* s, enu
 			*out = BattleMode_LEVEL_UP;
 			return true;
 		}
+	}
+	int32_t yesNoCursor = 0;
+	if (yesNoActive(battle, s, &yesNoCursor)) {
+		*out = BattleMode_YES_NO;
+		return true;
 	}
 	bool busy = (u32(s, game->execFlags) & 1) != 0;
 	if (busy && u8(s, game->bufferA) == CHOOSE_ACTION) {
@@ -392,6 +512,9 @@ bool Gen3Battle_read(const struct Gen3Battle* battle, const struct Gen3Mem* snap
 	Gen3Text_decode(Gen3Battle_NAME_MAX, NULL, ramTextAt, &monName, out->monName, sizeof(out->monName));
 	out->actionCursor = u8(s, game->actionCursor) & 3;
 	out->moveCursor = u8(s, game->moveCursor) & 3;
+	int32_t yesNoCursor = 0;
+	yesNoActive(battle, s, &yesNoCursor);
+	out->yesNoCursor = yesNoCursor;
 	return true;
 }
 
@@ -431,6 +554,11 @@ struct Gen3Battle* Gen3Battle_load(const struct Gen3Game* game, const struct Gen
 		                       (gen3_read8(read8, base + 4) << 16);
 	}
 	battle->assets = rom != NULL && game->ui != NULL ? Gen3Assets_load(game->ui, rom) : NULL;
+	const struct Gen3Mem* romSrc = rom != NULL && rom->rom != NULL ? rom : read8;
+	if (romSrc != NULL && romSrc->rom != NULL) {
+		battle->rom = romSrc->rom;
+		battle->romSize = romSrc->romSize;
+	}
 	return battle;
 }
 
