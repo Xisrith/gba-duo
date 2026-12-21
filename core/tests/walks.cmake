@@ -56,31 +56,31 @@ foreach(game firered emerald)
         CRC_FRAMES 30 60 150 250 330)
 
     # The Bag from the overworld: START, BAG; another pocket and back; an item's menu; TOSS and its quantity box,
-    # one more; back to the list; the Bag closed, the idle party back. The top holds the start menu meanwhile.
+    # one more; back to the list; the Bag closed, the idle party back. The top holds the widened start menu meanwhile.
     walk(${game} bag STATE ${bag_route} FRAMES 450
         KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:LEFT 210:A 250:DOWN 265:DOWN 280:A 310:UP 340:B 360:B"
-        CHECKS 1-450:size=240x160 30:picture 140:picture 140:top=70 165:bottomdiff=140 195:bottom=140 240:bottomdiff=140
+        CHECKS 1-450:size=wide 30:picture 140:picture 140:top=70 165:bottomdiff=140 195:bottom=140 240:bottomdiff=140
                300:bottomdiff=240 330:bottomdiff=300 350:bottom=140 450:picture
         CRC_FRAMES 30 80 100 140 165 195 240 300 330 350 380 450)
 
     # The party from the overworld: START, POKéMON; the cursor moved; a Pokémon's menu; back; closed.
     walk(${game} party STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:DOWN 230:A 300:B 340:B"
-        CHECKS 1-450:size=240x160 30:picture 150:picture 150:top=90 210:bottomdiff=150 250:bottomdiff=210 450:picture
+        CHECKS 1-450:size=wide 30:picture 150:picture 150:top=90 210:bottomdiff=150 250:bottomdiff=210 450:picture
         CRC_FRAMES 30 100 150 210 250 310 350 450)
 
     # The summary screen from the party menu, which the frontend does not rebuild: the game's whole frame mirrored (on a
     # two-frame core with a canvas smaller than 240x160 it goes out whole at 240x160, mirror_frames.cmake; the stacked
     # picture recorded here has it cut to the canvas, as the stacked core shows it); back to the party menu.
     walk(${game} summary STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A 330:B"
-        CHECKS 1-450:size=240x160 320:picture 420:picture
+        CHECKS 1-450:size=wide 320:picture 420:picture
         CRC_FRAMES 300 320 360 420)
 
     # The idle party, standing still.
-    walk(${game} idle STATE party3_grass FRAMES 120 CHECKS 1-120:size=240x160 30:picture 10-120:still
+    walk(${game} idle STATE party3_grass FRAMES 120 CHECKS 1-120:size=wide 30:picture 10-120:still
         CRC_FRAMES 30)
 
     # The overworld with one Pokémon, and the popups' fixtures, as they come up.
-    walk(${game} route STATE ${route} FRAMES 60 CHECKS 60:picture 60:size=240x160 CRC_FRAMES 60)
+    walk(${game} route STATE ${route} FRAMES 60 CHECKS 60:picture 60:size=wide CRC_FRAMES 60)
     walk(${game} pop_grass STATE pop_grass FRAMES 60 CHECKS 60:picture CRC_FRAMES 60)
     walk(${game} pop_battle STATE pop_battle FRAMES 60 CHECKS 60:picture 60:size=wide CRC_FRAMES 60)
 
@@ -91,13 +91,23 @@ foreach(game firered emerald)
 endforeach()
 
 # A level gained: the attack, the messages, the level-up window on the bottom (page 1, the gains; page 2, the stats;
-# never on the top, which holds), the battle's end with its fade, the overworld's idle party.
+# never on the top, which holds), the battle's end with its fade, the overworld's idle party (widened to 284x160).
 walk(firered levelup STATE levelup_ready FRAMES 2400 KEYS "20:A 50:A 200-2160/45:A"
-    CHECKS 3-1900:size=wide 2400:size=240x160 1930:picture 1980:bottomdiff=1930 2400:picture
+    CHECKS 3-1900:size=wide 2400:size=wide 1930:picture 1980:bottomdiff=1930 2400:picture
     CRC_FRAMES 1880 1930 1980 2040 2100 2400)
 walk(emerald levelup STATE levelup_ready FRAMES 1000 KEYS "20:A 50:A 200-700/45:A"
-    CHECKS 3-600:size=wide 1000:size=240x160 530:picture 580:bottomdiff=530 1000:picture
+    CHECKS 3-600:size=wide 1000:size=wide 530:picture 580:bottomdiff=530 1000:picture
     CRC_FRAMES 480 530 580 640 700 1000)
+
+# Widened overworld exploration: route -> town (map-name popup, mid-step scroll, side-margin NPCs) -> indoor house.
+walk(firered overworld_wide STATE route1_grass FRAMES 540
+    KEYS "10-165/1:DOWN 170-188/1:LEFT 195-235/1:DOWN 240-310/1:RIGHT 320-370/1:UP"
+    CHECKS 1-350:size=wide 450-540:size=wide 5:picture 520:picture
+    CRC_FRAMES 5 90 315 520)
+walk(emerald overworld_wide STATE route101_grass FRAMES 720
+    KEYS "10-120/1:RIGHT 130-280/1:DOWN 290-360/1:LEFT 370-388/1:RIGHT 395-435/1:DOWN 440-510/1:LEFT 520-570/1:UP"
+    CHECKS 1-550:size=wide 650-720:size=wide 5:picture 700:picture
+    CRC_FRAMES 5 250 380 700)
 
 # FireRed's rival battle: a trainer's intro.
 walk(firered rival_intro STATE rival_battle_intro FRAMES 200 CHECKS 100:picture 200:picture CRC_FRAMES 50 100 150 200)

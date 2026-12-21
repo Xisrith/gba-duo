@@ -112,6 +112,26 @@ bool emu_split_on(void);
  * in a target built with DUO_BATTLE_WIDE 0. */
 void emu_set_battle_top(int period, int dx, int dy);
 
+/* How a Gen III release lays out its overworld in RAM, for widening the overworld top screen to 284x160
+ * (overworld_top.h). Passed to emu_set_overworld_top (NULL disables). */
+struct EmuOverworldTop {
+	uint32_t gMain;
+	uint32_t inBattleOffset;
+	uint32_t overworldCb2;
+	uint32_t backupMapLayout;
+	uint32_t mapHeader;
+	uint32_t saveBlock1Ptr;
+	uint32_t objectEvents;
+	uint32_t sprites;
+	uint32_t spriteCoordOffset;
+	uint16_t primaryMetatiles;
+	bool isFrlg;
+};
+
+/* Between frames: enable or disable Gen III overworld top-screen widening (284x160). NULL disables. Does nothing
+ * in a target built with DUO_BATTLE_WIDE 0. */
+void emu_set_overworld_top(const struct EmuOverworldTop* config);
+
 /* Between frames: mirror on or off. While on, the whole frame goes to the band (for the bottom screen) and the
  * picture is not touched, so it stays frozen at its size. The split keeps its state and is refused while it is on. */
 void emu_set_mirror(bool on);
