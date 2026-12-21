@@ -141,9 +141,6 @@ enum BagReader_Phase BagReader_phase(const struct BagReader* r, const struct Gen
 	if (u32(s, r->gMain + 4) != r->release->bagRun) {
 		return BagReader_Phase_OTHER;
 	}
-	if (!kt_contains_i32(r->shownLocations, r->shownLocationsSize, u8(s, r->release->state + 4))) {
-		return BagReader_Phase_OTHER;
-	}
 	int64_t func = 0;
 	if (!bagTask(r, s, &func)) {
 		return BagReader_Phase_POPUP;
@@ -161,9 +158,6 @@ bool BagReader_view(const struct BagReader* r, const struct Gen3Mem* snapshot, s
 		return false;
 	}
 	int32_t location = u8(s, release->state + 4);
-	if (!kt_contains_i32(r->shownLocations, r->shownLocationsSize, location)) {
-		return false;
-	}
 	int64_t func = 0; /* bagTask(s)?.second ?: 0L */
 	if (!bagTask(r, s, &func)) {
 		func = 0;

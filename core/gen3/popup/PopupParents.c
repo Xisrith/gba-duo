@@ -17,7 +17,7 @@ const struct PopupParent PopupParents_FRLG_BAG = {
 
 static const struct WindowKey EMERALD_BAG_OWN[] = { { 0, 14, 2, 15, 16 }, { 0, 4, 1, 8, 2 } };
 static const struct PopupParentSlotsEntry EMERALD_BAG_SLOTS[] = {
-	{ { 0, 0, 13, 14, 6 }, { .x = 0, .y = 122, .room = 205, .lines = 2, .pitch = 16, .reflow = true } },
+	{ { 0, 0, 13, 14, 6 }, { .x = 6, .y = 122, .room = 199, .lines = 2, .pitch = 16, .reflow = true } },
 };
 static const struct WindowKey EMERALD_BAG_PANEL_0[] = { { 0, 1, 13, 5, 6 }, { 0, 7, 13, 4, 6 } };
 static const struct Panel EMERALD_BAG_PANELS[] = { { EMERALD_BAG_PANEL_0, 2, .x = 8, .y = 104 } };
