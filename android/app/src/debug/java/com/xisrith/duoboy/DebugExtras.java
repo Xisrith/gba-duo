@@ -20,15 +20,23 @@ import java.io.File;
  * are when a game starts). An intent with none of them changes nothing.
  */
 final class DebugExtras {
-    static void apply(Intent intent, File states) {
-        if (intent == null || !(intent.hasExtra("state") || intent.hasExtra("keys") || intent.hasExtra("frames")
+    /** Applies debug extras for a fresh launch; {@code state} is already handled by {@link Launch#initialState}. */
+    static void applyOnLaunch(Intent intent, File states) {
+        apply(intent, states, false);
+    }
+
+    /** Applies debug extras (including {@code state}) to an already-running game. */
+    static void applyWhilePlaying(Intent intent, File states) {
+        apply(intent, states, true);
+    }
+
+    private static void apply(Intent intent, File states, boolean includeState) {
+        boolean hasState = includeState && intent != null && intent.hasExtra("state");
+        if (intent == null || !(hasState || intent.hasExtra("keys") || intent.hasExtra("frames")
                 || intent.hasExtra("ff") || intent.hasExtra("cc") || intent.hasExtra("smooth"))) {
             return;
         }
-        String state = intent.getStringExtra("state");
-        if (state != null && !state.startsWith("/")) {
-            state = new File(states, state).getPath();
-        }
+        String state = hasState ? Launch.resolveStatePath(intent.getStringExtra("state"), states) : null;
         debug(state, intent.getStringExtra("keys"), intent.getIntExtra("frames", 0), intent.getIntExtra("ff", -1),
                 intent.getIntExtra("cc", -1), intent.getIntExtra("smooth", -1));
     }
