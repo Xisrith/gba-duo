@@ -23,10 +23,10 @@
 
 /**
  * The top screen's request for one loop: the battle scene cut at [BAND] (widened by [widen]), and what [MenuMirror]
- * settled on. Each of the 16 is made once, so a loop allocates nothing.
+ * settled on. Each of the 32 is made once, so a loop allocates nothing.
  */
 struct Gen3Frontend_TopRequests {
-	struct TopRequest all[16];
+	struct TopRequest all[32];
 };
 
 /* The constructor: TopRequests(widen), widen NULL for null. */
@@ -34,6 +34,9 @@ void Gen3Frontend_TopRequests_init(struct Gen3Frontend_TopRequests* requests, co
 
 const struct TopRequest* Gen3Frontend_TopRequests_of(const struct Gen3Frontend_TopRequests* requests, bool scene,
                                                      const struct MenuMirror* menus);
+
+const struct TopRequest* Gen3Frontend_TopRequests_ofBattle(const struct Gen3Frontend_TopRequests* requests, bool scene,
+                                                           const struct MenuMirror* menus, bool battleAction);
 
 /** The whole frame on the top: no split, no hold, no mirror. */
 const struct TopRequest* Gen3Frontend_TopRequests_whole(const struct Gen3Frontend_TopRequests* requests);

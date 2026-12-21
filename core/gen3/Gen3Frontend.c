@@ -82,7 +82,9 @@ static const struct TopRequest* sessionAfterFrames(void* self) {
 	snapshot(s, true);
 	bool scene = Gen3Battle_isBattleScene(battle, s->mem);
 	Gen3Battle_stepMenus(battle, &s->menuMirror, s->mem);
-	return Gen3Frontend_TopRequests_of(&s->requests, scene, &s->menuMirror);
+	enum BattleMode mode;
+	bool battleAction = scene && Gen3Battle_mode(battle, s->mem, &mode) && mode == BattleMode_ACTION;
+	return Gen3Frontend_TopRequests_ofBattle(&s->requests, scene, &s->menuMirror, battleAction);
 }
 
 static void snapshot(struct Gen3Frontend_Session* s, bool on) {
@@ -167,23 +169,31 @@ const struct BattleTop* Gen3Frontend_widenFor(const struct BattleTop* look, cons
 #define HOLD 2
 #define MIRROR 4
 #define KEEP 8
+#define RECORD 16
 
 void Gen3Frontend_TopRequests_init(struct Gen3Frontend_TopRequests* requests, const struct BattleTop* widen) {
-	for (int i = 0; i < 16; ++i) {
+	for (int i = 0; i < 32; ++i) {
 		requests->all[i] = (struct TopRequest) {
 			.band = (i & SCENE) != 0 ? Gen3Frontend_BAND : SplitGate_NONE,
 			.widen = widen,
 			.hold = (i & HOLD) != 0,
 			.mirror = (i & MIRROR) != 0,
 			.keepTop = (i & KEEP) != 0,
+			.recordTop = (i & RECORD) != 0,
 		};
 	}
 }
 
+const struct TopRequest* Gen3Frontend_TopRequests_ofBattle(const struct Gen3Frontend_TopRequests* requests, bool scene,
+                                                           const struct MenuMirror* menus, bool battleAction) {
+	bool record = scene && battleAction && menus->keep;
+	return &requests->all[(scene ? SCENE : 0) | (menus->hold ? HOLD : 0) | (menus->mirror ? MIRROR : 0) |
+	                      (menus->keep ? KEEP : 0) | (record ? RECORD : 0)];
+}
+
 const struct TopRequest* Gen3Frontend_TopRequests_of(const struct Gen3Frontend_TopRequests* requests, bool scene,
                                                      const struct MenuMirror* menus) {
-	return &requests->all[(scene ? SCENE : 0) | (menus->hold ? HOLD : 0) | (menus->mirror ? MIRROR : 0) |
-	                      (menus->keep ? KEEP : 0)];
+	return Gen3Frontend_TopRequests_ofBattle(requests, scene, menus, false);
 }
 
 const struct TopRequest* Gen3Frontend_TopRequests_whole(const struct Gen3Frontend_TopRequests* requests) {

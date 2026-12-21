@@ -53,6 +53,8 @@ struct TopRequest {
 	bool mirror; /* default false */
 	/** Copy the top's picture now, for a later [hold] (one from before a fade to black). */
 	bool keepTop; /* default false */
+	/** Record the top's picture into the battle idle loop ring buffer (settled BattleMode_ACTION). */
+	bool recordTop; /* default false */
 };
 
 /** The bottom screen's surface.

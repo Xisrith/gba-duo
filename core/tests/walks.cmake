@@ -44,15 +44,15 @@ foreach(game firered emerald)
         CHECKS 100:picture 200:size=wide 200:picture
         CRC_FRAMES 20 45 70 100 130 200)
 
-    # The Bag from a battle: BAG chosen, the top holds the battle picture (and its width) while the Bag is mirrored,
-    # rebuilt on the bottom; back to the commands.
+    # The Bag from a battle: BAG chosen, the top keeps animating the recorded battle idle loop (36-frame period) while
+    # the Bag is mirrored, rebuilt on the bottom; back to the commands.
     walk(${game} battle_bag STATE bag_wild_action_menu FRAMES 330 KEYS "20:RIGHT 40:A 200:B"
-        CHECKS 3-330:size=wide 30:picture 150:picture 150:top=60 190:top=60 150:bottomdiff=30 330:picture
+        CHECKS 3-330:size=wide 30:picture 150:picture 150:topdiff=60 168:topdiff=150 186:top=150 150:bottomdiff=30 330:picture
         CRC_FRAMES 30 50 60 150 250 330)
 
-    # The party from a battle: POKéMON chosen, the party menu rebuilt on the bottom while the top holds.
+    # The party from a battle: POKéMON chosen, the party menu rebuilt on the bottom while the top keeps animating.
     walk(${game} battle_party STATE party6_action_menu FRAMES 330 KEYS "20:DOWN 40:A 200:B"
-        CHECKS 3-330:size=wide 150:picture 150:top=60 330:picture
+        CHECKS 3-330:size=wide 150:picture 150:topdiff=60 168:topdiff=150 186:top=150 330:picture
         CRC_FRAMES 30 60 150 250 330)
 
     # The Bag from the overworld: START, BAG; another pocket and back; an item's menu; TOSS and its quantity box,
