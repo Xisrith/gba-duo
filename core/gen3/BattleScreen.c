@@ -18,6 +18,7 @@ void BattleScreen_init(struct BattleScreen* screen, const struct BattleWindows* 
 	screen->top = Gen3BattleLayout_topBox(windows);
 	screen->lower = Gen3BattleLayout_lowerArea(windows);
 	Gen3BattleLayout_cells(windows, screen->cells);
+	Gen3BattleLayout_yesNoCells(windows, screen->yesNoCells);
 }
 
 static void frame(struct BattleScreen* screen, const uint32_t* src, const struct WindowDraw* d);
@@ -51,6 +52,7 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
 		break;
 	case BattleMode_MESSAGE:
 	case BattleMode_LEVEL_UP:
+	case BattleMode_YES_NO:
 		src = band;
 		win = &windows->messageAlone;
 		break;
@@ -95,6 +97,11 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
 		    WindowDraw_insideTop(&d), &d);
 		break;
 	}
+	case BattleMode_YES_NO:
+		for (int32_t i = 0; i < 2; ++i) {
+			BattleButtons_yesNo(buttons, screen->pixels, WIDTH, &screen->yesNoCells[i], i, i == state->yesNoCursor);
+		}
+		break;
 	}
 	return screen->pixels;
 }

@@ -35,6 +35,10 @@ struct Gen3Game {
 	int64_t execFlags;
 	int64_t actionCursor;
 	int64_t moveCursor;
+	/** gBattleCommunication (RAM): [0] MULTIUSE_STATE, [1] CURSOR_POSITION (0 YES, 1 NO); 0 when not mapped (R/S). */
+	int64_t battleCommunication;
+	/** gMultiUsePlayerCursor (RAM): Emerald's CONTROLLER_YESNOBOX cursor (0 YES, 1 NO); 0 elsewhere. */
+	int64_t yesNoCursor;
 	/** gDisplayedStringBattle: the battle message being printed, placeholders already filled in. */
 	int64_t battleText;
 	/** ROM: gMoveNames (13 bytes each) and gBattleMoves (12 bytes each). */

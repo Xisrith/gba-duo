@@ -12,7 +12,7 @@
  *
  * C: before the includes, because Gen3BattleLayout.h (which Gen3Game.h includes) takes it.
  */
-enum BattleMode { BattleMode_MESSAGE, BattleMode_ACTION, BattleMode_MOVES, BattleMode_LEVEL_UP };
+enum BattleMode { BattleMode_MESSAGE, BattleMode_ACTION, BattleMode_MOVES, BattleMode_LEVEL_UP, BattleMode_YES_NO };
 
 #include "Gen3Assets.h"
 #include "Gen3Game.h"
@@ -61,6 +61,8 @@ struct BattleView {
 	struct BattleMove moves[BattleView_MOVES_MAX];
 	int32_t movesSize;
 	int32_t moveCursor;
+	/** 0 YES, 1 NO: the game's battle Yes/No cursor. */
+	int32_t yesNoCursor;
 };
 
 /* The data class's ==: every field (moves: the first movesSize). */
@@ -89,6 +91,9 @@ struct Gen3Battle {
 	int32_t moveData[Gen3Battle_MOVE_COUNT];
 	/** The battle UI's art from the ROM; null for a release whose art isn't mapped (the live pixels then). */
 	struct Gen3Assets* assets;
+	/** The ROM image passed to Gen3Battle_load, for reading battle script opcodes when a snapshot omits rom. */
+	const uint8_t* rom;
+	size_t romSize;
 };
 
 /** A builder for the game's battle strip from [assets] (one per render thread: it reuses its buffers).
@@ -112,6 +117,13 @@ bool Gen3Battle_bandState(const struct Gen3Battle* battle, const struct Gen3Mem*
  * C: read32 is gen3_read32 on mem.
  */
 bool Gen3Battle_levelUpPopup(const struct Gen3Battle* battle, const struct Gen3Mem* mem);
+
+/**
+ * Emu thread, live memory: an in-battle Yes/No prompt is coming or up (switch Pokémon, use next Pokémon, learn/stop
+ * learning move, caught Pokémon nickname, or Emerald's CONTROLLER_YESNOBOX), so the top screen holds its picture and
+ * B_WIN_YESNO never shows there.
+ */
+bool Gen3Battle_yesNoPopup(const struct Gen3Battle* battle, const struct Gen3Mem* mem);
 
 /** Emu thread, live memory: the battle scene is running (not its Bag or party screens).
  * C: read8 / read32 are gen3_read8 / gen3_read32 on mem. */

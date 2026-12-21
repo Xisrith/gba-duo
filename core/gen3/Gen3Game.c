@@ -12,7 +12,8 @@
 	{ \
 		.name = (name_), .gMain = 0x030030F0, .inBattleOffset = 0x439, .battleMainCb2 = 0x08011115, \
 		.battleMons = 0x02023BE4, .bufferA = 0x02022BC4, .execFlags = 0x02023BC8, .actionCursor = 0x02023FF8, \
-		.moveCursor = 0x02023FFC, .battleText = 0x0202298C, .moveNames = (moveNames_), .battleMoves = (battleMoves_), \
+		.moveCursor = 0x02023FFC, .battleCommunication = 0x02023E82, .yesNoCursor = 0, .battleText = 0x0202298C, \
+		.moveNames = (moveNames_), .battleMoves = (battleMoves_), \
 		.windows = &BattleWindows_FRLG, .ui = (ui_), .menus = (menus_), \
 		.levelUp = &(const struct Gen3LevelUp) { .scriptInstr = 0x02023D74, .script = (levelUpScript), \
 			.battleScripting = 0x02023FC4, .battleStruct = 0x02023FE8, .battleResources = 0x02023FF4, .party = 0x02024284 }, \
@@ -23,7 +24,8 @@
 	{ \
 		.name = (name_), .gMain = 0x03001770, .inBattleOffset = 0x43D, .battleMainCb2 = 0x0800F809, \
 		.battleMons = 0x02024A80, .bufferA = 0x02023A60, .execFlags = 0x02024A64, .actionCursor = 0x02024E60, \
-		.moveCursor = 0x02024E64, .battleText = 0x020238CC, .moveNames = (moveNames_), .battleMoves = (battleMoves_), \
+		.moveCursor = 0x02024E64, .battleCommunication = 0, .yesNoCursor = 0, .battleText = 0x020238CC, \
+		.moveNames = (moveNames_), .battleMoves = (battleMoves_), \
 		.windows = &BattleWindows_RS, .ui = NULL, .menus = NULL, .levelUp = NULL, .battleTop = NULL, \
 	}
 
@@ -39,6 +41,7 @@ static const struct {
 		.name = "Emerald", .gMain = 0x030022C0, .inBattleOffset = 0x439, .battleMainCb2 = 0x08038421,
 		.battleMons = 0x02024084,
 		.bufferA = 0x02023064, .execFlags = 0x02024068, .actionCursor = 0x020244AC, .moveCursor = 0x020244B0,
+		.battleCommunication = 0x02024332, .yesNoCursor = 0x02024064,
 		.battleText = 0x02022E2C, .moveNames = 0x0831977C, .battleMoves = 0x0831C898, .windows = &BattleWindows_EMERALD,
 		.ui = &Gen3UiAddresses_EMERALD,
 		.menus = &Gen3Menus_EMERALD,
