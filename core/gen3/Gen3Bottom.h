@@ -19,6 +19,7 @@
 #include "Snapshot.h"
 #include "bag/BagPanel.h"
 #include "gen3_mem.h"
+#include "menu/CaseScreen.h"
 #include "menu/HelpScreen.h"
 #include "party/PartyScreen.h"
 
@@ -76,6 +77,7 @@ struct Gen3Bottom {
 	uint32_t mirrorPadding;
 	struct BagPanel bagPanel; // BAG v1
 	struct HelpScreen helpScreen;
+	struct CaseScreen caseScreen;
 
 	// ---- From the game's own art, preloaded (FR / LG / Emerald) ------------------------------------------------
 

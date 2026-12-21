@@ -102,6 +102,20 @@ walk(emerald levelup STATE levelup_ready FRAMES 1000 KEYS "20:A 50:A 200-700/45:
 # FireRed's rival battle: a trainer's intro.
 walk(firered rival_intro STATE rival_battle_intro FRAMES 200 CHECKS 100:picture 200:picture CRC_FRAMES 50 100 150 200)
 
+# Rebuilt Bag sub-menus: TM Case (FR), Berry Pouch (FR), and Pokeblock Case (Emerald).
+walk(firered tm_case STATE bag_route1_grass FRAMES 420
+    KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:DOWN 195:DOWN 215:A 245:A 340:A"
+    CHECKS 1-420:size=240x160 320:picture 380:picture 380:bottomdiff=320
+    CRC_FRAMES 320 380)
+walk(firered berry_pouch STATE bag_route1_grass FRAMES 440
+    KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:DOWN 195:DOWN 210:DOWN 230:A 260:A 360:A"
+    CHECKS 1-440:size=240x160 340:picture 400:picture 400:bottomdiff=340
+    CRC_FRAMES 340 400)
+walk(emerald pokeblock_case STATE bag_route101_grass FRAMES 360
+    KEYS "10:START 40:UP 55:UP 70:A 150:LEFT 180:DOWN 195:DOWN 215:A 245:A"
+    CHECKS 1-360:size=240x160 320:picture
+    CRC_FRAMES 320)
+
 # FireRed's L/R Help System (runs inside AgbMain without changing gMain.callback2): freezes the top screen and mirrors
 # Help on the bottom screen across overworld, battle, Bag, and Party, then returns cleanly on close.
 walk(firered help_overworld STATE party3_grass FRAMES 200 KEYS "30:L 70:A 110:B"

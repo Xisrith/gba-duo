@@ -214,6 +214,21 @@ int32_t MenuLayers_readSprites(const struct Gen3Mem* mem, const uint32_t objPal[
 		if (!affine && ((a0 >> 9) & 1) != 0) {
 			continue; /* hidden */
 		}
+		if (((a0 >> 10) & 3) == 2) {
+			continue; /* OBJ window mask, not visible pixels */
+		}
+		if (affine) {
+			/* Skip affine sprites whose 2x2 matrix is all-zero (scaled to invisible on GBA hardware). */
+			int32_t m = (a1 >> 9) & 0x1F;
+			int32_t mOff = Snapshot_OFF_OAM + m * 32;
+			int32_t pa = (int16_t) (Snapshot_get(mem, mOff + 6) | (Snapshot_get(mem, mOff + 7) << 8));
+			int32_t pb = (int16_t) (Snapshot_get(mem, mOff + 14) | (Snapshot_get(mem, mOff + 15) << 8));
+			int32_t pc = (int16_t) (Snapshot_get(mem, mOff + 22) | (Snapshot_get(mem, mOff + 23) << 8));
+			int32_t pd = (int16_t) (Snapshot_get(mem, mOff + 30) | (Snapshot_get(mem, mOff + 31) << 8));
+			if (pa == 0 && pb == 0 && pc == 0 && pd == 0) {
+				continue;
+			}
+		}
 		if (((a0 >> 13) & 1) != 0) {
 			continue; /* 8bpp */
 		}

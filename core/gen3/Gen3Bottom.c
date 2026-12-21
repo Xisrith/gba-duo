@@ -90,6 +90,12 @@ bool Gen3Bottom_init(struct Gen3Bottom* p, const struct Gen3Battle* battle, cons
 		PartyScreen_free(&p->party);
 		return false;
 	}
+	if (!CaseScreen_init(&p->caseScreen)) {
+		HelpScreen_free(&p->helpScreen);
+		BagPanel_free(&p->bagPanel);
+		PartyScreen_free(&p->party);
+		return false;
+	}
 	return true;
 }
 
@@ -107,6 +113,7 @@ void Gen3Bottom_free(struct Gen3Bottom* p) {
 		return;
 	}
 	BattleBandBuilder_free(p->preparedBuilder);
+	CaseScreen_free(&p->caseScreen);
 	HelpScreen_free(&p->helpScreen);
 	BagPanel_free(&p->bagPanel);
 	PartyScreen_free(&p->party);
@@ -119,6 +126,7 @@ void Gen3Bottom_prepare(struct Gen3Bottom* p) {
 	}
 	BagPanel_prepare(&p->bagPanel, p->battle);
 	PartyScreen_prepare(&p->party, p->battle);
+	CaseScreen_prepare(&p->caseScreen, p->battle);
 }
 
 void Gen3Bottom_restart(struct Gen3Bottom* p) {
@@ -126,6 +134,7 @@ void Gen3Bottom_restart(struct Gen3Bottom* p) {
 	PartyScreen_restart(&p->party);
 	BagPanel_restart(&p->bagPanel);
 	HelpScreen_restart(&p->helpScreen);
+	CaseScreen_restart(&p->caseScreen);
 }
 
 void Gen3Bottom_resize(struct Gen3Bottom* p, int32_t widthPx, int32_t heightPx, int32_t scale) {
@@ -255,6 +264,14 @@ static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, 
 			if (p->bagPanel.dirty || p->redraw) {
 				BagPanel_drawTo(&p->bagPanel, p->target, p->surfaceWidth, p->surfaceHeight, p->scale);
 			}
+			p->mirrorShown = true;
+			p->redraw = false;
+			p->clear = false;
+			return;
+		}
+		// TM Case (FR/LG), Berry Pouch (FR/LG), and Pokeblock Case (Emerald) rebuilt at 213x160.
+		if (CaseScreen_render(&p->caseScreen, battle, buffer, p->target, p->surfaceWidth, p->surfaceHeight, p->scale,
+		                      p->redraw)) {
 			p->mirrorShown = true;
 			p->redraw = false;
 			p->clear = false;
