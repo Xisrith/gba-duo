@@ -268,6 +268,15 @@ static void idle(const char* prefix, struct Setup* s) {
 		t_context(NULL);
 		uint32_t* px = t_alloc(WIDTH * HEIGHT * sizeof(uint32_t)); /* .copyOf() */
 		memcpy(px, PartyScreenBuilder_build(&s->builder, view), WIDTH * HEIGHT * sizeof(uint32_t));
+		// The empty CANCEL pill is erased with the panel stripes from 64 pixels left of it.
+		for (int32_t y = 136; y < 160; ++y) {
+			for (int32_t x = 149; x < WIDTH; ++x) {
+				if (px[y * WIDTH + x] != px[y * WIDTH + x - 64]) {
+					t_context("%s ow%d cancel pill stripe at (%d, %d)", prefix, (int) k, (int) x, (int) y);
+					ASSERT_EQ_HEX(px[y * WIDTH + x - 64], px[y * WIDTH + x]);
+				}
+			}
+		}
 		expect_picture(t_format("PartyScreenRomTest/idle/%s/ow%d", release, (int) k), px, WIDTH, HEIGHT);
 		/* writeMock("overworld/..", ..): not translated */
 	}

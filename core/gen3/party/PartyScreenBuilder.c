@@ -108,6 +108,7 @@ void PartyScreenBuilder_free(struct PartyScreenBuilder* b) {
 }
 
 static void drawBackground(struct PartyScreenBuilder* b);
+static void eraseCancelPill(struct PartyScreenBuilder* b);
 static void drawSlot(struct PartyScreenBuilder* b, const struct PartyView* view, int32_t i);
 static void drawCancel(struct PartyScreenBuilder* b, const struct PartyView* view);
 static void drawMessage(struct PartyScreenBuilder* b, const struct PartyView* view);
@@ -117,6 +118,9 @@ static int32_t drawTile(struct ByteArray tiles, int32_t tile, bool hflip, bool v
 
 const uint32_t* PartyScreenBuilder_build(struct PartyScreenBuilder* b, const struct PartyView* view) {
 	drawBackground(b);
+	if (view->idle) {
+		eraseCancelPill(b);
+	}
 	for (int32_t i = 0; i < 6; ++i) {
 		drawSlot(b, view, i);
 	}
@@ -127,6 +131,16 @@ const uint32_t* PartyScreenBuilder_build(struct PartyScreenBuilder* b, const str
 		       RIGHT_END_DX);
 	}
 	return b->pixels;
+}
+
+static void eraseCancelPill(struct PartyScreenBuilder* b) {
+	uint32_t* pixels = b->pixels;
+	// The background's empty button where CANCEL goes would read as a button: the panel's stripes from beside it.
+	for (int32_t y = CANCEL_Y - 8; y < CANCEL_Y + 24; ++y) {
+		for (int32_t x = CANCEL_X + RIGHT_END_DX - 8; x < WIDTH; ++x) {
+			pixels[y * WIDTH + x] = pixels[y * WIDTH + x - PILL_SHIFT];
+		}
+	}
 }
 
 /* (range).first { predicate }: C: the first index of from, from + step, .. up to (not past) end where the pixel at
@@ -154,12 +168,7 @@ static struct Bounds spriteBounds(struct ByteArray tiles, int32_t w, int32_t h, 
 const uint32_t* PartyScreenBuilder_placeholder(struct PartyScreenBuilder* b, bool ball) {
 	uint32_t* pixels = b->pixels;
 	drawBackground(b);
-	// The background's empty button where CANCEL goes would read as a button: the panel's stripes from beside it.
-	for (int32_t y = CANCEL_Y - 8; y < CANCEL_Y + 24; ++y) {
-		for (int32_t x = CANCEL_X + RIGHT_END_DX - 8; x < WIDTH; ++x) {
-			pixels[y * WIDTH + x] = pixels[y * WIDTH + x - PILL_SHIFT];
-		}
-	}
+	eraseCancelPill(b);
 	// The panel framed on both sides: its left edge (the dark margin, the frame, the rounded corners) mirrored onto
 	// the right, as the game's tiles flipped horizontally.
 	uint32_t surround = pixels[(HEIGHT / 2) * WIDTH];
