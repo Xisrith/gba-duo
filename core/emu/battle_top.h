@@ -65,6 +65,7 @@ enum TitleTopMode {
     TITLE_TOP_FRLG = 1,
     TITLE_TOP_EMERALD = 2,
     TITLE_TOP_MAIN_MENU = 3,
+    TITLE_TOP_EDGE_EXTEND = 4,
 };
 
 /**

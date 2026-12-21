@@ -84,6 +84,16 @@ static const struct TopRequest* sessionAfterFrames(void* self) {
 	Gen3Battle_stepMenus(battle, &s->menuMirror, s->mem);
 	if (!scene && !s->menuMirror.hold && !s->menuMirror.mirror) {
 		int32_t titleMode = Gen3Battle_titleTopMode(battle, s->mem);
+		if (titleMode == TitleTop_NONE && battle->game->titleTop && battle->game->menus) {
+			bool help = Gen3Battle_helpActive(battle, s->mem);
+			bool inBattle = (gen3_read8(s->mem, battle->game->gMain + battle->game->inBattleOffset) & 0x02) != 0;
+			int64_t cb2 = gen3_read32(s->mem, battle->game->gMain + 4);
+			bool inGameMenu = cb2 != 0 && cb2 != battle->game->menus->overworldCb2 &&
+			                  s->bottomPainter && s->bottomPainter->party.loaded.loaded;
+			if (help || (inBattle && cb2 != battle->game->battleMainCb2) || inGameMenu) {
+				titleMode = TitleTop_EDGE_EXTEND_MODE;
+			}
+		}
 		if (titleMode != TitleTop_NONE) {
 			return Gen3Frontend_TopRequests_title(&s->requests, titleMode);
 		}
@@ -189,7 +199,7 @@ void Gen3Frontend_TopRequests_init(struct Gen3Frontend_TopRequests* requests, co
 			.titleMode = TitleTop_NONE,
 		};
 	}
-	for (int i = 0; i < 3; ++i) {
+	for (int i = 0; i < 4; ++i) {
 		requests->title[i] = (struct TopRequest) {
 			.band = SplitGate_NONE,
 			.widen = NULL,
@@ -216,7 +226,7 @@ const struct TopRequest* Gen3Frontend_TopRequests_of(const struct Gen3Frontend_T
 
 const struct TopRequest* Gen3Frontend_TopRequests_title(const struct Gen3Frontend_TopRequests* requests,
                                                         int32_t titleMode) {
-	if (titleMode >= TitleTop_FRLG_MODE && titleMode <= TitleTop_MAIN_MENU_MODE) {
+	if (titleMode >= TitleTop_FRLG_MODE && titleMode <= TitleTop_EDGE_EXTEND_MODE) {
 		return &requests->title[titleMode - 1];
 	}
 	return &requests->all[0];

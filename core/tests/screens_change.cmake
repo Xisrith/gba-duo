@@ -61,7 +61,7 @@ duo_run(--rom "${ROM}" --state "${state}" --frames 330 --keys "${W_${GAME}_battl
     --screens "284x160,213x160" --screens-at "150:284x160,0x0" --screens-at "280:284x160,213x160")
 frames_log()
 expect(3-45 284x160 any)
-expect(80-149 240x160 any)
+expect(80-149 284x160 any)
 expect(150-279 240x160 none)
 expect(280-281 240x160 any)
 expect(282-330 284x160 any)

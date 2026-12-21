@@ -122,6 +122,7 @@ extern const struct OverworldTop OverworldTop_EMERALD;
 #define TitleTop_FRLG_MODE 1
 #define TitleTop_EMERALD_MODE 2
 #define TitleTop_MAIN_MENU_MODE 3
+#define TitleTop_EDGE_EXTEND_MODE 4
 
 /**
  * Callbacks (gMain.callback2) of the title screen and Main Menu for one release, so the top screen can widen to

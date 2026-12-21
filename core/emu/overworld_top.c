@@ -918,6 +918,48 @@ static void draw_margin_run(const struct OwMap* m, const uint8_t* vram, const co
 	}
 }
 
+static bool bg0_opaque_at(const uint8_t* vram, const struct OwLine* l, int sx, int y) {
+	if ((l->dispcnt & 0x80u) || !(l->dispcnt & 0x0100u)) {
+		return false;
+	}
+	uint16_t cnt = l->bgcnt[0];
+	unsigned charBase = ((cnt >> 2) & 3u) * 0x4000u;
+	unsigned mapBase = ((cnt >> 8) & 0x1Fu) * 0x800u;
+	bool full = (cnt & 0x0080u) != 0;
+	unsigned screenSize = (cnt >> 14) & 3u;
+	int bx = (sx + (int) (l->bghofs[0] & 0x1FFu)) & ((screenSize & 1u) ? 511 : 255);
+	int by = (y + (int) (l->bgvofs[0] & 0x1FFu)) & ((screenSize & 2u) ? 511 : 255);
+	int tx = bx >> 3;
+	int ty = by >> 3;
+	unsigned sb = 0;
+	if (tx >= 32) {
+		sb += 1u;
+		tx -= 32;
+	}
+	if (ty >= 32) {
+		sb += (screenSize == 3u) ? 2u : 1u;
+		ty -= 32;
+	}
+	unsigned mapOff = mapBase + sb * 0x800u + (unsigned) (ty * 32 + tx) * 2u;
+	if (mapOff + 2u > VRAM_SIZE) {
+		return false;
+	}
+	uint16_t entry = (uint16_t) (vram[mapOff] | ((uint16_t) vram[mapOff + 1] << 8));
+	unsigned tile = entry & 0x03FFu;
+	int px = (entry & 0x0400u) ? (7 - (bx & 7)) : (bx & 7);
+	int py = (entry & 0x0800u) ? (7 - (by & 7)) : (by & 7);
+	if (full) {
+		unsigned off = charBase + tile * 64u + (unsigned) (py * 8 + px);
+		return off < VRAM_SIZE && vram[off] != 0;
+	}
+	unsigned off = charBase + tile * 32u + (unsigned) (py * 4 + (px >> 1));
+	if (off >= VRAM_SIZE) {
+		return false;
+	}
+	uint8_t byte = vram[off];
+	return ((px & 1) ? (byte >> 4) : (byte & 0x0Fu)) != 0;
+}
+
 void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) {
 	struct OwState* s = &g_ow;
 	struct OwMap map;
@@ -969,8 +1011,8 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) 
 	const int rightW = OVERWORLD_TOP_W - OVERWORLD_TOP_LEFT - GBA_VIDEO_HORIZONTAL_PIXELS;
 	for (int y = 0; y < LINES; y++) {
 		color_t* row = out + (size_t) y * OVERWORLD_TOP_W;
-		memcpy(row + OVERWORLD_TOP_LEFT, frame + (size_t) y * stride,
-		       GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(color_t));
+		const color_t* srcRow = frame + (size_t) y * stride;
+		memcpy(row + OVERWORLD_TOP_LEFT, srcRow, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(color_t));
 		if (!hasMap || refY < 0) {
 			color_t fill = (lines[y].dispcnt & 0x80u) ? 0xFFFFFFu : 0u;
 			for (int x = 0; x < OVERWORLD_TOP_LEFT; x++) {
@@ -978,6 +1020,18 @@ void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out) 
 			}
 			for (int x = 0; x < rightW; x++) {
 				row[OVERWORLD_TOP_LEFT + GBA_VIDEO_HORIZONTAL_PIXELS + x] = fill;
+			}
+			continue;
+		}
+		if (bg0_opaque_at(vram, &lines[y], 0, y) &&
+		    bg0_opaque_at(vram, &lines[y], GBA_VIDEO_HORIZONTAL_PIXELS - 1, y)) {
+			color_t left = srcRow[0];
+			color_t right = srcRow[GBA_VIDEO_HORIZONTAL_PIXELS - 1];
+			for (int x = 0; x < OVERWORLD_TOP_LEFT; x++) {
+				row[x] = left;
+			}
+			for (int x = 0; x < rightW; x++) {
+				row[OVERWORLD_TOP_LEFT + GBA_VIDEO_HORIZONTAL_PIXELS + x] = right;
 			}
 			continue;
 		}

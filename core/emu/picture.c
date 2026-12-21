@@ -183,6 +183,24 @@ static void whole_frame(void) {
 
 #if DUO_BATTLE_WIDE
 static void title_frame(void) {
+	if (g_state.titleTop == TITLE_TOP_EDGE_EXTEND) {
+		for (unsigned y = 0; y < FRAME_H; y++) {
+			const uint32_t* src = g_stage + (size_t) y * FRAME_W;
+			uint32_t* dst = g_state.videoBuffer + (size_t) y * BATTLE_TOP_W;
+			uint32_t left = xrgb(src[0]);
+			uint32_t right = xrgb(src[FRAME_W - 1]);
+			for (unsigned x = 0; x < BATTLE_TOP_LEFT; x++) {
+				dst[x] = left;
+			}
+			for (unsigned x = 0; x < FRAME_W; x++) {
+				dst[BATTLE_TOP_LEFT + x] = xrgb(src[x]);
+			}
+			for (unsigned x = BATTLE_TOP_LEFT + FRAME_W; x < BATTLE_TOP_W; x++) {
+				dst[x] = right;
+			}
+		}
+		return;
+	}
 	title_top_compose((enum TitleTopMode) g_state.titleTop, g_stage, FRAME_W, g_state.videoBuffer, 0);
 	to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) BATTLE_TOP_W * BATTLE_TOP_H);
 }
@@ -303,7 +321,7 @@ void emu_set_overworld_top(const struct EmuOverworldTop* config) {
 
 void emu_set_title_top(int mode) {
 #if DUO_BATTLE_WIDE
-	int next = mode >= TITLE_TOP_NONE && mode <= TITLE_TOP_MAIN_MENU ? mode : TITLE_TOP_NONE;
+	int next = mode >= TITLE_TOP_NONE && mode <= TITLE_TOP_EDGE_EXTEND ? mode : TITLE_TOP_NONE;
 	if (g_state.mirror || g_state.hold || g_state.splitY > 0) {
 		g_state.titleTop = TITLE_TOP_NONE;
 		return;
