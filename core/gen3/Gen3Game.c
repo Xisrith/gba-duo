@@ -20,7 +20,7 @@
 		.battleTop = &BattleTop_FRLG, \
 		.battleTransition = &(const struct Gen3BattleTransition) { .tasks = 0x03005090, \
 			.transitionTask = (transitionTask_), .battleTypeFlags = 0x02022B4C }, \
-		.overworldTop = &OverworldTop_FRLG, \
+		.overworldTop = &OverworldTop_FRLG, .titleTop = &TitleTop_FRLG, \
 	}
 
 #define rs(name_, moveNames_, battleMoves_) \
@@ -30,7 +30,7 @@
 		.moveCursor = 0x02024E64, .battleCommunication = 0, .yesNoCursor = 0, .battleText = 0x020238CC, \
 		.moveNames = (moveNames_), .battleMoves = (battleMoves_), \
 		.windows = &BattleWindows_RS, .ui = NULL, .menus = NULL, .levelUp = NULL, .battleTop = NULL, \
-		.battleTransition = NULL, .overworldTop = NULL, \
+		.battleTransition = NULL, .overworldTop = NULL, .titleTop = NULL, \
 	}
 
 static const struct {
@@ -55,7 +55,7 @@ static const struct {
 		.battleTop = &BattleTop_EMERALD,
 		.battleTransition = &(const struct Gen3BattleTransition) { .tasks = 0x03005E00,
 			.transitionTask = 0x08145FA9, .battleTypeFlags = 0x02022FEC },
-		.overworldTop = &OverworldTop_EMERALD,
+		.overworldTop = &OverworldTop_EMERALD, .titleTop = &TitleTop_EMERALD,
 	} },
 	{ "AXVE/2", rs("Ruby 1.2", /* moveNames = */ 0x081F8338, /* battleMoves = */ 0x081FB144) },
 	{ "AXPE/2", rs("Sapphire 1.2", 0x081F82C8, 0x081FB0D4) },
@@ -116,6 +116,30 @@ const struct OverworldTop OverworldTop_EMERALD = {
 	.spriteCoordOffset = 0x02021BBCu,
 	.primaryMetatiles = 512u,
 	.isFrlg = false,
+};
+
+/* ---- TitleTop's companion object ---- */
+
+/* FR 1.1 and LG 1.1 share the exact same title_screen.c and main_menu.c callback addresses:
+ * CB2_InitTitleScreen = 0x08078929, MainCB2 = 0x08078BB1, CB2_InitMainMenu = 0x0800C315, MainCB2_MainMenu = 0x0800C2E9. */
+const struct TitleTop TitleTop_FRLG = {
+	.titleMode = TitleTop_FRLG_MODE,
+	.titleInitCb2 = 0x08078929,
+	.titleMainCb2 = 0x08078BB1,
+	.titleExitCb2 = 0,
+	.menuInitCb2 = 0x0800C315,
+	.menuMainCb2 = 0x0800C2E9,
+};
+
+/* Emerald: CB2_InitTitleScreen = 0x080AA7A5, MainCB2 = 0x080AAB2D, CB2_GoToMainMenu = 0x080AAEB9,
+ * CB2_InitMainMenu = 0x0802F6DD, MainCB2_MainMenu = 0x0802F6B1. */
+const struct TitleTop TitleTop_EMERALD = {
+	.titleMode = TitleTop_EMERALD_MODE,
+	.titleInitCb2 = 0x080AA7A5,
+	.titleMainCb2 = 0x080AAB2D,
+	.titleExitCb2 = 0x080AAEB9,
+	.menuInitCb2 = 0x0802F6DD,
+	.menuMainCb2 = 0x0802F6B1,
 };
 
 /* ---- Gen3LevelUp ---- */

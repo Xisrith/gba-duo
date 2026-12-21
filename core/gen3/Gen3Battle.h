@@ -129,6 +129,9 @@ bool Gen3Battle_yesNoPopup(const struct Gen3Battle* battle, const struct Gen3Mem
  * C: read8 / read32 are gen3_read8 / gen3_read32 on mem. */
 bool Gen3Battle_isBattleScene(const struct Gen3Battle* battle, const struct Gen3Mem* mem);
 
+/** Emu thread, live memory: widened title screen / Main Menu mode (TitleTop_NONE when on any other screen). */
+int32_t Gen3Battle_titleTopMode(const struct Gen3Battle* battle, const struct Gen3Mem* mem);
+
 /** Emu thread, live memory: one loop of [mirror] for the game's full-screen menus (nothing without [Gen3Game.menus]).
  * C: read8 / read32 are gen3_read8 / gen3_read32 on mem. */
 void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mirror, const struct Gen3Mem* mem);

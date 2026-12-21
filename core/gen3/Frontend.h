@@ -55,6 +55,8 @@ struct TopRequest {
 	bool keepTop; /* default false */
 	/** Record the top's picture into the battle idle loop ring buffer (settled BattleMode_ACTION). */
 	bool recordTop; /* default false */
+	/** Widened title sequence / Main Menu mode (TitleTop_NONE = 0, else 1..3; 284x160 without a split). */
+	int32_t titleMode; /* default TitleTop_NONE */
 };
 
 /** The bottom screen's surface.

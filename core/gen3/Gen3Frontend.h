@@ -27,6 +27,7 @@
  */
 struct Gen3Frontend_TopRequests {
 	struct TopRequest all[32];
+	struct TopRequest title[3]; /* indexed by titleMode - 1 (FRLG title, Emerald title, Main Menu) */
 };
 
 /* The constructor: TopRequests(widen), widen NULL for null. */
@@ -37,6 +38,10 @@ const struct TopRequest* Gen3Frontend_TopRequests_of(const struct Gen3Frontend_T
 
 const struct TopRequest* Gen3Frontend_TopRequests_ofBattle(const struct Gen3Frontend_TopRequests* requests, bool scene,
                                                            const struct MenuMirror* menus, bool battleAction);
+
+/** Widened title screen or Main Menu request (titleMode 1..3), or whole frame for TitleTop_NONE. */
+const struct TopRequest* Gen3Frontend_TopRequests_title(const struct Gen3Frontend_TopRequests* requests,
+                                                        int32_t titleMode);
 
 /** The whole frame on the top: no split, no hold, no mirror. */
 const struct TopRequest* Gen3Frontend_TopRequests_whole(const struct Gen3Frontend_TopRequests* requests);

@@ -82,6 +82,12 @@ static const struct TopRequest* sessionAfterFrames(void* self) {
 	snapshot(s, true);
 	bool scene = Gen3Battle_isBattleScene(battle, s->mem);
 	Gen3Battle_stepMenus(battle, &s->menuMirror, s->mem);
+	if (!scene && !s->menuMirror.hold && !s->menuMirror.mirror) {
+		int32_t titleMode = Gen3Battle_titleTopMode(battle, s->mem);
+		if (titleMode != TitleTop_NONE) {
+			return Gen3Frontend_TopRequests_title(&s->requests, titleMode);
+		}
+	}
 	enum BattleMode mode;
 	bool battleAction = scene && Gen3Battle_mode(battle, s->mem, &mode) && mode == BattleMode_ACTION;
 	return Gen3Frontend_TopRequests_ofBattle(&s->requests, scene, &s->menuMirror, battleAction);
@@ -180,6 +186,18 @@ void Gen3Frontend_TopRequests_init(struct Gen3Frontend_TopRequests* requests, co
 			.mirror = (i & MIRROR) != 0,
 			.keepTop = (i & KEEP) != 0,
 			.recordTop = (i & RECORD) != 0,
+			.titleMode = TitleTop_NONE,
+		};
+	}
+	for (int i = 0; i < 3; ++i) {
+		requests->title[i] = (struct TopRequest) {
+			.band = SplitGate_NONE,
+			.widen = NULL,
+			.hold = false,
+			.mirror = false,
+			.keepTop = false,
+			.recordTop = false,
+			.titleMode = i + 1,
 		};
 	}
 }
@@ -194,6 +212,14 @@ const struct TopRequest* Gen3Frontend_TopRequests_ofBattle(const struct Gen3Fron
 const struct TopRequest* Gen3Frontend_TopRequests_of(const struct Gen3Frontend_TopRequests* requests, bool scene,
                                                      const struct MenuMirror* menus) {
 	return Gen3Frontend_TopRequests_ofBattle(requests, scene, menus, false);
+}
+
+const struct TopRequest* Gen3Frontend_TopRequests_title(const struct Gen3Frontend_TopRequests* requests,
+                                                        int32_t titleMode) {
+	if (titleMode >= TitleTop_FRLG_MODE && titleMode <= TitleTop_MAIN_MENU_MODE) {
+		return &requests->title[titleMode - 1];
+	}
+	return &requests->all[0];
 }
 
 const struct TopRequest* Gen3Frontend_TopRequests_whole(const struct Gen3Frontend_TopRequests* requests) {

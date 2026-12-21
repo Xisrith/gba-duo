@@ -13,6 +13,7 @@ struct BattleTop;
 struct Gen3BattleTransition;
 struct Gen3LevelUp;
 struct OverworldTop;
+struct TitleTop;
 
 /**
  * Where the battle lives in one Gen III ROM release. RAM addresses from the pret decompilations and the GBADuo packs;
@@ -60,6 +61,8 @@ struct Gen3Game {
 	const struct Gen3BattleTransition* battleTransition;
 	/** How the top screen widens the overworld to 284x160 (native overworld_top.c); null: not widened (R/S). */
 	const struct OverworldTop* overworldTop;
+	/** Title screen and Main Menu callbacks for the widened 284x160 top screen; null: not widened (R/S). */
+	const struct TitleTop* titleTop;
 };
 
 /* ---- companion object ---- */
@@ -113,6 +116,30 @@ struct OverworldTop {
 
 extern const struct OverworldTop OverworldTop_FRLG;
 extern const struct OverworldTop OverworldTop_EMERALD;
+
+/** Widened title sequence / Main Menu mode values (kept in sync with battle_top.h's enum TitleTopMode). */
+#define TitleTop_NONE 0
+#define TitleTop_FRLG_MODE 1
+#define TitleTop_EMERALD_MODE 2
+#define TitleTop_MAIN_MENU_MODE 3
+
+/**
+ * Callbacks (gMain.callback2) of the title screen and Main Menu for one release, so the top screen can widen to
+ * 284x160 across the title screen and Main Menu without snapping to 240x160 in between. Boot intro stays 240x160.
+ */
+struct TitleTop {
+	/** TitleTop_FRLG_MODE or TitleTop_EMERALD_MODE: which title screen renderer to use. */
+	int32_t titleMode;
+	int64_t titleInitCb2;
+	int64_t titleMainCb2;
+	/** Optional fade-out callback between title screen and Main Menu (Emerald CB2_GoToMainMenu; 0 if none). */
+	int64_t titleExitCb2;
+	int64_t menuInitCb2;
+	int64_t menuMainCb2;
+};
+
+extern const struct TitleTop TitleTop_FRLG;
+extern const struct TitleTop TitleTop_EMERALD;
 
 /**
  * The level-up stat window (pret's Cmd_drawlvlupbox) in one release. Checked in a headless mGBA by levelling up from the

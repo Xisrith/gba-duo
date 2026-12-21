@@ -3,11 +3,12 @@
 # what walk_crcs.cmake recorded when the pictures were looked at (core/tests/README.md). Read by tests/CMakeLists.txt
 # (W_<game>_WALKS) and by walk.cmake.
 #
-# walk(<game> <name> STATE <state or -> FRAMES <n> [KEYS <script>] [CHECKS <check>...] [CRC_FRAMES <frame>...])
+# walk(<game> <name> STATE <state or -> [SAVE <sav>] FRAMES <n> [KEYS <script>] [CHECKS <check>...] [CRC_FRAMES <frame>...])
 macro(walk game name)
-    cmake_parse_arguments(walk_arg "" "STATE;FRAMES;KEYS" "CHECKS;CRC_FRAMES" ${ARGN})
+    cmake_parse_arguments(walk_arg "" "STATE;SAVE;FRAMES;KEYS" "CHECKS;CRC_FRAMES" ${ARGN})
     list(APPEND W_${game}_WALKS ${name})
     set(W_${game}_${name}_STATE "${walk_arg_STATE}")
+    set(W_${game}_${name}_SAVE "${walk_arg_SAVE}")
     set(W_${game}_${name}_FRAMES "${walk_arg_FRAMES}")
     set(W_${game}_${name}_KEYS "${walk_arg_KEYS}")
     set(W_${game}_${name}_CHECKS "${walk_arg_CHECKS}")
@@ -85,11 +86,20 @@ foreach(game firered emerald)
     walk(${game} pop_grass STATE pop_grass FRAMES 60 CHECKS 60:picture CRC_FRAMES 60)
     walk(${game} pop_battle STATE pop_battle FRAMES 60 CHECKS 60:picture 60:size=wide CRC_FRAMES 60)
 
-    # From power-on, no save: the placeholder (the party menu's background, faded with the game) through the intro and
-    # the title screen.
-    walk(${game} power_on STATE - FRAMES 1500 KEYS "900-1500/60:A" CHECKS 1-1500:size=240x160 600:picture 1500:picture
+    # From power-on, no save: the placeholder (the party menu's background, faded with the game) through the intro
+    # (240x160 until frame 901) and the title screen (widened from frame 902 once A skips the intro).
+    walk(${game} power_on STATE - FRAMES 1500 KEYS "900-1500/60:A" CHECKS 1-901:size=240x160 600:picture 1500:picture
         CRC_FRAMES 300 600 900 1200 1500)
 endforeach()
+
+# Title sequence and Main Menu (with a save file so CONTINUE / NEW GAME shows): boot intro stays 240x160, then
+# the title screen and Main Menu widen continuously to 284x160 (or top canvas width) with no snap in between.
+walk(firered title STATE - SAVE route1_grass FRAMES 1050 KEYS "250:A 700:START"
+    CHECKS 1-251:size=240x160 253-1050:size=wide 550:picture 1000:picture
+    CRC_FRAMES 200 550 1000)
+walk(emerald title STATE - SAVE route101_grass FRAMES 1250 KEYS "250:A 1000:START"
+    CHECKS 1-251:size=240x160 253-1250:size=wide 900:picture 1200:picture
+    CRC_FRAMES 200 900 1200)
 
 # A level gained: the attack, the messages, the level-up window on the bottom (page 1, the gains; page 2, the stats;
 # never on the top, which holds), the battle's end with its fade, the overworld's idle party (widened to 284x160).

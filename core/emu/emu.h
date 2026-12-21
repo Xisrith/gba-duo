@@ -149,6 +149,10 @@ struct EmuOverworldTop {
  * in a target built with DUO_BATTLE_WIDE 0. */
 void emu_set_overworld_top(const struct EmuOverworldTop* config);
 
+/* Between frames: widen a Gen III title screen or Main Menu to 284x160 (battle_top.h's TitleTopMode; 0 = off).
+ * Takes effect immediately when not split, mirrored or held. Does nothing in a target built with DUO_BATTLE_WIDE 0. */
+void emu_set_title_top(int mode);
+
 /* Between frames: mirror on or off. While on, the whole frame goes to the band (for the bottom screen) and the
  * picture is not touched, so it stays frozen at its size. The split keeps its state and is refused while it is on. */
 void emu_set_mirror(bool on);

@@ -376,6 +376,22 @@ bool Gen3Battle_helpActive(const struct Gen3Battle* battle, const struct Gen3Mem
 	return menus && menus->helpActive != 0 && gen3_read8(mem, menus->helpActive) != 0;
 }
 
+int32_t Gen3Battle_titleTopMode(const struct Gen3Battle* battle, const struct Gen3Mem* mem) {
+	const struct Gen3Game* game = battle->game;
+	const struct TitleTop* tt = game->titleTop;
+	if (!tt) {
+		return TitleTop_NONE;
+	}
+	int64_t cb2 = gen3_read32(mem, game->gMain + 4);
+	if (cb2 == tt->titleInitCb2 || cb2 == tt->titleMainCb2 || (tt->titleExitCb2 != 0 && cb2 == tt->titleExitCb2)) {
+		return tt->titleMode;
+	}
+	if (cb2 == tt->menuInitCb2 || cb2 == tt->menuMainCb2) {
+		return TitleTop_MAIN_MENU_MODE;
+	}
+	return TitleTop_NONE;
+}
+
 void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mirror, const struct Gen3Mem* mem) {
 	const struct Gen3Game* game = battle->game;
 	const struct Gen3Menus* menus = game->menus;

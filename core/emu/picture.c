@@ -48,9 +48,11 @@ struct GbaDuoState {
 	unsigned splitH;
 #if DUO_BATTLE_WIDE
 	/* Battle top (see emu_set_battle_top): how the next Gen III battle split widens its picture (period 0 = not);
-	 * battleTop: the split in effect is widened (BATTLE_TOP_W x BATTLE_TOP_H, see battle_top.h). */
+	 * battleTop: the split in effect is widened (BATTLE_TOP_W x BATTLE_TOP_H, see battle_top.h).
+	 * titleTop: widened title screen / Main Menu mode (enum TitleTopMode; 0 = off). */
 	struct BattleTopLook battleLook;
 	bool battleTop;
+	int titleTop;
 #endif
 	/* Mirror (see emu_set_mirror): the whole frame goes to g_splitBand for the other screen, the picture is left as
 	 * it is. Hold (see emu_hold_top): the picture is left as it is (the band, if split, still goes out). */
@@ -179,6 +181,13 @@ static void whole_frame(void) {
 	to_xrgb(g_state.videoBuffer, g_stage, (size_t) FRAME_W * FRAME_H);
 }
 
+#if DUO_BATTLE_WIDE
+static void title_frame(void) {
+	title_top_compose((enum TitleTopMode) g_state.titleTop, g_stage, FRAME_W, g_state.videoBuffer, 0);
+	to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) BATTLE_TOP_W * BATTLE_TOP_H);
+}
+#endif
+
 void emu_compose(void) {
 	if (g_state.hold && g_state.loopPlaying) {
 		loop_play_frame();
@@ -188,7 +197,14 @@ void emu_compose(void) {
 	} else if (g_state.splitY > 0) {
 		split_frame(!g_state.hold);
 	} else if (!g_state.hold) {
-		whole_frame();
+#if DUO_BATTLE_WIDE
+		if (g_state.titleTop) {
+			title_frame();
+		} else
+#endif
+		{
+			whole_frame();
+		}
 	}
 }
 
@@ -232,6 +248,7 @@ unsigned emu_set_split(int y, int h) {
 	}
 	if (want) {
 #if DUO_BATTLE_WIDE
+		g_state.titleTop = 0;
 		if (g_state.splitY == 0) {
 			/* A battle's scene widened with its background, if asked for and the frame is a Gen III battle's. */
 			g_state.battleTop = g_state.battleLook.period > 0 && y == BATTLE_TOP_SCENE_H && battle_top_ready();
@@ -281,6 +298,31 @@ void emu_set_overworld_top(const struct EmuOverworldTop* config) {
 	overworld_top_set_config(config);
 #else
 	(void) config;
+#endif
+}
+
+void emu_set_title_top(int mode) {
+#if DUO_BATTLE_WIDE
+	int next = mode >= TITLE_TOP_NONE && mode <= TITLE_TOP_MAIN_MENU ? mode : TITLE_TOP_NONE;
+	if (g_state.mirror || g_state.hold || g_state.splitY > 0) {
+		g_state.titleTop = TITLE_TOP_NONE;
+		return;
+	}
+	if (next == g_state.titleTop) {
+		return;
+	}
+	bool wasWide = g_state.titleTop != TITLE_TOP_NONE;
+	bool isWide = next != TITLE_TOP_NONE;
+	g_state.titleTop = next;
+	g_state.videoWidth = isWide ? EMU_PICTURE_W : FRAME_W;
+	g_state.videoHeight = isWide ? EMU_PICTURE_H : FRAME_H;
+	if (isWide) {
+		title_frame();
+	} else if (wasWide) {
+		whole_frame();
+	}
+#else
+	(void) mode;
 #endif
 }
 

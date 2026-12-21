@@ -91,9 +91,14 @@ static void nativeRecordTop(void* self, bool active) {
 	emu_record_top(active);
 }
 
+static void nativeSetTitleTop(void* self, int32_t mode) {
+	(void) self;
+	emu_set_title_top(mode);
+}
+
 static const struct TopScreenCore NativeTopScreenCore = {
 	NULL, nativeSetBattleTop, nativeSetSplit, nativeSplitOn, nativeSetMirror, nativeHoldTop, nativeKeepTop,
-	nativeVideoWidth, nativeVideoHeight, nativeRecordTop,
+	nativeVideoWidth, nativeVideoHeight, nativeRecordTop, nativeSetTitleTop,
 };
 
 /* EmuThread's TopScreenView: nothing to do in the core (see the top of this file). */
@@ -217,6 +222,7 @@ void frontend_screens(unsigned topW, unsigned topH, bool bottom, unsigned bottom
 			emu_hold_top(false);
 			emu_set_mirror(false);
 			emu_set_split(0, 0);
+			emu_set_title_top(0);
 			TopScreenController_init(&g_topScreen, &NativeTopScreenCore, &g_view);
 		}
 	}
