@@ -75,9 +75,10 @@ foreach(game firered emerald)
         CHECKS 1-450:size=240x160 320:picture 420:picture
         CRC_FRAMES 300 320 360 420)
 
-    # The idle party, standing still.
-    walk(${game} idle STATE party3_grass FRAMES 120 CHECKS 1-120:size=240x160 30:picture 10-120:still
-        CRC_FRAMES 30)
+    # The idle party: icons toggle between their 2 ROM frames at HP-based speeds (8 frames green, 16 yellow, 32 red).
+    walk(${game} idle STATE party3_grass FRAMES 120 CHECKS 1-120:size=240x160 30:picture 38:picture
+        38:bottomdiff=30 62:bottom=30
+        CRC_FRAMES 30 38)
 
     # The overworld with one Pokémon, and the popups' fixtures, as they come up.
     walk(${game} route STATE ${route} FRAMES 60 CHECKS 60:picture 60:size=240x160 CRC_FRAMES 60)

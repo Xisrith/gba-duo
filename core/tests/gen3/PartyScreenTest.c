@@ -172,6 +172,38 @@ TEST(theIdlePartyAndThePlaceholderArePaintedAsBuilt) {
 	PartyScreen_free(screen);
 }
 
+TEST(theIdlePartyRepaintsOnlyWhenAnIconToggles) {
+	const struct Gen3Mem* rom = NULL;
+	const struct Gen3Battle* battle = fireRed(&rom);
+	struct T_Capture* ow = capture("party_firered_ow6");
+	struct PartyScreen* screen = t_alloc(sizeof(*screen));
+	ASSERT_TRUE(PartyScreen_init(screen, rom));
+	PartyScreen_prepare(screen, battle);
+	struct Painter* p = painter();
+	uint32_t* frame0 = t_alloc(WIDTH * HEIGHT * sizeof(uint32_t));
+	uint32_t* frame8 = t_alloc(WIDTH * HEIGHT * sizeof(uint32_t));
+	uint64_t savedFrame = ow->mem.frame;
+	// Frames 0..64: green/yellow/red slots toggle only at multiples of 8 (0, 8, 16, 24, 32, 40, 48, 56, 64 -> 9 paints).
+	for (uint64_t f = 0; f <= 64; ++f) {
+		ow->mem.frame = f;
+		ASSERT_TRUE(PartyScreen_renderIdle(screen, battle, &ow->mem, false, paintOn, p));
+		int wantPaints = (int) (f / 8) + 1;
+		t_context("frame %llu", (unsigned long long) f);
+		ASSERT_EQ_INT(wantPaints, p->paints);
+		if (f == 0) {
+			memcpy(frame0, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
+		} else if (f == 8) {
+			memcpy(frame8, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
+		}
+	}
+	t_context(NULL);
+	// Frame 8 differs from frame 0 (green-HP icons toggled), and frame 64 returns to frame 0 (full 64-frame LCM cycle).
+	ASSERT_TRUE(memcmp(frame0, frame8, WIDTH * HEIGHT * sizeof(uint32_t)) != 0);
+	ASSERT_EQ_BYTES(frame0, p->canvas.pixels, WIDTH * HEIGHT * sizeof(uint32_t));
+	ow->mem.frame = savedFrame;
+	PartyScreen_free(screen);
+}
+
 /* A wider canvas: the picture centred (BottomFit, scale 1), the rest in its edge colour. */
 TEST(aWiderCanvasHasThePictureCentredInItsEdgeColour) {
 	const struct Gen3Mem* rom = NULL;
