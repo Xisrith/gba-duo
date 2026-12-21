@@ -29,7 +29,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
@@ -48,7 +47,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     /** The one ROM folder the file list shows. */
     private static final File ROMS = new File("/storage/emulated/0/ROMs/gba");
     private static final String SAVE_FOLDER = "save_folder";
-    private static final String[] MENU = {"Resume", "Save state", "Load state", "Fast-forward speed: %dx", "Quit"};
     private static final String[] LAUNCH_POPUP = {"Resume", "Launch"};
 
     /** How often and how far apart {@link #updateScreens} looks again for a bottom screen that is off: 3 seconds. */
@@ -76,9 +74,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private ListView listView;
     private LaunchPopup launchPopup;
 
-    private LinearLayout menu;
-    private int menuAt;
-    private int fastSpeed;
+    private PauseMenuModel pauseMenu;
+    private PauseMenuView menu;
     /** Game keys that are down, so that their repeats are swallowed without pressing them again. */
     private final HashSet<Integer> held = new HashSet<>();
 
@@ -160,25 +157,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         top.getHolder().setFormat(PixelFormat.RGBX_8888);
         top.getHolder().addCallback(this);
         root.addView(top);
-        menu = new LinearLayout(this);
-        menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setGravity(Gravity.CENTER);
-        menu.setBackgroundColor(0xC0000000);
-        menu.setVisibility(View.GONE);
-        for (int i = 0; i < MENU.length; i++) {
-            TextView row = new TextView(this);
-            row.setTextSize(28);
-            row.setTypeface(Typeface.MONOSPACE);
-            row.setPadding(48, 16, 48, 16);
-            menu.addView(row, new LinearLayout.LayoutParams(-2, -2));
-        }
+        pauseMenu = new PauseMenuModel();
+        menu = new PauseMenuView(this, PauseMenuModel.gameTitle(name));
         root.addView(menu);
         setContentView(root);
         screen = null;
         onBack = null;
 
         playing = true;
-        fastSpeed = 2;
         updateScreens(); // the canvases, before the game loads
         String startState = initialState != null ? initialState : Launch.initialState(intent, states, rom);
         DebugExtras.applyOnLaunch(intent, states);
@@ -327,7 +313,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean pressed = down && event.getRepeatCount() == 0;
-        if (menu.getVisibility() == View.VISIBLE) {
+        if (menu != null && menu.getVisibility() == View.VISIBLE) {
             return menuKey(code, pressed);
         }
         if (code == KeyEvent.KEYCODE_BACK) { // as in the old app: Back opens the menu
@@ -353,15 +339,21 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 if (pressed) {
-                    menuAt = (menuAt + (code == KeyEvent.KEYCODE_DPAD_UP ? MENU.length - 1 : 1)) % MENU.length;
-                    drawMenu();
+                    pauseMenu.move(code == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
+                    menu.render(pauseMenu);
+                }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (pressed && pauseMenu.selectedAction() == PauseMenuModel.Action.FAST_FORWARD) {
+                    cycleFastSpeed(code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
                 }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_A:
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
                 if (pressed) {
-                    choose(menuAt);
+                    choose(pauseMenu.selectedAction());
                 }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_B:
@@ -371,7 +363,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 }
                 return true;
             default:
-                return KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT;
+                return KeyEvent.isGamepadButton(code);
         }
     }
 
@@ -379,8 +371,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void openMenu() {
         releaseKeys();
         Native.setPaused(Native.PAUSE_MENU, true);
-        menuAt = 0;
-        drawMenu();
+        boolean exists = stateFile.isFile();
+        pauseMenu.open(exists, exists ? stateFile.lastModified() : 0L);
+        menu.render(pauseMenu);
         menu.setVisibility(View.VISIBLE);
     }
 
@@ -389,44 +382,44 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Native.setPaused(Native.PAUSE_MENU, false);
     }
 
-    private void drawMenu() {
-        for (int i = 0; i < MENU.length; i++) {
-            TextView row = (TextView) menu.getChildAt(i);
-            row.setText((i == menuAt ? "> " : "  ") + String.format(MENU[i], fastSpeed));
-            row.setTextColor(i == menuAt ? 0xFFFFFFFF : 0xFF909090);
-        }
-    }
-
-    private void choose(int item) {
+    private void choose(PauseMenuModel.Action action) {
         String path = stateFile.getPath();
-        switch (item) {
-            case 1:
-                note(Native.state(path, true) ? "State saved" : "Could not save the state");
+        switch (action) {
+            case RESUME:
+                closeMenu();
                 break;
-            case 2:
-                note(!stateFile.isFile() ? "No saved state" : Native.state(path, false) ? "State loaded" : "Could not load the state");
+            case SAVE_STATE: {
+                boolean ok = Native.state(path, true);
+                boolean exists = stateFile.isFile();
+                pauseMenu.onSaveResult(ok, exists, exists ? stateFile.lastModified() : 0L);
+                menu.render(pauseMenu);
                 break;
-            case 3: // as in the old app: 2x, 3x, 4x, and back to the game
-                fastSpeed = fastSpeed == 4 ? 2 : fastSpeed + 1;
-                Native.setFastForward(fastSpeed);
-                note("Fast-forward " + fastSpeed + "x (hold R2)");
+            }
+            case LOAD_STATE: {
+                boolean exists = stateFile.isFile();
+                boolean ok = exists && Native.state(path, false);
+                pauseMenu.onLoadAttempt(exists, ok);
+                menu.render(pauseMenu);
                 break;
-            case 4:
+            }
+            case FAST_FORWARD:
+                cycleFastSpeed(1);
+                break;
+            case QUIT:
                 quitGame();
                 if (fromList) {
                     showRoms();
                 } else {
                     finish();
                 }
-                return;
-            default:
                 break;
         }
-        closeMenu();
     }
 
-    private void note(String text) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    private void cycleFastSpeed(int delta) {
+        int speed = pauseMenu.cycleFastSpeed(delta);
+        Native.setFastForward(speed);
+        menu.render(pauseMenu);
     }
 
     private void releaseKeys() {
