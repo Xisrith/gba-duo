@@ -184,18 +184,58 @@ static void whole_frame(void) {
 #if DUO_BATTLE_WIDE
 static void title_frame(void) {
 	if (g_state.titleTop == TITLE_TOP_EDGE_EXTEND) {
+		/* Some native menus (e.g. FR/LG L/R Help System) draw full-height black side margins inside the 240px
+		 * GBA frame. Detect up to 16px of solid-black columns on each side and extend the real edge color across
+		 * both those margins and the +22px widescreen borders. */
+		unsigned padL = 0;
+		unsigned padR = 0;
+		const unsigned maxPad = 16;
+		while (padL < maxPad) {
+			bool allBlack = true;
+			for (unsigned y = 0; y < FRAME_H; y++) {
+				if ((g_stage[(size_t) y * FRAME_W + padL] & 0xFFFFFFu) != 0) {
+					allBlack = false;
+					break;
+				}
+			}
+			if (!allBlack) {
+				break;
+			}
+			padL++;
+		}
+		while (padR < maxPad) {
+			bool allBlack = true;
+			for (unsigned y = 0; y < FRAME_H; y++) {
+				if ((g_stage[(size_t) y * FRAME_W + (FRAME_W - 1 - padR)] & 0xFFFFFFu) != 0) {
+					allBlack = false;
+					break;
+				}
+			}
+			if (!allBlack) {
+				break;
+			}
+			padR++;
+		}
+		if (padL >= maxPad) {
+			padL = 0;
+		}
+		if (padR >= maxPad) {
+			padR = 0;
+		}
 		for (unsigned y = 0; y < FRAME_H; y++) {
 			const uint32_t* src = g_stage + (size_t) y * FRAME_W;
 			uint32_t* dst = g_state.videoBuffer + (size_t) y * BATTLE_TOP_W;
-			uint32_t left = xrgb(src[0]);
-			uint32_t right = xrgb(src[FRAME_W - 1]);
-			for (unsigned x = 0; x < BATTLE_TOP_LEFT; x++) {
+			uint32_t left = xrgb(src[padL]);
+			uint32_t right = xrgb(src[FRAME_W - 1 - padR]);
+			unsigned leftEnd = BATTLE_TOP_LEFT + padL;
+			unsigned rightStart = BATTLE_TOP_LEFT + FRAME_W - padR;
+			for (unsigned x = 0; x < leftEnd; x++) {
 				dst[x] = left;
 			}
-			for (unsigned x = 0; x < FRAME_W; x++) {
+			for (unsigned x = padL; x < FRAME_W - padR; x++) {
 				dst[BATTLE_TOP_LEFT + x] = xrgb(src[x]);
 			}
-			for (unsigned x = BATTLE_TOP_LEFT + FRAME_W; x < BATTLE_TOP_W; x++) {
+			for (unsigned x = rightStart; x < BATTLE_TOP_W; x++) {
 				dst[x] = right;
 			}
 		}
