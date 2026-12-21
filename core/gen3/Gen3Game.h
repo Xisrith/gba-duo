@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 struct BattleTop;
+struct Gen3BattleTransition;
 struct Gen3LevelUp;
 
 /**
@@ -54,6 +55,8 @@ struct Gen3Game {
 	const struct Gen3LevelUp* levelUp;
 	/** How the top screen widens the battle scene with its background; null: it is not widened (R/S). */
 	const struct BattleTop* battleTop;
+	/** Overworld-to-battle transition addresses (gTasks, Task_BattleTransition, gBattleTypeFlags); null: none (R/S). */
+	const struct Gen3BattleTransition* battleTransition;
 };
 
 /* ---- companion object ---- */
@@ -115,5 +118,18 @@ struct Gen3LevelUp {
 
 /** The drawlvlupbox command: printstring (3 bytes) and setbyte (6) after the fanfare (3). */
 int64_t Gen3LevelUp_drawBox(const struct Gen3LevelUp* levelUp);
+
+/**
+ * Where the overworld-to-battle transition state lives in one release (read-only).
+ * Checked against the release's own ROM and live wild/trainer battle transitions in headless mGBA.
+ */
+struct Gen3BattleTransition {
+	/** gTasks: 16 tasks, 0x28 bytes each (func at +0, isActive at +4, s16 data[0..15] at +8). */
+	int64_t tasks;
+	/** Task_BattleTransition: active in gTasks while the overworld battle transition animation runs. */
+	int64_t transitionTask;
+	/** gBattleTypeFlags (u32): bit 3 (0x08) is BATTLE_TYPE_TRAINER. */
+	int64_t battleTypeFlags;
+};
 
 #endif

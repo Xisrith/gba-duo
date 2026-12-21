@@ -178,6 +178,7 @@ set(DUO_GEN3_SOURCES
     # step F (Gen3Frontend.c and Snapshot.c started in steps A and B)
     gen3/Snapshot.c
     gen3/Gen3Native.c
+    gen3/BattleTransition.c
     gen3/Gen3Bottom.c
     gen3/Gen3Frontend.c
     gen3/Frontends.c
