@@ -16,3 +16,16 @@ Rebuild the in-game Pokédex as a native 213×160 bottom-screen menu for Pokémo
 ## Original note
 
 additionally log issues to get the pokedex/trainer card/PC box work, log an issue for each
+
+## Grill notes (2026-12-20)
+
+### Decisions
+- **Two-screen DS-style split:**
+  - **List / Category / Search views:** Bottom screen (213×160) renders the rebuilt scrolling Pokémon list, seen/caught counters, categories, and Search controls; Top screen renders a live preview of the currently highlighted Pokémon (front sprite, Dex #, name, species, height/weight, Pokédex entry — respecting seen/caught flags so unseen entries show `?`/placeholder and seen-only entries hide the description, using 100% ROM art/text).
+  - **Entry / Area / Cry / Size sub-screens:** Top screen shows the GBA's own live Entry / Area map / Cry / Size screen; Bottom screen shows the dimmed Pokédex list or a tab bar (`INFO` / `AREA` / `CRY` / `SIZE`) reflecting the active sub-screen.
+- **Games:** FireRed, LeafGreen, and Emerald (strictly read-only against GBA memory).
+
+### Implementation pointers
+- Note that custom top-screen rendering (during Pokédex list preview) will need a clean top-screen painter hook in `core/libretro/frontend_run.c` (similar to how `battle_top.c` overrides the top frame in `core/emu/`).
+- Read Pokédex list state, cursor, active category/search, and `gSaveBlock2` seen/caught bitfields from RAM (verify addresses for FR 1.1, LG 1.1, Emerald from `pokefirered`/`pokeemerald`).
+- Add unit tests, reference picture tests in `GEN3_REFERENCE`, and `duo-run` walks for FireRed and Emerald.
