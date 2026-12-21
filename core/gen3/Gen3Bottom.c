@@ -85,6 +85,11 @@ bool Gen3Bottom_init(struct Gen3Bottom* p, const struct Gen3Battle* battle, cons
 		PartyScreen_free(&p->party);
 		return false;
 	}
+	if (!HelpScreen_init(&p->helpScreen)) {
+		BagPanel_free(&p->bagPanel);
+		PartyScreen_free(&p->party);
+		return false;
+	}
 	return true;
 }
 
@@ -102,6 +107,7 @@ void Gen3Bottom_free(struct Gen3Bottom* p) {
 		return;
 	}
 	BattleBandBuilder_free(p->preparedBuilder);
+	HelpScreen_free(&p->helpScreen);
 	BagPanel_free(&p->bagPanel);
 	PartyScreen_free(&p->party);
 	free(p);
@@ -119,6 +125,7 @@ void Gen3Bottom_restart(struct Gen3Bottom* p) {
 	initial(p);
 	PartyScreen_restart(&p->party);
 	BagPanel_restart(&p->bagPanel);
+	HelpScreen_restart(&p->helpScreen);
 }
 
 void Gen3Bottom_resize(struct Gen3Bottom* p, int32_t widthPx, int32_t heightPx, int32_t scale) {
@@ -258,6 +265,13 @@ static void renderMirror(struct Gen3Bottom* p, const struct Gen3Battle* battle, 
 		}
 	} else {
 		p->helpShown = true;
+		if (HelpScreen_render(&p->helpScreen, battle, buffer, p->target, p->surfaceWidth, p->surfaceHeight, p->scale,
+		                      p->redraw)) {
+			p->mirrorShown = true;
+			p->redraw = false;
+			p->clear = false;
+			return;
+		}
 	}
 	if (buffer) {
 		/* view = the slot's band area (BAND_WIDTH * BAND_MAX_ROWS * 4 bytes): mirrorFrame.copyPixelsFromBuffer(..).

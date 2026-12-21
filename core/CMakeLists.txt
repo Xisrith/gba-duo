@@ -175,6 +175,9 @@ set(DUO_GEN3_SOURCES
     gen3/party/PartyState.c
     gen3/party/PartyScreenBuilder.c
     gen3/party/PartyScreen.c
+    # rebuilt full-screen menus (213x160 bottom screens)
+    gen3/menu/MenuLayers.c
+    gen3/menu/HelpScreen.c
     # step F (Gen3Frontend.c and Snapshot.c started in steps A and B)
     gen3/Snapshot.c
     gen3/Gen3Native.c
