@@ -29,7 +29,7 @@ struct MenuXSpan {
 	int32_t width;
 };
 
-#define MenuBand_MAX_SPANS 4
+#define MenuBand_MAX_SPANS 6
 
 /* A vertical band [y0, y1) and the horizontal spans that map it from 240px to 213px. */
 struct MenuBand {
