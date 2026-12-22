@@ -9,8 +9,8 @@
 
 /* ---- Gen3UiAddresses' companion object ---- */
 
-/* FontAddress(id, glyphs, widths, glyphBytes), count at its default. */
-#define FontAddress(id, glyphs, widths, glyphBytes) { (id), (glyphs), (widths), (glyphBytes), 0x200 }
+/* FontAddress(id, glyphs, widths, glyphBytes), count and format at their defaults. */
+#define FontAddress(id, glyphs, widths, glyphBytes) { (id), (glyphs), (widths), (glyphBytes), 0x200, FontFormat_2BPP }
 
 #define frlg(fontsAt, menu, typeNames_, frames, templates, texts, fontInfos_, statNames, plus, partyBg, slots, menuInfo, \
              menuInfoIcons_) \
