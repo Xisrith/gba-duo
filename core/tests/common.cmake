@@ -5,12 +5,13 @@ file(REMOVE_RECURSE "${SCRATCH}")
 file(MAKE_DIRECTORY "${SCRATCH}")
 
 set(firered_rom_name "Pokemon - FireRed Version (USA, Europe) (Rev 1)")
+set(leafgreen_rom_name "Pokemon - LeafGreen Version (USA, Europe) (Rev 1)")
 set(emerald_rom_name "Pokemon - Emerald Version (USA, Europe)")
 set(ruby_rom_name "Pokemon - Ruby Version (USA, Europe) (Rev 2)")
 set(sapphire_rom_name "Pokemon - Sapphire Version (USA, Europe) (Rev 2)")
 set(advancewars_rom_name "Advance Wars (USA) (Rev 1)") # a game with no frontend of its own
 
-# Sets ROM_NAME and ROM for GAME (firered or emerald), or skips the test.
+# Sets ROM_NAME and ROM for GAME (firered, leafgreen, emerald, ...), or skips the test.
 macro(need_rom)
     if(NOT DEFINED ENV{GEN3_ROMS})
         message("SKIP: GEN3_ROMS is not set (the folder of the ROMs)")
@@ -188,6 +189,7 @@ endmacro()
 # The battle fixtures' widened look (the old app's BattleTop.FRLG and BattleTop.EMERALD): LOOK is
 # "<period>,<dx>,<dy>" for GAME.
 set(firered_look "4,108,-46")
+set(leafgreen_look "4,108,-46")
 set(emerald_look "8,112,-53")
 set(LOOK "${${GAME}_look}")
 

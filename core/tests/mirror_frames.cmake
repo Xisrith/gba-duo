@@ -6,7 +6,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/walks.cmake")
 need_rom()
 need_saves()
-need_state(state party6_grass)
+need_state(state ${W_${GAME}_summary_STATE})
 set(walk W_${GAME}_summary)
 set(arguments --rom "${ROM}" --state "${state}" --frames ${${walk}_FRAMES} --keys "${${walk}_KEYS}" --frames-log)
 set(frames 300 320 340) # on the summary screen

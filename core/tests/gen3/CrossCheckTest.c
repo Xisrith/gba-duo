@@ -66,16 +66,16 @@ struct Release {
 };
 
 static struct Release* releaseOf(const char* release) {
-	static struct Release releases[2];
-	static bool made[2];
-	int i = strcmp(release, "emerald") == 0 ? 1 : 0;
+	static struct Release releases[3];
+	static bool made[3];
+	int i = strcmp(release, "emerald") == 0 ? 1 : strcmp(release, "leafgreen") == 0 ? 2 : 0;
 	if (made[i]) {
 		return &releases[i];
 	}
 	struct Release* r = &releases[i];
 	r->rom = t_need_rom(release);
-	static uint8_t zeroIwram[2][GEN3_IWRAM_SIZE];
-	static uint8_t zeroEwram[2][GEN3_EWRAM_SIZE];
+	static uint8_t zeroIwram[3][GEN3_IWRAM_SIZE];
+	static uint8_t zeroEwram[3][GEN3_EWRAM_SIZE];
 	r->romMem.iwram = zeroIwram[i];
 	r->romMem.ewram = zeroEwram[i];
 	r->romMem.rom = r->rom->bytes;
@@ -180,6 +180,10 @@ TEST(fireRedBattleCommands) {
 	battle("firered", "battle");
 }
 
+TEST(leafGreenBattleCommands) {
+	battle("leafgreen", "battle");
+}
+
 TEST(emeraldBattleCommands) {
 	battle("emerald", "battle");
 }
@@ -205,6 +209,10 @@ static void idleParty(const char* release, const char* kind) {
 
 TEST(fireRedIdleParty) {
 	idleParty("firered", "idle");
+}
+
+TEST(leafGreenIdleParty) {
+	idleParty("leafgreen", "idle");
 }
 
 TEST(emeraldIdleParty) {

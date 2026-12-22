@@ -1,15 +1,15 @@
-# The bottom canvas of the running core against the verified painters (gen3/CrossCheckTest.c): for FireRed and Emerald,
-# a battle's commands, the Bag's list, an item's menu and the toss quantity box, the party menu and a Pokémon's menu,
-# and the idle party, each reached by a walk of walks.cmake. After the case's frame duo-run writes the game's memory
-# (--snap) and the bottom canvas as the core gave it (a .pix), into SCRATCH/cross; then gen3-tests builds each screen
-# from that memory with the painters' own calls and compares every pixel. Given SCREENS (the canvases: on 256x192 the
-# 213x160 pictures are centred, so the placement is checked too) and GEN3_TESTS (gen3-tests).
+# The bottom canvas of the running core against the verified painters (gen3/CrossCheckTest.c): for FireRed,
+# LeafGreen and Emerald, a battle's commands and the idle party, each reached by a walk of walks.cmake. After the
+# case's frame duo-run writes the game's memory (--snap) and the bottom canvas as the core gave it (a .pix), into
+# SCRATCH/cross; then gen3-tests builds each screen from that memory with the painters' own calls and compares every
+# pixel. Given SCREENS (the canvases: on 256x192 the 213x160 pictures are centred, so the placement is checked too)
+# and GEN3_TESTS (gen3-tests).
 include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/walks.cmake")
 need_screens()
 
 set(cases 0)
-foreach(GAME firered emerald)
+foreach(GAME firered leafgreen emerald)
     need_rom()
     need_saves()
     # walk case:frame...
