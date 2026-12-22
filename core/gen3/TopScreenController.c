@@ -53,6 +53,12 @@ static void applySplit(struct TopScreenController* c) {
 		return; // the picture keeps its size (and the split its state) while a menu holds it
 	}
 	int32_t wanted = c->splitGate.band;
+	/* A battle's split asked for while the top is widened without one (the Help System or a menu closing back to a
+	 * battle, a transition's last frame): taken at once, not after the gate's loops, which would show the whole frame,
+	 * the battle's own windows in it, on the top meanwhile. The gate still steadies every other change. */
+	if (wanted == SplitGate_NONE && c->splitApplied == SplitGate_NONE && c->titleModeApplied != TitleTop_NONE) {
+		wanted = c->splitGate.candidate;
+	}
 	if (wanted == c->splitApplied) {
 		return;
 	}
@@ -103,15 +109,8 @@ static void applyTitle(struct TopScreenController* c) {
 	if (!core->setTitleTop) {
 		return;
 	}
-	bool covered = c->holdApplied || c->mirrorApplied || c->splitApplied != SplitGate_NONE;
-	int32_t wanted = covered ? TitleTop_NONE : c->titleMode;
-	/* A battle's split on its way in (asked for, the gate not yet steady: the Help System or a menu closing back to a
-	 * battle, a transition's last frame): the widened picture stays until the split takes over, instead of the whole
-	 * 240x160 frame, the battle's own windows in it, for the gate's loops. */
-	bool splitComing = c->splitGate.band == SplitGate_NONE && c->splitGate.candidate != SplitGate_NONE;
-	if (!covered && wanted == TitleTop_NONE && splitComing) {
-		wanted = c->titleModeApplied;
-	}
+	int32_t wanted = (c->holdApplied || c->mirrorApplied || c->splitApplied != SplitGate_NONE) ? TitleTop_NONE
+	                                                                                          : c->titleMode;
 	if (wanted == c->titleModeApplied) {
 		return;
 	}
