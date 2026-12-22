@@ -12,6 +12,7 @@
 struct BattleTop;
 struct Gen3BattleTransition;
 struct Gen3LevelUp;
+struct Gen3LevelUpFixed;
 struct OverworldTop;
 struct TitleTop;
 
@@ -172,6 +173,28 @@ struct Gen3LevelUp {
 	int64_t battleResources;
 	/** gPlayerParty: 100 bytes a Pokémon, its stats (max HP, attack, defense, speed, sp. atk, sp. def) at +0x58. */
 	int64_t party;
+	/** Where Ruby / Sapphire keep what FR / LG / Emerald reach through the pointers above; NULL for those. */
+	const struct Gen3LevelUpFixed* fixed;
+};
+
+/**
+ * Ruby / Sapphire's level-up window (pokeruby atk6C_drawlvlupbox; gba-duo-research pret/rs-battle-ui.md 7): its state
+ * and the learn-move Yes/No's are bytes of gBattleStruct, which sits at a fixed place in gSharedMem, and the stats before
+ * the level are a fixed array; the window is drawn whole at once, so its states are fewer.
+ */
+struct Gen3LevelUpFixed {
+	/** gBattleStruct->atk6C_statetracker: 0 drawing page 1, 1 page 1 shown, 2 page 2 shown, 3 closing. */
+	int64_t boxState;
+	/** gBattleStruct->atk5A_StateTracker: 1 while yesnoboxlearnmove's box is up. */
+	int64_t learnMoveState;
+	/** gBattleStruct->expGetterMonId (u8). */
+	int64_t expGetter;
+	/** gBattleResources_statsBeforeLvlUp: the stats before (HP ATK DEF SPEED SPATK SPDEF), u16 each. */
+	int64_t statsBefore;
+	/** The states the window is shown in, and the first of page 2's. */
+	int32_t shownFirst;
+	int32_t shownLast;
+	int32_t page2;
 };
 
 /** The drawlvlupbox command: printstring (3 bytes) and setbyte (6) after the fanfare (3). */

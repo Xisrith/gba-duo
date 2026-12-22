@@ -33,6 +33,7 @@
 
 // party_menu.c: the slot box's palette bank, and the palBuffer colours it loads into it per state.
 #define BOX_BANK 3
+#define SWAP_SELECTED_BANK 7
 static const int32_t OFFSETS_1[] = { 4, 5, 6 };
 static const int32_t OFFSETS_2[] = { 1, 7, 8 };
 static const int32_t NORMAL_1[] = { 52, 53, 54 };
@@ -150,11 +151,11 @@ void BattleButtons_yesNo(const struct BattleButtons* buttons, uint32_t* out, int
 	drawLabelButton(buttons, out, width, box, yesNoLabel(buttons, choice), chosen);
 }
 
-/* number2(a) + listOf(SLASH) + number2(b), into out (5 bytes) */
-static struct ByteArray numbers(int32_t a, int32_t b, uint8_t out[5]) {
-	BattleBandBuilder_number2(a, out);
+/* number2(a) + listOf(SLASH) + number2(b), into out (5 bytes), padded with [pad] (Gen3Assets.numberPad) */
+static struct ByteArray numbers(int32_t a, int32_t b, int32_t pad, uint8_t out[5]) {
+	BattleBandBuilder_number2Pad(a, pad, out);
 	out[2] = SLASH;
-	BattleBandBuilder_number2(b, out + 3);
+	BattleBandBuilder_number2Pad(b, pad, out + 3);
 	return (struct ByteArray) { out, 5 };
 }
 
@@ -173,12 +174,13 @@ void BattleButtons_move(const struct BattleButtons* buttons, uint32_t* out, int3
 	int32_t iconWidth = typeIcon(buttons, out, width, box, buttons->moveType(buttons->moves, id), x, y + LINE + 1);
 	int32_t pp = i >= 0 && i < state->ppsSize ? state->pps[i] : 0;
 	int32_t max = i >= 0 && i < state->maxPpsSize ? state->maxPps[i] : 0;
-	int32_t s = BattleBandBuilder_ppState(pp, max);
+	// Ruby / Sapphire have no PP colours: the box's ink, whatever is left.
+	int32_t s = assets->hasPpPalette ? BattleBandBuilder_ppState(pp, max) : PP_NORMAL;
 	uint32_t fg = s == PP_NORMAL ? pal[INK] : rgb(assets->ppPalette[s * 2]);
 	uint32_t shadow = s == PP_NORMAL ? pal[INK_SHADOW] : rgb(assets->ppPalette[s * 2 + 1]);
 	text(buttons, out, width, box, assets->ppLabel, x + iconWidth + ICON_GAP, y + LINE, fg, shadow);
 	uint8_t bytes[5];
-	struct ByteArray n = numbers(pp, max, bytes);
+	struct ByteArray n = numbers(pp, max, assets->numberPad, bytes);
 	text(buttons, out, width, box, n, box->right - PAD - textWidth(buttons, n), y + LINE, fg, shadow);
 }
 
@@ -189,7 +191,8 @@ int32_t BattleButtons_moveWidth(const struct BattleButtons* buttons, int32_t id)
 	int32_t iconHeight;
 	typeIconSize(buttons, buttons->moveType(buttons->moves, id), &iconWidth, &iconHeight);
 	int32_t info = iconWidth + ICON_GAP +
-	               textWidth(buttons, buttons->assets->ppLabel) + ICON_GAP + textWidth(buttons, numbers(99, 99, bytes));
+	               textWidth(buttons, buttons->assets->ppLabel) + ICON_GAP +
+	               textWidth(buttons, numbers(99, 99, buttons->assets->numberPad, bytes));
 	return 2 * PAD + (name >= info ? name : info);
 }
 
@@ -203,6 +206,13 @@ int32_t BattleButtons_yesNoLabelWidth(const struct BattleButtons* buttons, int32
 
 static void boxPalette(const struct Gen3Assets* assets, bool selected, uint32_t out[16]) {
 	const int32_t* buf = assets->partyBgPalette;
+	if (assets->slotBankSwap) {
+		// Ruby / Sapphire's party_menu.c: the whole bank, 3 for a box, 7 for the box the cursor is on.
+		for (int32_t it = 0; it < 16; ++it) {
+			out[it] = rgb(buf[(selected ? SWAP_SELECTED_BANK : BOX_BANK) * 16 + it]);
+		}
+		return;
+	}
 	int32_t p[16];
 	for (int32_t it = 0; it < 16; ++it) {
 		p[it] = buf[BOX_BANK * 16 + it];

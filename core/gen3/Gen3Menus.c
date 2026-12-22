@@ -123,6 +123,55 @@ const struct Gen3Menus Gen3Menus_EMERALD = {
 	.helpActive = 0,
 };
 
+// ---- Ruby / Sapphire 1.2 (pokeruby_rev2 / pokesapphire_rev2; gba-duo-research pret/rs-party-menus.md A) ----------
+//
+// The Bag: sub_80A3118, the Bag running from the field and from a battle (its setups are black); padding colour 12,
+// along the top and bottom of its picture (the player's colour). The Pokéblock case (sub_810B96C, sub_810B674),
+// opened from the Bag. Its way in: StartMenu_BagCallback (Sapphire's 4 bytes further on). The party menu: the start
+// menu's step into it (sub_8089A70), CB2_InitPartyMenu and CB2_PartyMenuMain (Sapphire's 4 bytes further on), the
+// summary (sub_809DE44, sub_809D844) and the steps back from it in the field and in a battle; padding colour 23 (the
+// party's dark band), the summary's 15. Battle commands 21 and 22 as in the other releases. Scenes: the evolution's
+// three, the Fly map's two, the berry tag's, a letter's and Easy Chat's (R/S have no item-use scene: the party menu
+// shows the HP bar fill itself). R/S have no Help System.
+#define RS_PARTY_PADDING 23
+#define RS_SUMMARY_PADDING 15
+
+#define RUBY_12_BAG_callbacks \
+	{ 0x080A3139LL, 12 }, { 0x0810B98DLL, Gen3Menus_BACKDROP }, { 0x0810B695LL, Gen3Menus_BACKDROP }
+#define RUBY_12_BAG_battleCommands 21
+#define RUBY_12_BAG_startMenuCallbacks 0x08071499LL
+#define SAPPHIRE_12_BAG_callbacks RUBY_12_BAG_callbacks
+#define SAPPHIRE_12_BAG_battleCommands 21
+#define SAPPHIRE_12_BAG_startMenuCallbacks 0x0807149DLL
+
+#define RS_PARTY_STEPS_callbacks \
+	{ 0x08089A91LL, RS_PARTY_PADDING }, { 0x0809DE65LL, RS_SUMMARY_PADDING }, { 0x0809D865LL, RS_SUMMARY_PADDING }, \
+	{ 0x08089F35LL, RS_PARTY_PADDING }, { 0x08089EDDLL, RS_PARTY_PADDING }, { 0x0809537DLL, RS_PARTY_PADDING }, \
+	{ 0x080953ADLL, RS_PARTY_PADDING }
+#define RUBY_12_PARTY_callbacks \
+	{ 0x0806B481LL, RS_PARTY_PADDING }, { 0x0806AEFDLL, RS_PARTY_PADDING }, RS_PARTY_STEPS_callbacks
+#define RUBY_12_PARTY_battleCommands CHOOSE_POKEMON
+#define RUBY_12_PARTY_startMenuCallbacks 0x0807146DLL
+#define SAPPHIRE_12_PARTY_callbacks \
+	{ 0x0806B485LL, RS_PARTY_PADDING }, { 0x0806AF01LL, RS_PARTY_PADDING }, RS_PARTY_STEPS_callbacks
+#define SAPPHIRE_12_PARTY_battleCommands CHOOSE_POKEMON
+#define SAPPHIRE_12_PARTY_startMenuCallbacks 0x08071471LL
+
+#define RS_SCENES \
+	0x081118B5LL, 0x08111CB1LL, 0x08112291LL, 0x080FC095LL, 0x080FC249LL, 0x0814627DLL, 0x08146035LL, 0x080F8D71LL, \
+	0x080F8F4DLL, 0x080E6319LL, 0x080E6AA9LL
+
+const struct Gen3Menus Gen3Menus_RUBY_12 = {
+	.paletteFade = 0x0202F388, .overworldCb2 = 0x080543C5, .startMenuCallback = 0x03004AE8,
+	.screens = MenuScreens_plus(RUBY_12_BAG, RUBY_12_PARTY), ITEMS(scenes, int64_t, RS_SCENES),
+	.helpActive = 0,
+};
+const struct Gen3Menus Gen3Menus_SAPPHIRE_12 = {
+	.paletteFade = 0x0202F388, .overworldCb2 = 0x080543C9, .startMenuCallback = 0x03004AE8,
+	.screens = MenuScreens_plus(SAPPHIRE_12_BAG, SAPPHIRE_12_PARTY), ITEMS(scenes, int64_t, RS_SCENES),
+	.helpActive = 0,
+};
+
 /* ---- MenuScreens ---- */
 
 bool MenuScreens_callbacksGet(const struct MenuScreens* screens, int64_t key, int32_t* value) {

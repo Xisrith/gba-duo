@@ -68,6 +68,8 @@ bool Gen3Menus_fadeSettled(int64_t fade4);
 extern const struct Gen3Menus Gen3Menus_FIRERED_11;
 extern const struct Gen3Menus Gen3Menus_LEAFGREEN_11;
 extern const struct Gen3Menus Gen3Menus_EMERALD;
+extern const struct Gen3Menus Gen3Menus_RUBY_12;
+extern const struct Gen3Menus Gen3Menus_SAPPHIRE_12;
 
 /**
  * Whether a full-screen menu is mirrored to the bottom screen ([mirror]) and the top screen holds its picture ([hold]),

@@ -25,13 +25,22 @@
 
 /* Ruby / Sapphire 1.2: Task_BattleTransitionMain is at the same place in both (pokeruby_rev2 / pokesapphire_rev2). [release]
  * names the tables of the release (OverworldTop_RUBY_12, ...). */
-#define rs(name_, moveNames_, battleMoves_, release) \
+static const struct Gen3LevelUpFixed RS_LEVEL_UP_FIXED = {
+	.boxState = 0x0201609C, .learnMoveState = 0x0201601A, .expGetter = 0x02016018, .statsBefore = 0x02017180,
+	.shownFirst = 1, .shownLast = 2, .page2 = 2,
+};
+
+#define rs(name_, moveNames_, battleMoves_, levelUpScript, release) \
 	{ \
 		.name = (name_), .gMain = 0x03001770, .inBattleOffset = 0x43D, .battleMainCb2 = 0x0800F809, \
 		.battleMons = 0x02024A80, .bufferA = 0x02023A60, .execFlags = 0x02024A64, .actionCursor = 0x02024E60, \
-		.moveCursor = 0x02024E64, .battleCommunication = 0, .yesNoCursor = 0, .battleText = 0x020238CC, \
+		.moveCursor = 0x02024E64, .battleCommunication = 0x02024D1E, .yesNoCursor = 0, .battleText = 0x020238CC, \
 		.moveNames = (moveNames_), .battleMoves = (battleMoves_), \
-		.windows = &BattleWindows_RS, .ui = NULL, .menus = NULL, .levelUp = NULL, .battleTop = &BattleTop_RS, \
+		.windows = &BattleWindows_RS, .ui = &Gen3UiAddresses_##release, .menus = &Gen3Menus_##release, \
+		.levelUp = &(const struct Gen3LevelUp) { .scriptInstr = 0x02024C10, .script = (levelUpScript), \
+			.battleScripting = 0, .battleStruct = 0, .battleResources = 0, .party = 0x03004360, \
+			.fixed = &RS_LEVEL_UP_FIXED }, \
+		.battleTop = &BattleTop_RS, \
 		.battleTransition = &(const struct Gen3BattleTransition) { .tasks = 0x03004B20, \
 			.transitionTask = 0x0811AB71, .battleTypeFlags = 0x020239F8 }, \
 		.overworldTop = &OverworldTop_##release, .titleTop = &TitleTop_##release, \
@@ -61,8 +70,9 @@ static const struct {
 			.transitionTask = 0x08145FA9, .battleTypeFlags = 0x02022FEC },
 		.overworldTop = &OverworldTop_EMERALD, .titleTop = &TitleTop_EMERALD,
 	} },
-	{ "AXVE/2", rs("Ruby 1.2", /* moveNames = */ 0x081F8338, /* battleMoves = */ 0x081FB144, RUBY_12) },
-	{ "AXPE/2", rs("Sapphire 1.2", 0x081F82C8, 0x081FB0D4, SAPPHIRE_12) },
+	{ "AXVE/2", rs("Ruby 1.2", /* moveNames = */ 0x081F8338, /* battleMoves = */ 0x081FB144,
+	               /* levelUpScript = */ 0x081D8F0B, RUBY_12) },
+	{ "AXPE/2", rs("Sapphire 1.2", 0x081F82C8, 0x081FB0D4, 0x081D8E9B, SAPPHIRE_12) },
 };
 
 /* KNOWN["$gameCode/$revision"] */

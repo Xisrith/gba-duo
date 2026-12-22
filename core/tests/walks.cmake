@@ -204,14 +204,25 @@ foreach(game ruby sapphire)
         CRC_FRAMES 5 250 380 700)
 endforeach()
 
-# Overworld-to-battle transition: 240x160 while the transition and the battle's setup run, then the widened battle.
+# A level gained (the fixture: the command menu, the foe 2 HP from fainting): Scratch, the messages, the level-up
+# window on the bottom (page 1, the gains; page 2, the stats) while the top holds without the game's own window, the
+# battle's end, the overworld.
+walk(ruby levelup STATE levelup_ready FRAMES 1300 KEYS "20:A 50:A 200-1100/45:A"
+    CHECKS 3-900:size=wide 850:picture 900:bottomdiff=850 900:top=850 1300:size=wide
+    CRC_FRAMES 760 850 900 1300)
+walk(sapphire levelup STATE levelup_ready FRAMES 1400 KEYS "20:A 50:A 200-1100/45:A"
+    CHECKS 3-1040:size=wide 990:picture 1040:bottomdiff=990 1040:top=990 1400:size=wide
+    CRC_FRAMES 900 990 1040 1400)
+
+# Overworld-to-battle transition: 240x160 while the transition runs, the battle's setup edge-extended, then the
+# widened battle (one 240x160 frame between the two, as Emerald).
 walk(ruby battle_transition STATE route101_grass FRAMES 220
     KEYS "10:UP*20 40:UP*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20"
-    CHECKS 1-30:size=wide 40-140:size=240x160 160-220:size=wide 200:picture
+    CHECKS 1-30:size=wide 40-128:size=240x160 150-220:size=wide 200:picture
     CRC_FRAMES 60 120 200)
 walk(sapphire battle_transition STATE route101_grass FRAMES 280
     KEYS "10:UP*20 40:LEFT*20 70:RIGHT*20 100:LEFT*20 130:RIGHT*20 160:LEFT*20 190:RIGHT*20 220:LEFT*20 250:RIGHT*20"
-    CHECKS 1-90:size=wide 100-200:size=240x160 220-280:size=wide 270:picture
+    CHECKS 1-90:size=wide 100-188:size=240x160 210-280:size=wide 270:picture
     CRC_FRAMES 120 180 270)
 
 # ---- a game with no frontend of its own: the plain frontend, black bottom, the whole frame on the top ----
