@@ -53,6 +53,12 @@ static void applySplit(struct TopScreenController* c) {
 		return; // the picture keeps its size (and the split its state) while a menu holds it
 	}
 	int32_t wanted = c->splitGate.band;
+	/* A battle's split asked for while the top is widened without one (the Help System or a menu closing back to a
+	 * battle, a transition's last frame): taken at once, not after the gate's loops, which would show the whole frame,
+	 * the battle's own windows in it, on the top meanwhile. The gate still steadies every other change. */
+	if (wanted == SplitGate_NONE && c->splitApplied == SplitGate_NONE && c->titleModeApplied != TitleTop_NONE) {
+		wanted = c->splitGate.candidate;
+	}
 	if (wanted == c->splitApplied) {
 		return;
 	}
