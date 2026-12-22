@@ -21,6 +21,7 @@ public final class PauseMenuModelTest {
         testLoadStateDisabledWhenMissing();
         testLoadStateTimestampFormatting();
         testFastForwardCyclesInline();
+        testFastForwardRestoresAndSanitizesSavedSpeed();
         testSaveStateUpdatesLoadStateAndBanner();
         testLoadStateBannerOutcomes();
         System.out.println("PauseMenuModelTest: " + passed + " assertions passed.");
@@ -52,7 +53,7 @@ public final class PauseMenuModelTest {
         assertEquals(PauseMenuModel.Action.RESUME, model.selectedAction(), "selected action is RESUME");
         assertEquals("", model.statusText(), "status text cleared on open");
         assertEquals(PauseMenuModel.StatusTone.NONE, model.statusTone(), "status tone cleared on open");
-        assertEquals(3, model.fastSpeed(), "fast-forward speed persists across menu reopen");
+        assertEquals(2, model.fastSpeed(), "fast-forward speed persists across menu reopen");
     }
 
     private static void testNavigationWrapsAcrossFiveItems() {
@@ -117,20 +118,30 @@ public final class PauseMenuModelTest {
 
     private static void testFastForwardCyclesInline() {
         PauseMenuModel model = new PauseMenuModel();
-        assertEquals(2, model.fastSpeed(), "default speed is 2x");
-        assertEquals("2x", model.fastSpeedLabel(), "default label");
+        assertEquals(4, model.fastSpeed(), "default speed is 4x");
+        assertEquals("4x", model.fastSpeedLabel(), "default label");
+
+        assertEquals(2, model.cycleFastSpeed(1), "4x -> 2x");
+        assertEquals("2x", model.fastSpeedLabel(), "2x label");
+        assertEquals("Fast-forward 2x (hold R2)", model.statusText(), "2x status text");
+        assertEquals(PauseMenuModel.StatusTone.INFO, model.statusTone(), "2x status tone");
 
         assertEquals(3, model.cycleFastSpeed(1), "2x -> 3x");
-        assertEquals("3x", model.fastSpeedLabel(), "3x label");
-        assertEquals("Fast-forward 3x (hold R2)", model.statusText(), "3x status text");
-        assertEquals(PauseMenuModel.StatusTone.INFO, model.statusTone(), "3x status tone");
-
         assertEquals(4, model.cycleFastSpeed(1), "3x -> 4x");
-        assertEquals(2, model.cycleFastSpeed(1), "4x -> 2x");
 
-        assertEquals(4, model.cycleFastSpeed(-1), "2x -> 4x reverse");
         assertEquals(3, model.cycleFastSpeed(-1), "4x -> 3x reverse");
         assertEquals(2, model.cycleFastSpeed(-1), "3x -> 2x reverse");
+        assertEquals(4, model.cycleFastSpeed(-1), "2x -> 4x reverse");
+    }
+
+    private static void testFastForwardRestoresAndSanitizesSavedSpeed() {
+        assertEquals(2, new PauseMenuModel(2).fastSpeed(), "restores saved 2x");
+        assertEquals(3, new PauseMenuModel(3).fastSpeed(), "restores saved 3x");
+        assertEquals(4, new PauseMenuModel(4).fastSpeed(), "restores saved 4x");
+        assertEquals(4, new PauseMenuModel(1).fastSpeed(), "below min falls back to 4x");
+        assertEquals(4, new PauseMenuModel(0).fastSpeed(), "zero falls back to 4x");
+        assertEquals(4, new PauseMenuModel(5).fastSpeed(), "above max falls back to 4x");
+        assertEquals(4, new PauseMenuModel(-3).fastSpeed(), "negative falls back to 4x");
     }
 
     private static void testSaveStateUpdatesLoadStateAndBanner() {

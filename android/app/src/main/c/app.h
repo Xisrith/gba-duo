@@ -39,7 +39,7 @@ void video_close(void);
 
 void audio_start(void);
 void audio_stop(void);
-/* The sample pairs of one emulated frame, made while the game runs speed times too fast (1: normal). */
+/* The sample pairs of one emulated frame, made while the game runs speed times too fast (1: normal; >1: muted). */
 void audio_push(const int16_t* samples, size_t pairs, int speed);
 /* For the log line: times the speaker ran dry since the app started, the frames queued now and the target. */
 void audio_stats(int* underruns, int* queued, int* target);

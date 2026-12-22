@@ -47,6 +47,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     /** The one ROM folder the file list shows. */
     private static final File ROMS = new File("/storage/emulated/0/ROMs/gba");
     private static final String SAVE_FOLDER = "save_folder";
+    private static final String FAST_FORWARD_SPEED = "fast_forward_speed";
     private static final String[] LAUNCH_POPUP = {"Resume", "Launch"};
 
     /** How often and how far apart {@link #updateScreens} looks again for a bottom screen that is off: 3 seconds. */
@@ -141,6 +142,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         return new File(getFilesDir(), "states");
     }
 
+    private int savedFastSpeed() {
+        return PauseMenuModel.sanitizeFastSpeed(
+                preferences.getInt(FAST_FORWARD_SPEED, PauseMenuModel.DEFAULT_FAST_SPEED));
+    }
+
     private void play(File rom, Intent intent, String initialState) {
         quitGame();
         clearListUi();
@@ -157,7 +163,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         top.getHolder().setFormat(PixelFormat.RGBX_8888);
         top.getHolder().addCallback(this);
         root.addView(top);
-        pauseMenu = new PauseMenuModel();
+        pauseMenu = new PauseMenuModel(savedFastSpeed());
         menu = new PauseMenuView(this, PauseMenuModel.gameTitle(name));
         root.addView(menu);
         setContentView(root);
@@ -171,7 +177,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (!Native.start(rom.getPath(), saves.getPath(), startState, autoStateFile.getPath())) {
             quitGame(false);
             showMessage("Cannot start " + name + " with its save in " + saves, fromList ? this::showRoms : () -> open(getIntent()));
+            return;
         }
+        Native.setFastForward(pauseMenu.fastSpeed());
     }
 
     /** Saves the current session into its dedicated auto-resume slot, leaving the manual save state untouched. */
@@ -418,6 +426,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void cycleFastSpeed(int delta) {
         int speed = pauseMenu.cycleFastSpeed(delta);
+        preferences.edit().putInt(FAST_FORWARD_SPEED, speed).apply();
         Native.setFastForward(speed);
         menu.render(pauseMenu);
     }

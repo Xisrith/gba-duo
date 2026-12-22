@@ -76,7 +76,7 @@ static struct {
 static atomic_uint g_held;         /* libretro joypad bits held */
 static atomic_uint g_edges;        /* those pressed since the emulation thread last looked */
 static atomic_bool g_fastHeld;     /* the fast-forward button */
-static atomic_int g_fastSpeed = 2; /* the menu's fast-forward speed */
+static atomic_int g_fastSpeed = 4; /* the menu's fast-forward speed */
 static atomic_int g_fastLock;      /* a debug extra: fast-forward on at this speed, button or not (under 2: off) */
 
 /* ---- the emulation thread's own ---- */
@@ -785,7 +785,7 @@ JNIEXPORT jboolean JNICALL Java_com_xisrith_duoboy_Native_start(JNIEnv* env, jcl
 	atomic_store(&g_held, 0);
 	atomic_store(&g_edges, 0);
 	atomic_store(&g_fastHeld, false);
-	atomic_store(&g_fastSpeed, 2);
+	atomic_store(&g_fastSpeed, 4);
 	atomic_store(&g_fastLock, 0);
 	for (int screen = 0; screen < SCREEN_COUNT; ++screen) {
 		g_windowNew[screen] = g_window[screen] != NULL;
