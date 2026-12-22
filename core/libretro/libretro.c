@@ -228,6 +228,8 @@ static unsigned av_max_width(void) {
 static unsigned av_max_height(void) {
 #if DUO_OUTPUT == DUO_OUTPUT_STACKED
 	return OUT_H;
+#elif DUO_SCREENS == DUO_SCREENS_FIXED
+	return EMU_PICTURE_H < TOP_H ? EMU_PICTURE_H : TOP_H;
 #else
 	return EMU_PICTURE_H;
 #endif
@@ -353,6 +355,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 	g_toldBottom = has_bottom();
 	g_toldBottomW = BOTTOM_W;
 	g_toldBottomH = BOTTOM_H;
+	emu_set_top_height(g_toldBottom ? g_toldTopH : FRAME_H);
 	frontend_load(g_toldTopW, g_toldTopH, g_toldBottom, g_toldBottomW, g_toldBottomH);
 	return true;
 }
@@ -448,6 +451,7 @@ static void screens_check(void) {
 	g_toldBottom = bottom;
 	g_toldBottomW = BOTTOM_W;
 	g_toldBottomH = BOTTOM_H;
+	emu_set_top_height(bottom ? g_toldTopH : FRAME_H);
 	frontend_screens(g_toldTopW, g_toldTopH, bottom, g_toldBottomW, g_toldBottomH);
 }
 
@@ -478,23 +482,24 @@ RETRO_API void retro_run(void) {
 
 	unsigned width = emu_video_width();
 	unsigned height = emu_video_height();
-	/* The widened battle picture is capped to the top canvas's width (spec 6.6): its middle columns are shown. */
-	unsigned shown = width < TOP_W ? width : TOP_W;
-	const uint32_t* top = emu_picture() + (width - shown) / 2;
+	/* The extended top picture is capped to the top canvas's size (spec 6.6): its middle rows and columns are shown. */
+	unsigned shownW = width < TOP_W ? width : TOP_W;
+	unsigned shownH = height < TOP_H ? height : TOP_H;
+	const uint32_t* top = emu_picture() + (size_t) ((height - shownH) / 2) * width + (width - shownW) / 2;
 
 #if DUO_OUTPUT == DUO_OUTPUT_STACKED
 	/* 5. The bottom canvas, where it lies in the standard frame. */
 	paint_bottom();
 
 	/* 6. The top picture centred on the top canvas, above the bottom canvas, in the one frame. */
-	if (width != g_stackedW || height != g_stackedH) {
+	if (shownW != g_stackedW || shownH != g_stackedH) {
 		memset(g_out, 0, (size_t) TOP_H * OUT_W * sizeof(*g_out)); /* a picture of another size: black around it */
-		g_stackedW = width;
-		g_stackedH = height;
+		g_stackedW = shownW;
+		g_stackedH = shownH;
 	}
-	uint32_t* to = g_out + (size_t) ((TOP_H - height) / 2) * OUT_W + (OUT_W - shown) / 2;
-	for (unsigned y = 0; y < height; ++y) {
-		memcpy(to, top, (size_t) shown * sizeof(*to));
+	uint32_t* to = g_out + (size_t) ((TOP_H - shownH) / 2) * OUT_W + (OUT_W - shownW) / 2;
+	for (unsigned y = 0; y < shownH; ++y) {
+		memcpy(to, top, (size_t) shownW * sizeof(*to));
 		top += width;
 		to += OUT_W;
 	}
@@ -511,8 +516,8 @@ RETRO_API void retro_run(void) {
 		g_bottomRefresh(send ? g_bottom : NULL, BOTTOM_W, BOTTOM_H, BOTTOM_W * sizeof(*g_bottom));
 		g_bottomSent = true;
 	}
-	geometry_update(shown, height);
-	g_video(top, shown, height, width * sizeof(*top));
+	geometry_update(shownW, shownH);
+	g_video(top, shownW, shownH, width * sizeof(*top));
 #endif
 
 	size_t pairs = emu_audio(g_audio);

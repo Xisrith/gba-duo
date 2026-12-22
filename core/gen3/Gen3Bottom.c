@@ -44,6 +44,8 @@ static void initial(struct Gen3Bottom* p) {
 	p->hasLastCommands = false;
 	p->screen = NULL;
 	p->screenFor = NULL;
+	p->screenWidth = Gen3BattleLayout_WIDTH;
+	p->screenHeight = Gen3BattleLayout_HEIGHT;
 	memset(p->screenBitmap, 0, sizeof(p->screenBitmap));
 	p->fadeShown = MenuFade_CLEAR;
 	p->darkGap = 0;
@@ -96,7 +98,7 @@ void Gen3Bottom_resize(struct Gen3Bottom* p, int32_t widthPx, int32_t heightPx, 
 	p->surfaceWidth = widthPx;
 	p->surfaceHeight = heightPx;
 	p->scale = scale;
-	p->party.scale = scale;
+	PartyScreen_resize(&p->party, widthPx, heightPx, scale);
 	p->redraw = true;
 }
 
@@ -325,11 +327,23 @@ static void renderFromAssets(struct Gen3Bottom* p, const struct Gen3Battle* batt
 	p->clear = !hasNext && fade.level == 0;
 }
 
+static void battleLayoutSize(const struct Gen3Bottom* p, int32_t* w, int32_t* h) {
+	if (p->surfaceWidth >= Gen3BattleLayout_WIDE_WIDTH && p->surfaceHeight >= Gen3BattleLayout_WIDE_HEIGHT) {
+		*w = Gen3BattleLayout_WIDE_WIDTH;
+		*h = Gen3BattleLayout_WIDE_HEIGHT;
+	} else {
+		*w = Gen3BattleLayout_WIDTH;
+		*h = Gen3BattleLayout_HEIGHT;
+	}
+}
+
 static struct BattleScreen* screenFor(struct Gen3Bottom* p, const struct BattleWindows* windows) {
-	if (p->screen && p->screenFor == windows) {
+	int32_t w, h;
+	battleLayoutSize(p, &w, &h);
+	if (p->screen && p->screenFor == windows && p->screen->width == w && p->screen->height == h) {
 		return p->screen;
 	}
-	BattleScreen_init(&p->screenStorage, windows);
+	BattleScreen_initSize(&p->screenStorage, windows, w, h);
 	p->screen = &p->screenStorage;
 	p->screenFor = windows;
 	return p->screen;
@@ -355,9 +369,12 @@ static void drawState(struct Gen3Bottom* p, bool hasState, const struct BandStat
 			BandState_init(&commands, BattleMode_ACTION, state->frameType);
 		}
 		memcpy(p->commandsBand, BattleBandBuilder_build(builder, &commands), sizeof(p->commandsBand));
-		const uint32_t* picture = BattleScreen_compose(screenFor(p, game->windows), state, builder->backdrop,
-		                                               p->stateBand, p->commandsBand, builder, &commands);
-		memcpy(p->screenBitmap, picture, sizeof(p->screenBitmap));
+		struct BattleScreen* s = screenFor(p, game->windows);
+		const uint32_t* picture =
+			BattleScreen_compose(s, state, builder->backdrop, p->stateBand, p->commandsBand, builder, &commands);
+		p->screenWidth = s->width;
+		p->screenHeight = s->height;
+		memcpy(p->screenBitmap, picture, (size_t) (s->width * s->height) * sizeof(uint32_t));
 		backdrop = builder->backdrop;
 	} else {
 		p->hasLastCommands = false;
@@ -378,10 +395,10 @@ static void presentBlock(void* context, const struct Canvas* canvas) {
 	Canvas_drawColor(canvas, BLACK);
 	if (d->hasBackdrop) {
 		Canvas_drawColor(canvas, d->backdrop);
-		struct Placement at = BottomFit_place(Gen3BattleLayout_WIDTH, Gen3BattleLayout_HEIGHT, p->surfaceWidth,
-		                                      p->surfaceHeight, p->scale);
-		blit(canvas, p->screenBitmap, Gen3BattleLayout_WIDTH, Gen3BattleLayout_HEIGHT, 0, 0, Gen3BattleLayout_WIDTH,
-		     Gen3BattleLayout_HEIGHT, at.left, at.top, at.right, at.bottom);
+		struct Placement at =
+			BottomFit_place(p->screenWidth, p->screenHeight, p->surfaceWidth, p->surfaceHeight, p->scale);
+		blit(canvas, p->screenBitmap, p->screenWidth, p->screenHeight, 0, 0, p->screenWidth, p->screenHeight, at.left,
+		     at.top, at.right, at.bottom);
 	}
 	MenuFade_paint(&d->fade, canvas);
 }
@@ -419,9 +436,12 @@ static void renderLive(struct Gen3Bottom* p, const struct Gen3Mem* buffer) {
 		memcpy(p->liveBand, p->band, sizeof(p->liveBand));
 		backdrop = p->liveBand[0];
 		hasBackdrop = true;
-		const uint32_t* picture = BattleScreen_composeLive(screenFor(p, game->windows), p->mode, backdrop, p->liveBand,
-		                                                   p->hasMenuCopy ? p->menuCopy : NULL);
-		memcpy(p->screenBitmap, picture, sizeof(p->screenBitmap));
+		struct BattleScreen* s = screenFor(p, game->windows);
+		const uint32_t* picture =
+			BattleScreen_composeLive(s, p->mode, backdrop, p->liveBand, p->hasMenuCopy ? p->menuCopy : NULL);
+		p->screenWidth = s->width;
+		p->screenHeight = s->height;
+		memcpy(p->screenBitmap, picture, (size_t) (s->width * s->height) * sizeof(uint32_t));
 	}
 	present(p, hasBackdrop, backdrop, MenuFade_CLEAR);
 	p->redraw = false;

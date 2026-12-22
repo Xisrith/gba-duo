@@ -37,12 +37,12 @@ static void assert_source(enum BottomScaleSource expected, const struct ScreenPr
 	ASSERT_EQ_STR(BottomScaleSource_name(expected), BottomScaleSource_name(p->bottomScaleSource));
 }
 
-/* assertEquals(scale, actual), actual an Int?. */
-static void assert_scale(int32_t expected, const struct ScreenProfile* p) {
+/* assertEquals(scale, actual), actual a Float?. */
+static void assert_scale(float expected, const struct ScreenProfile* p) {
 	if (!p->hasBottomScale) {
-		FAIL("expected %d, actual null", (int) expected);
+		FAIL("expected %.9g, actual null", (double) expected);
 	}
-	ASSERT_EQ_INT(expected, p->bottomScale);
+	assert_float(expected, p->bottomScale, 1e-5f);
 }
 
 static struct ScreenInfo screen(int32_t id, int32_t w, int32_t h, float xdpi, float ydpi) {
@@ -96,11 +96,20 @@ TEST(retroidPocketDuoLiteWithOverride) {
 TEST(dsStyleTwoSameFourThreeScreens) {
 	struct ScreenInfo bottom = screen1(1, 640, 480, 200.0f);
 	struct ScreenProfile p = profile(screen1(0, 640, 480, 200.0f), &bottom, NULL);
-	// 240 wide limits it: 640 / 240.
+	// 240 wide limits it: 640 / 240. Bottom matches topScale exactly so physical pixels are identical.
 	assert_float(640.0f / 240.0f, p.topScale, 1e-5f);
 	assert_size(240, 180, p.topCanvas, true);
-	assert_scale(3, &p);
-	assert_size(213, 160, p.bottomCanvas, p.hasBottomCanvas);
+	assert_scale(640.0f / 240.0f, &p);
+	assert_size(240, 180, p.bottomCanvas, p.hasBottomCanvas);
+}
+
+TEST(dsStyleTwoHighResFourThreeScreens) {
+	struct ScreenInfo bottom = screen1(1, 1280, 960, 320.0f);
+	struct ScreenProfile p = profile(screen1(0, 1280, 960, 320.0f), &bottom, NULL);
+	assert_float(1280.0f / 240.0f, p.topScale, 1e-5f);
+	assert_size(240, 180, p.topCanvas, true);
+	assert_scale(1280.0f / 240.0f, &p);
+	assert_size(240, 180, p.bottomCanvas, p.hasBottomCanvas);
 }
 
 TEST(threeTwoTop) {
@@ -119,12 +128,12 @@ TEST(fourThreeTopAtHighResolution) {
 }
 
 TEST(dpiThatClearlyDiffersIsUsed) {
-	// A small bottom panel: same pixels as the Duo's, half again as dense, so 6.75 * 1.5 = 10.1.
+	// A small bottom panel: same pixels as the Duo's, half again as dense, so 6.75 * 1.5 = 10.125.
 	struct ScreenInfo bottom = screen1(1, 1280, 960, 600.0f);
 	struct ScreenProfile p = profile(screen1(0, 1920, 1080, 400.0f), &bottom, NULL);
 	assert_source(BottomScaleSource_DPI, &p);
-	assert_scale(10, &p);
-	assert_size(128, 96, p.bottomCanvas, p.hasBottomCanvas);
+	assert_scale(10.125f, &p);
+	assert_size(126, 94, p.bottomCanvas, p.hasBottomCanvas);
 }
 
 TEST(badDpiFallsBackToSameHeight) {
@@ -159,7 +168,7 @@ TEST(onlyXdpiBadStillUsesYdpi) {
 	struct ScreenInfo bottom = screen(1, 1280, 960, 0.0f, 600.0f);
 	struct ScreenProfile p = profile(screen(0, 1920, 1080, 0.0f, 400.0f), &bottom, NULL);
 	assert_source(BottomScaleSource_DPI, &p);
-	assert_scale(10, &p);
+	assert_scale(10.125f, &p);
 }
 
 TEST(overrideOutOfRange) {
@@ -222,6 +231,6 @@ TEST(describeNamesTheNumbers) {
 	ScreenProfile_describe(&p, line, sizeof(line));
 	t_context("%s", line);
 	ASSERT_TRUE(strstr(line, "scale 6.75 canvas 284x160") != NULL);
-	ASSERT_TRUE(strstr(line, "scale 6 (SAME_HEIGHT") != NULL);
+	ASSERT_TRUE(strstr(line, "scale 6.0 (SAME_HEIGHT") != NULL);
 	ASSERT_TRUE(strstr(line, "canvas 213x160") != NULL);
 }

@@ -25,10 +25,28 @@ bool PartyScreen_init(struct PartyScreen* p, const struct Gen3Mem* rom) {
 	GameLoaded_init(&p->loaded);
 	p->placeholderShown = false;
 	p->scale = 1;
+	p->layoutWidth = WIDTH;
+	p->layoutHeight = HEIGHT;
 	if (!p->bitmap) {
 		return false;
 	}
 	return true;
+}
+
+void PartyScreen_resize(struct PartyScreen* p, int32_t widthPx, int32_t heightPx, int32_t scale) {
+	p->scale = scale;
+	bool wide = widthPx >= PartyScreenBuilder_WIDE_WIDTH && heightPx >= PartyScreenBuilder_WIDE_HEIGHT;
+	int32_t w = wide ? PartyScreenBuilder_WIDE_WIDTH : WIDTH;
+	int32_t h = wide ? PartyScreenBuilder_WIDE_HEIGHT : HEIGHT;
+	if (w != p->layoutWidth || h != p->layoutHeight) {
+		p->layoutWidth = w;
+		p->layoutHeight = h;
+		if (p->builder) {
+			PartyScreenBuilder_setSize(p->builder, w, h);
+		}
+		p->hasIdleView = false;
+		p->placeholderShown = false;
+	}
 }
 
 static void freeBuilder(struct PartyScreen* p) {
@@ -123,7 +141,8 @@ bool PartyScreen_renderIdle(struct PartyScreen* p, const struct Gen3Battle* batt
 			return false;
 		}
 		if (fresh) {
-			memcpy(p->bitmap, PartyScreenBuilder_build(b, view), PIXELS * sizeof(uint32_t));
+			size_t count = (size_t) (b->width * b->height);
+			memcpy(p->bitmap, PartyScreenBuilder_build(b, view), count * sizeof(uint32_t));
 			p->edge = b->pixels[0];
 		}
 		p->shownFade = fade;
@@ -147,7 +166,8 @@ static bool renderPlaceholder(struct PartyScreen* p, const struct Gen3Battle* ba
 	struct MenuFade fade = applyDim(game.white && !p->loaded.loaded ? MenuFade_CLEAR : game, minDim);
 	if (!p->placeholderShown || !MenuFade_equals(&fade, &p->shownFade) || redraw) {
 		if (!p->placeholderShown) {
-			memcpy(p->bitmap, PartyScreenBuilder_placeholder(b, true), PIXELS * sizeof(uint32_t));
+			size_t count = (size_t) (b->width * b->height);
+			memcpy(p->bitmap, PartyScreenBuilder_placeholder(b, true), count * sizeof(uint32_t));
 			p->edge = b->pixels[0];
 		}
 		p->shownFade = fade;
@@ -160,11 +180,13 @@ static bool renderPlaceholder(struct PartyScreen* p, const struct Gen3Battle* ba
 
 static void draw(void* context, const struct Canvas* c) {
 	struct PartyScreen* p = context;
+	int32_t bw = p->layoutWidth;
+	int32_t bh = p->layoutHeight;
 	Canvas_drawColor(c, p->edge);
-	struct Placement at = BottomFit_place(WIDTH, HEIGHT, c->width, c->height, p->scale);
-	int32_t w = Placement_width(&at) < WIDTH ? Placement_width(&at) : WIDTH;
-	int32_t h = Placement_height(&at) < HEIGHT ? Placement_height(&at) : HEIGHT;
-	Canvas_drawBitmap(c, p->bitmap, WIDTH, HEIGHT, 0, 0, w, h, at.left, at.top);
+	struct Placement at = BottomFit_place(bw, bh, c->width, c->height, p->scale);
+	int32_t w = Placement_width(&at) < bw ? Placement_width(&at) : bw;
+	int32_t h = Placement_height(&at) < bh ? Placement_height(&at) : bh;
+	Canvas_drawBitmap(c, p->bitmap, bw, bh, 0, 0, w, h, at.left, at.top);
 	MenuFade_paint(&p->shownFade, c);
 }
 
@@ -193,7 +215,9 @@ static struct PartyReader* readerFor(struct PartyScreen* p, const struct Gen3Bat
 		}
 		PartyReader_init(&p->readerStorage, release, a, battle->game, ui->saveBlock2Ptr);
 		p->reader = &p->readerStorage;
-		p->builder = PartyScreenBuilder_init(&p->builderStorage, a) ? &p->builderStorage : NULL;
+		p->builder = PartyScreenBuilder_initSize(&p->builderStorage, a, p->layoutWidth, p->layoutHeight)
+		                 ? &p->builderStorage
+		                 : NULL;
 	}
 	return p->reader;
 }
@@ -211,4 +235,9 @@ void PartyScreen_restart(struct PartyScreen* p) {
 	GameLoaded_init(&p->loaded);
 	p->placeholderShown = false;
 	p->scale = 1;
+	p->layoutWidth = WIDTH;
+	p->layoutHeight = HEIGHT;
+	if (p->builder) {
+		PartyScreenBuilder_setSize(p->builder, WIDTH, HEIGHT);
+	}
 }
