@@ -28,7 +28,7 @@ only. The native code is built optimised in both build types. `./gradlew assembl
 | Path | Contents |
 |---|---|
 | `app/src/main/java` | `MainActivity` (launch, file list, save folder, menu, displays, keys), `BottomScreen` (the second display's window), `Launch` (which game an intent names), `Native` (the JNI calls) |
-| `app/src/main/c` | `main.c` (the emulation thread, the core's callbacks, states, the stats line, JNI), `video.c` (EGL, the GLES2 drawing of each screen, the colour correction, the top's smoothing), `audio.c` (AAudio, rate control, resampler, fast-forward stretch), `CMakeLists.txt` (adds `core/`, and `core/gfx/ScreenProfile.c`, `BottomFit.c` and `ScreenFit.c` for the screens' scales and the smoothing's rule) |
+| `app/src/main/c` | `main.c` (the emulation thread, the core's callbacks, states, the stats line, JNI), `video.c` (EGL, the GLES2 drawing of each screen, the colour correction, the top's smoothing), `audio.c` (AAudio, rate control, resampler, fast-forward mute), `CMakeLists.txt` (adds `core/`, and `core/gfx/ScreenProfile.c`, `BottomFit.c` and `ScreenFit.c` for the screens' scales and the smoothing's rule) |
 | `app/src/debug`, `app/src/release` | `DebugExtras`: the debug build's test extras; empty in the release build |
 
 The APK holds `libduoboy_libretro.so` (the core as `core/` builds it, with the `lib` prefix Android needs) and
@@ -108,7 +108,7 @@ The old app's default mapping, fixed. The Retroid's d-pad arrives as a hat axis,
 |---|---|
 | `BUTTON_A`, `BUTTON_B`, `BUTTON_L1`, `BUTTON_R1`, `BUTTON_START`, `BUTTON_SELECT`, d-pad | the GBA's A, B, L, R, START, SELECT, d-pad |
 | `BUTTON_R2`, held | fast-forward at the menu's speed |
-| `BACK` | the menu: Resume, Save state, Load state, Fast-forward speed (2x, 3x, 4x), Quit. D-pad up and down, A chooses, B or Back resumes. The game stands still under it |
+| `BACK` | the menu: Resume, Save state, Load state, Fast-forward speed (2x, 3x, 4x; default 4x, saved), Quit. D-pad up and down, A chooses, B or Back resumes. The game stands still under it |
 
 ## Saves and states
 
