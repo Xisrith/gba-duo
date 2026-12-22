@@ -9,8 +9,8 @@
 
 /* ---- Gen3UiAddresses' companion object ---- */
 
-/* FontAddress(id, glyphs, widths, glyphBytes), count at its default. */
-#define FontAddress(id, glyphs, widths, glyphBytes) { (id), (glyphs), (widths), (glyphBytes), 0x200 }
+/* FontAddress(id, glyphs, widths, glyphBytes), count and format at their defaults. */
+#define FontAddress(id, glyphs, widths, glyphBytes) { (id), (glyphs), (widths), (glyphBytes), 0x200, FontFormat_2BPP }
 
 #define frlg(fontsAt, menu, typeNames_, frames, templates, texts, fontInfos_, statNames, plus, partyBg, slots, menuInfo, \
              menuInfoIcons_) \
@@ -33,6 +33,8 @@
 		.partyBgTiles = (partyBg), .partyBgPalette = (partyBg) + 0x2C8, .slotWideNoHp = (slots), \
 		.menuInfoTiles = (menuInfo), .menuInfoPalette = (menuInfo) - 0x20, .menuInfoIcons = (menuInfoIcons_), \
 		.moveTypesTiles = 0, .moveTypesPalette = 0, .moveTypesPalNums = 0, .hasMoveTypes = false, \
+		.hasPpPalette = true, .codeTextColors = { 0x2529, 0x2529, 0x7FFF, 0x675A }, .slotColumns = 18, \
+		.numberPad = 0x77, \
 	}
 
 /* frlg(fontsAt, menu, typeNames, frames, templates, texts, fontInfos, statNames, plus, partyBg, slots, menuInfo,
@@ -65,7 +67,64 @@ const struct Gen3UiAddresses Gen3UiAddresses_EMERALD = {
 	.menuInfoTiles = 0x08DC4378, .menuInfoPalette = 0x08DC4338, .menuInfoIcons = 0x0860F0D4,
 	.moveTypesTiles = 0x08D971B0, .moveTypesPalette = 0x08D97B84, .moveTypesPalNums = 0x0861CFDC,
 	.hasMoveTypes = true,
+	.hasPpPalette = true, .slotColumns = 18, .numberPad = 0x77,
 };
+
+/* Ruby / Sapphire 1.2 (pokeruby_rev2 / pokesapphire_rev2; gba-duo-research pret/rs-battle-ui.md). They have no window
+ * tables: these are the windows battle_controller_player.c prints in, at the places its Text_InitWindow calls give
+ * (the map's absolute rows, as the tables of the other releases), with the colours their strings set. The PP
+ * numbers' window starts 2 pixels in (FC 11 02). */
+static const struct WindowTemplate RS_TEMPLATES[Gen3Assets_WINDOWS] = {
+	{ 2, 15, 26, 4, 0 },  /* the message */
+	{ 2, 35, 15, 4, 0 },  /* "What should X do?" */
+	{ 18, 35, 11, 4, 5 }, /* FIGHT BAG POKéMON RUN */
+	{ 1, 55, 10, 2, 5 },  /* the four moves */
+	{ 11, 55, 10, 2, 5 },
+	{ 1, 57, 10, 2, 5 },
+	{ 11, 57, 10, 2, 5 },
+	{ 23, 55, 2, 2, 5 },  /* PP */
+	{ 23, 57, 6, 2, 5 },  /* the move's type (TYPE/ is erased by it) */
+	{ 25, 55, 4, 2, 5 },  /* the PP left */
+};
+#define RS_MENU_TEXT { 14, 3, 0, 0, 0, 0, 13, 14, 15 }
+static const struct WindowText RS_TEXTS[Gen3Assets_WINDOWS] = {
+	{ 15, 3, 0, 0, 0, 0, 1, 15, 8 },
+	{ 15, 3, 0, 0, 0, 0, 1, 15, 8 },
+	RS_MENU_TEXT, RS_MENU_TEXT, RS_MENU_TEXT, RS_MENU_TEXT, RS_MENU_TEXT, RS_MENU_TEXT, RS_MENU_TEXT,
+	{ 14, 3, 2, 0, 0, 0, 13, 14, 15 },
+};
+/* gUnknown_0840165C's names in the level-up window's order: HP, ATTACK, DEFENSE, SP. ATK, SP. DEF, SPEED. */
+static const int32_t RS_LEVEL_UP_STAT_ORDER[Gen3Assets_STAT_NAMES] = { 0, 2, 4, 1, 3, 5 };
+
+/* Where Ruby and Sapphire differ: their strings, the font, gTypeNames, the frames' table, the level-up names and
+ * signs, the slot box and the type icons' palette numbers. The art itself (text box, party menu, type icons) is at
+ * the same place in both. */
+#define rs(font3Glyphs, font3Widths, battleMenu, typeNames_, frames, statNames, plus, slots, typePalNums) \
+	{ \
+		.textboxTiles = 0x08D00000, .textboxPalette = 0x08D004E0, .textboxTilemap = 0x08D00524, \
+		.textboxTilemapRaw = true, .windowTemplates = 0, .windowTexts = 0, .fixedTemplates = RS_TEMPLATES, \
+		.fixedTexts = RS_TEXTS, .fontInfos = 0, .fontInfoCount = 0, \
+		.fonts = { { 3, (font3Glyphs), (font3Widths), 32, 254, FontFormat_RS_4BPP } }, \
+		.fontsSize = 1, \
+		.battleMenuText = (battleMenu), .yesNoText = (battleMenu) + 0x87, .ppText = (battleMenu) + 0x45, \
+		.ppTextFirstLine = true, .typeText = (battleMenu) + 0x55, .dynamicColorsText = (battleMenu) + 0x56, \
+		.typeNames = (typeNames_), .ppPalette = 0, .hasPpPalette = false, .userFrames = (frames), \
+		.userFrameCount = 20, .windowTextPalette = 0, .hasWindowTextPalette = false, \
+		.codeTextColors = { 0x7FE0, 0x2529, 0x7FFF, 0x675A }, .textPrinters = 0x03004210, \
+		.textProgress = TextProgress_RS_WINDOW, .saveBlock2Ptr = 0x02024EA4, .saveBlock2Fixed = true, \
+		.typeWindow = 8, .levelUpStatNames = (statNames), .levelUpStatOrder = RS_LEVEL_UP_STAT_ORDER, \
+		.levelUpPlus = (plus), .levelUpMinus = (plus) + 2, .normalFont = 3, .levelUpGainSpaced = true, \
+		.partyBgTiles = 0x08E71354, .partyBgPalette = 0x08E716A0, .slotWideNoHp = (slots), .slotColumns = 19, \
+		.slotBankSwap = true, .menuInfoTiles = 0, .menuInfoPalette = 0, .menuInfoIcons = 0, \
+		.moveTypesTiles = 0x08E71D10, .moveTypesPalette = 0x08E726E4, .moveTypesPalNums = (typePalNums), \
+		.hasMoveTypes = true, .numberPad = 0x00, \
+	}
+
+/* rs(font3Glyphs, font3Widths, battleMenu, typeNames, frames, statNames, plus, slots, typePalNums) */
+const struct Gen3UiAddresses Gen3UiAddresses_RUBY_12 = rs(0x08EA2C44, 0x081E65AC, 0x08400D0F, 0x081F9888, 0x08376208,
+	0x08401678, 0x08400DC6, 0x08376A3D, 0x083C11F4);
+const struct Gen3UiAddresses Gen3UiAddresses_SAPPHIRE_12 = rs(0x08EA2DF0, 0x081E653C, 0x08400D6B, 0x081F9818,
+	0x08376198, 0x084016D4, 0x08400E22, 0x083769CD, 0x083C1250);
 
 /* ---- Gen3Font ---- */
 
@@ -95,6 +154,9 @@ int32_t Gen3Font_pixel(const struct Gen3Font* font, int32_t glyph, int32_t x, in
 #define WINDOWS Gen3Assets_WINDOWS
 #define PARTY_PALETTES Gen3Assets_PARTY_PALETTES
 #define SLOT_TILES Gen3Assets_SLOT_TILES
+#define SLOT_COLUMNS (Gen3Assets_SLOT_TILES / 3)
+#define NEWLINE 0xFE
+#define SPACE 0x00
 #define MENU_INFO_BYTES 0x2000
 /** sMenuInfoIcons' first 24 entries: a ball, the 18 types, TYPE, POWER, ACCURACY, PP, EFFECT (FR, LG, Emerald alike). */
 #define MENU_INFO_ICONS Gen3Assets_MENU_INFO_ICONS
@@ -150,7 +212,43 @@ void Gen3Assets_free(struct Gen3Assets* assets) {
 	free((void*) assets->tiles.data);
 	free((void*) assets->partyBgTiles.data);
 	free((void*) assets->moveTypesTiles.data);
+	for (int32_t i = 0; i < Gen3UiAddresses_MAX_FONTS; ++i) {
+		free(assets->convertedGlyphs[i]);
+	}
 	free(assets);
+}
+
+/**
+ * Ruby / Sapphire's 4bpp 8x16 glyphs ([f]'s count of them, 64 bytes each: the top tile, then the bottom one) as the 2bpp
+ * 8x16 glyphs Gen3Font_pixel reads (32 bytes each): 0xF the letter (1), 0xE its shadow (2), anything else nothing (0).
+ * Allocated into *out (freed with the assets); NULL if the ROM has no such bytes or memory ran out.
+ */
+static const uint8_t* rsFont(const struct Gen3Mem* mem, const struct FontAddress* f, uint8_t** out) {
+	const uint8_t* src = gen3_rom_bytes(mem, f->glyphs, f->count * 64);
+	if (!src) {
+		return NULL;
+	}
+	uint8_t* dst = calloc((size_t) f->count, 32);
+	if (!dst) {
+		return NULL;
+	}
+	for (int32_t g = 0; g < f->count; ++g) {
+		for (int32_t y = 0; y < 16; ++y) {
+			for (int32_t x = 0; x < 8; ++x) {
+				int32_t n = (src[g * 64 + (y / 8) * 32 + (y % 8) * 4 + x / 2] >> (4 * (x & 1))) & 0xF;
+				int32_t v = n == 0xF ? 1 : n == 0xE ? 2 : 0;
+				int32_t row = g * 32 + (y / 8) * 16 + (y % 8) * 2;
+				/* Gen3Font_pixel: x 0..3 in the row's second byte, 4..7 in its first, two bits each from the top */
+				if (x < 4) {
+					dst[row + 1] |= (uint8_t) (v << (6 - 2 * x));
+				} else {
+					dst[row] |= (uint8_t) (v << (6 - 2 * (x - 4)));
+				}
+			}
+		}
+	}
+	*out = dst;
+	return dst;
 }
 
 struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct Gen3Mem* mem) {
@@ -173,35 +271,53 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 	}
 	colors(unpacked, 32, r->textboxPalette);
 	free(unpacked);
-	unpacked = lz(mem, a->textboxTilemap, 0x1400, &size);
-	if (!unpacked || size < 0x1000) {
-		goto null;
+	if (a->textboxTilemapRaw) {
+		if (!(b = gen3_rom_bytes(mem, a->textboxTilemap, 0x1000))) {
+			goto null;
+		}
+		colors(b, 0x800, r->tilemap);
+	} else {
+		unpacked = lz(mem, a->textboxTilemap, 0x1400, &size);
+		if (!unpacked || size < 0x1000) {
+			goto null;
+		}
+		colors(unpacked, 0x800, r->tilemap);
+		free(unpacked);
+		unpacked = NULL;
 	}
-	colors(unpacked, 0x800, r->tilemap);
-	free(unpacked);
-	unpacked = NULL;
-	if (!(b = gen3_rom_bytes(mem, a->windowTemplates, WINDOWS * 8))) {
-		goto null;
+	if (a->fixedTemplates && a->fixedTexts) {
+		memcpy(r->templates, a->fixedTemplates, sizeof(r->templates));
+		memcpy(r->texts, a->fixedTexts, sizeof(r->texts));
+	} else {
+		if (!(b = gen3_rom_bytes(mem, a->windowTemplates, WINDOWS * 8))) {
+			goto null;
+		}
+		for (int32_t i = 0; i < WINDOWS; ++i) {
+			r->templates[i] = (struct WindowTemplate) { b[i * 8 + 1] & 0xFF, b[i * 8 + 2] & 0xFF, b[i * 8 + 3] & 0xFF,
+			                                            b[i * 8 + 4] & 0xFF, b[i * 8 + 5] & 0xFF };
+		}
+		if (!(b = gen3_rom_bytes(mem, a->windowTexts, WINDOWS * 12))) {
+			goto null;
+		}
+		for (int32_t i = 0; i < WINDOWS; ++i) {
+			const uint8_t* e = b + i * 12; /* u(k) = b[e + k] and 0xFF */
+			r->texts[i] = (struct WindowText) { e[0], e[1], e[2], e[3], e[4], e[5], e[7], e[8], e[9] };
+		}
 	}
-	for (int32_t i = 0; i < WINDOWS; ++i) {
-		r->templates[i] = (struct WindowTemplate) { b[i * 8 + 1] & 0xFF, b[i * 8 + 2] & 0xFF, b[i * 8 + 3] & 0xFF,
-		                                            b[i * 8 + 4] & 0xFF, b[i * 8 + 5] & 0xFF };
-	}
-	if (!(b = gen3_rom_bytes(mem, a->windowTexts, WINDOWS * 12))) {
-		goto null;
-	}
-	for (int32_t i = 0; i < WINDOWS; ++i) {
-		const uint8_t* e = b + i * 12; /* u(k) = b[e + k] and 0xFF */
-		r->texts[i] = (struct WindowText) { e[0], e[1], e[2], e[3], e[4], e[5], e[7], e[8], e[9] };
-	}
-	const uint8_t* heights = gen3_rom_bytes(mem, a->fontInfos, a->fontInfoCount * 12);
-	if (!heights) {
+	/* No gFontInfos (Ruby / Sapphire): every font 16 rows a line. */
+	const uint8_t* heights = a->fontInfoCount > 0 ? gen3_rom_bytes(mem, a->fontInfos, a->fontInfoCount * 12) : NULL;
+	if (a->fontInfoCount > 0 && !heights) {
 		goto null;
 	}
 	/* a.fonts.associate { f -> f.id to Gen3Font(...) }: a key seen again keeps its place and takes the new font */
 	for (int32_t i = 0; i < a->fontsSize; ++i) {
 		const struct FontAddress* f = &a->fonts[i];
-		const uint8_t* glyphs = gen3_rom_bytes(mem, f->glyphs, f->count * f->glyphBytes);
+		const uint8_t* glyphs;
+		if (f->format == FontFormat_RS_4BPP) {
+			glyphs = rsFont(mem, f, &r->convertedGlyphs[i]);
+		} else {
+			glyphs = gen3_rom_bytes(mem, f->glyphs, f->count * f->glyphBytes);
+		}
 		if (!glyphs) {
 			goto null;
 		}
@@ -250,12 +366,12 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 		free(unpacked);
 		unpacked = NULL;
 	} else {
-		// FR/LG's battle_bg.c sets these four in code: RGB(9,9,9), RGB(9,9,9), RGB(31,31,31), RGB(26,26,25).
+		// FR/LG's battle_bg.c sets these four in code: RGB(9,9,9), RGB(9,9,9), RGB(31,31,31), RGB(26,26,25); Ruby /
+		// Sapphire's the same but colour 12.
 		memset(r->windowTextPalette, 0, sizeof(r->windowTextPalette));
-		r->windowTextPalette[12] = 0x2529;
-		r->windowTextPalette[13] = 0x2529;
-		r->windowTextPalette[14] = 0x7FFF;
-		r->windowTextPalette[15] = 0x675A;
+		for (int32_t i = 0; i < 4; ++i) {
+			r->windowTextPalette[12 + i] = a->codeTextColors[i];
+		}
 	}
 
 	/* return Gen3Assets(...): the arguments in their order */
@@ -263,6 +379,12 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 	    !string(mem, a->ppText, 64, &r->ppLabel) || !string(mem, a->typeText, 64, &r->typeLabel) ||
 	    !string(mem, a->dynamicColorsText, 64, &r->dynamicColors)) {
 		goto null;
+	}
+	if (a->ppTextFirstLine) {
+		const uint8_t* line = memchr(r->ppLabel.data, NEWLINE, (size_t) r->ppLabel.size);
+		if (line) {
+			r->ppLabel.size = (int32_t) (line - r->ppLabel.data);
+		}
 	}
 	if (!(b = gen3_rom_bytes(mem, a->typeNames, 18 * 7))) {
 		goto null;
@@ -275,18 +397,26 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 		}
 		r->typeNames[t] = (struct ByteArray) { b + t * 7, n };
 	}
-	if (!(b = gen3_rom_bytes(mem, a->ppPalette, 32))) {
-		goto null;
+	if (a->hasPpPalette) {
+		if (!(b = gen3_rom_bytes(mem, a->ppPalette, 32))) {
+			goto null;
+		}
+		colors(b, 16, r->ppPalette);
 	}
-	colors(b, 16, r->ppPalette);
+	r->hasPpPalette = a->hasPpPalette;
 	r->typeWindow = a->typeWindow;
 	const uint8_t* pointers = gen3_rom_bytes(mem, a->levelUpStatNames, 6 * 4);
 	if (!pointers) {
 		goto null;
 	}
 	for (int32_t i = 0; i < 6; ++i) {
-		if (!string(mem, u32(pointers, i * 4), 32, &r->levelUpStatNames[i])) {
+		int32_t from = a->levelUpStatOrder ? a->levelUpStatOrder[i] : i;
+		struct ByteArray* name = &r->levelUpStatNames[i];
+		if (!string(mem, u32(pointers, from * 4), 32, name)) {
 			goto null;
+		}
+		while (a->levelUpStatOrder && name->size > 0 && name->data[name->size - 1] == SPACE) {
+			--name->size; /* Ruby / Sapphire pad the names to 7 characters for their 2-column window */
 		}
 	}
 	if (!string(mem, a->levelUpPlus, 64, &r->levelUpPlus) || !string(mem, a->levelUpMinus, 64, &r->levelUpMinus)) {
@@ -306,27 +436,40 @@ struct Gen3Assets* Gen3Assets_load(const struct Gen3UiAddresses* a, const struct
 	colors(unpacked, PARTY_PALETTES * 16, r->partyBgPalette);
 	free(unpacked);
 	unpacked = NULL;
-	if (!(b = gen3_rom_bytes(mem, a->slotWideNoHp, SLOT_TILES))) {
+	/* The box's 3 rows of [slotColumns]; a wider one (Ruby / Sapphire's 19) keeps its first 17 columns and its last: the
+	 * ones left out are its plain middle, the same tile as the 17th. */
+	int32_t columns = a->slotColumns;
+	if (columns < SLOT_COLUMNS || !(b = gen3_rom_bytes(mem, a->slotWideNoHp, columns * 3))) {
 		goto null;
 	}
-	for (int32_t it = 0; it < SLOT_TILES; ++it) {
-		r->slotWideNoHp[it] = b[it] & 0xFF;
+	for (int32_t row = 0; row < 3; ++row) {
+		for (int32_t col = 0; col < SLOT_COLUMNS; ++col) {
+			int32_t from = col == SLOT_COLUMNS - 1 ? columns - 1 : col;
+			r->slotWideNoHp[row * SLOT_COLUMNS + col] = b[row * columns + from] & 0xFF;
+		}
 	}
-	if (!(b = gen3_rom_bytes(mem, a->menuInfoTiles, MENU_INFO_BYTES))) {
-		goto null;
-	}
-	r->menuInfoTiles = (struct ByteArray) { b, MENU_INFO_BYTES };
-	if (!(b = gen3_rom_bytes(mem, a->menuInfoPalette, 32))) {
-		goto null;
-	}
-	colors(b, 16, r->menuInfoPalette);
-	if (!(b = gen3_rom_bytes(mem, a->menuInfoIcons, MENU_INFO_ICONS * 4))) {
-		goto null;
-	}
-	for (int32_t i = 0; i < MENU_INFO_ICONS; ++i) {
-		r->menuInfoIcons[i][0] = b[i * 4] & 0xFF;
-		r->menuInfoIcons[i][1] = b[i * 4 + 1] & 0xFF;
-		r->menuInfoIcons[i][2] = (b[i * 4 + 2] & 0xFF) | ((b[i * 4 + 3] & 0xFF) << 8);
+	r->slotBankSwap = a->slotBankSwap;
+	r->numberPad = a->numberPad;
+	/* FR / LG's type icons; Emerald has them too, Ruby / Sapphire not (both draw [moveTypesTiles]). */
+	if (a->menuInfoTiles != 0) {
+		if (!(b = gen3_rom_bytes(mem, a->menuInfoTiles, MENU_INFO_BYTES))) {
+			goto null;
+		}
+		r->menuInfoTiles = (struct ByteArray) { b, MENU_INFO_BYTES };
+		if (!(b = gen3_rom_bytes(mem, a->menuInfoPalette, 32))) {
+			goto null;
+		}
+		colors(b, 16, r->menuInfoPalette);
+		if (!(b = gen3_rom_bytes(mem, a->menuInfoIcons, MENU_INFO_ICONS * 4))) {
+			goto null;
+		}
+		for (int32_t i = 0; i < MENU_INFO_ICONS; ++i) {
+			r->menuInfoIcons[i][0] = b[i * 4] & 0xFF;
+			r->menuInfoIcons[i][1] = b[i * 4 + 1] & 0xFF;
+			r->menuInfoIcons[i][2] = (b[i * 4 + 2] & 0xFF) | ((b[i * 4 + 3] & 0xFF) << 8);
+		}
+	} else if (!a->hasMoveTypes) {
+		goto null; /* no type icons at all */
 	}
 	if (a->hasMoveTypes) {
 		unpacked = lz(mem, a->moveTypesTiles, 0x1000, &size);

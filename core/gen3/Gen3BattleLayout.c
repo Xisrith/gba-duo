@@ -31,22 +31,18 @@ int32_t BandWindow_interiorHeight(const struct BandWindow* w) {
 #define BandWindow(left, right, borderX, borderTop, borderBottom) \
 	{ (left), (right), (borderX), (borderTop), (borderBottom), (right) - (borderX), false }
 
-/* menus(split, movesSplit): Triple(actions, moves, info), here the three fields. */
-#define menus(split, movesSplit) \
-	.actions = BandWindow((split), 240, 6, 6, 6), \
-	.moves = BandWindow(0, (movesSplit), 6, 6, 6), \
-	.moveInfo = BandWindow((movesSplit), 240, 6, 6, 6)
-
-#define of(messageBorderY, split, movesSplit) \
+/* of(messageBorderY, split): the message box beside the command menu (split at [split]) and alone, the menu's window.
+ * (The move menu's windows were the Ruby / Sapphire live band's; it is gone.) */
+#define of(messageBorderY, split) \
 	{ \
 		.messageBeside = { 0, 240, 8, (messageBorderY), (messageBorderY), (split), true }, \
 		.messageAlone = BandWindow(0, 240, 8, (messageBorderY), (messageBorderY)), \
-		menus((split), (movesSplit)), \
+		.actions = BandWindow((split), 240, 6, 6, 6), \
 	}
 
-const struct BattleWindows BattleWindows_FRLG = of(7, 120, 160);
-const struct BattleWindows BattleWindows_EMERALD = of(5, 120, 160);
-const struct BattleWindows BattleWindows_RS = of(5, 136, 176);
+const struct BattleWindows BattleWindows_FRLG = of(7, 120);
+const struct BattleWindows BattleWindows_EMERALD = of(5, 120);
+const struct BattleWindows BattleWindows_RS = of(5, 136);
 
 /* ---- Box ---- */
 
@@ -148,38 +144,4 @@ void Gen3BattleLayout_yesNoCellsFor(const struct BattleWindows* windows, int32_t
 		int32_t y = area.top + i * (h + gap);
 		out[i] = (struct Box) { area.left, y, area.right, y + h };
 	}
-}
-
-static struct WindowDraw liveWindow(const struct BandWindow* w, const struct Box* box) {
-	return (struct WindowDraw) { *w, box->left, box->top, box->right, box->bottom, false, false };
-}
-
-int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* windows,
-                              struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]) {
-	return Gen3BattleLayout_liveFor(mode, windows, WIDTH, HEIGHT, out);
-}
-
-int32_t Gen3BattleLayout_liveFor(enum BattleMode mode, const struct BattleWindows* windows, int32_t width,
-                                 int32_t height, struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]) {
-	struct Box top = Gen3BattleLayout_topBoxFor(windows, width, height);
-	struct Box lower = Gen3BattleLayout_lowerAreaFor(windows, width, height);
-	switch (mode) {
-	case BattleMode_ACTION:
-		out[0] = liveWindow(&windows->messageBeside, &top);
-		out[1] = liveWindow(&windows->actions, &lower);
-		return 2;
-	case BattleMode_MOVES:
-		out[0] = liveWindow(&windows->moveInfo, &top);
-		out[1] = liveWindow(&windows->moves, &lower);
-		return 2;
-	case BattleMode_MESSAGE:
-	case BattleMode_LEVEL_UP:
-	case BattleMode_YES_NO:
-		break;
-	}
-	out[0] = liveWindow(&windows->messageAlone, &top);
-	out[1] = liveWindow(&windows->actions, &lower);
-	out[1].fromCommands = true;
-	out[1].dimmed = true;
-	return 2;
 }

@@ -207,8 +207,8 @@ const uint32_t* BattleBandBuilder_build(struct BattleBandBuilder* b, const struc
 		uint8_t pp[2];
 		uint8_t maxPp[2];
 		static const uint8_t slash[] = { SLASH };
-		BattleBandBuilder_number2(state->pp, pp);
-		BattleBandBuilder_number2(state->maxPp, maxPp);
+		BattleBandBuilder_number2Pad(state->pp, assets->numberPad, pp);
+		BattleBandBuilder_number2Pad(state->maxPp, assets->numberPad, maxPp);
 		struct ByteArray remaining[] = { { pp, 2 }, { slash, 1 }, { maxPp, 2 } };
 		printWindow(b, screen, WIN_PP_REMAINING, join(b, remaining, 3), pal);
 		static const uint8_t font[] = { 0xFC, 0x06, 0x01 };
@@ -691,7 +691,7 @@ static const int32_t* palette(struct BattleBandBuilder* b, int32_t frame, const 
 	memcpy(p, assets->textboxPalette, 16 * sizeof(*p));
 	memcpy(p + 16, assets->framePalettes[frame], 16 * sizeof(*p));
 	memcpy(p + 5 * 16, assets->windowTextPalette, 16 * sizeof(*p));
-	if (state->mode == BattleMode_MOVES) {
+	if (state->mode == BattleMode_MOVES && assets->hasPpPalette) {
 		int32_t s = BattleBandBuilder_ppState(state->pp, state->maxPp);
 		p[5 * 16 + 12] = colorAt(assets->ppPalette, 16, s * 2);
 		p[5 * 16 + 11] = colorAt(assets->ppPalette, 16, s * 2 + 1);
@@ -841,8 +841,12 @@ uint32_t BattleBandBuilder_rgb(int32_t c) {
 }
 
 void BattleBandBuilder_number2(int32_t n, uint8_t out[2]) {
+	BattleBandBuilder_number2Pad(n, SPACER, out);
+}
+
+void BattleBandBuilder_number2Pad(int32_t n, int32_t pad, uint8_t out[2]) {
 	int32_t v = kt_coerce_in(n, 0, 99);
-	int32_t tens = v >= 10 ? 0xA1 + v / 10 : SPACER;
+	int32_t tens = v >= 10 ? 0xA1 + v / 10 : pad;
 	out[0] = (uint8_t) tens;
 	out[1] = (uint8_t) (0xA1 + v % 10);
 }

@@ -346,6 +346,8 @@ static struct {
 	{ { "firered", "BPRE", 1, NULL, 0 }, "Pokemon - FireRed Version (USA, Europe) (Rev 1).gba", false },
 	{ { "leafgreen", "BPGE", 1, NULL, 0 }, "Pokemon - LeafGreen Version (USA, Europe) (Rev 1).gba", false },
 	{ { "emerald", "BPEE", 0, NULL, 0 }, "Pokemon - Emerald Version (USA, Europe).gba", false },
+	{ { "ruby", "AXVE", 2, NULL, 0 }, "Pokemon - Ruby Version (USA, Europe) (Rev 2).gba", false },
+	{ { "sapphire", "AXPE", 2, NULL, 0 }, "Pokemon - Sapphire Version (USA, Europe) (Rev 2).gba", false },
 };
 
 const struct T_Rom* t_rom(const char* release) {
@@ -363,7 +365,7 @@ const struct T_Rom* t_rom(const char* release) {
 		}
 		return g_roms[i].rom.bytes ? &g_roms[i].rom : NULL;
 	}
-	t_fail(NULL, 0, "t_rom(\"%s\"): the releases are firered, leafgreen and emerald", release);
+	t_fail(NULL, 0, "t_rom(\"%s\"): the releases are firered, leafgreen, emerald, ruby and sapphire", release);
 }
 
 const struct T_Rom* t_need_rom(const char* release) {
@@ -622,12 +624,143 @@ static void png_for_eyes(const char* path, const uint32_t* pixels, unsigned widt
 	free(big);
 }
 
+/* ---- recording new pictures (GEN3_REFERENCE_RECORD) ---- */
+
+/*
+ * The Kotlin oracle wrote every picture of FireRed, LeafGreen and Emerald; it never had Ruby or Sapphire. Their pictures
+ * are recorded by the C code itself, once they have been looked at: with GEN3_REFERENCE_RECORD set, a picture whose key
+ * the manifest does not have is written to the reference (a "DPIX" file) and added to manifest.txt (read again and
+ * merged when the run ends, so a picture recorded by another run is kept). A key the manifest has is compared as
+ * always: nothing already recorded is ever written again.
+ */
+static bool g_recorded;
+
+static bool record_on(void) {
+	return environment("GEN3_REFERENCE_RECORD") != NULL;
+}
+
+static bool record_picture(const char* key, const uint32_t* pixels, unsigned width, unsigned height) {
+	size_t count = (size_t) width * height;
+	uint8_t* bytes = must_alloc(16 + count * 4);
+	memcpy(bytes, "DPIX", 4);
+	const uint32_t header[3] = { 1, width, height };
+	for (int k = 0; k < 3; ++k) {
+		for (int b = 0; b < 4; ++b) {
+			bytes[4 + k * 4 + b] = (uint8_t) (header[k] >> (8 * b));
+		}
+	}
+	for (size_t i = 0; i < count; ++i) {
+		for (int b = 0; b < 4; ++b) {
+			bytes[16 + i * 4 + b] = (uint8_t) (pixels[i] >> (8 * b));
+		}
+	}
+	char* path = must_alloc(strlen(g_reference) + 1 + strlen(key) + 8);
+	sprintf(path, "%s/%s.pix", g_reference, key);
+	make_parents(path);
+	FILE* file = fopen(path, "wb");
+	bool ok = file && fwrite(bytes, 1, 16 + count * 4, file) == 16 + count * 4;
+	if (file) {
+		ok = fclose(file) == 0 && ok;
+	}
+	if (ok) {
+		struct Entry entry = { 0 };
+		entry.name = must_alloc(strlen(key) + 8);
+		sprintf(entry.name, "%s.pix", key);
+		entry.picture = true;
+		entry.width = width;
+		entry.height = height;
+		entry.crc = duo_crc32(0, bytes + 16, count * 4);
+		entry.used = USED_COMPARED;
+		g_entries = realloc(g_entries, (g_entryCount + 1) * sizeof(*g_entries));
+		if (!g_entries) {
+			die("out of memory");
+		}
+		g_entries[g_entryCount++] = entry;
+		g_recorded = true;
+		printf("       recorded %s (%ux%u)\n", path, width, height);
+	}
+	free(path);
+	free(bytes);
+	return ok;
+}
+
+static int entry_name_order(const void* a, const void* b) {
+	return strcmp(((const struct Entry*) a)->name, ((const struct Entry*) b)->name);
+}
+
+/* manifest.txt again: the file as it is now (another run may have recorded too), the pictures this run recorded added,
+ * sorted by name. */
+static void record_manifest(void) {
+	if (!g_recorded) {
+		return;
+	}
+	char* path = must_alloc(strlen(g_reference) + 32);
+	sprintf(path, "%s/manifest.txt", g_reference);
+	size_t size = 0;
+	char* old = (char*) file_read(path, &size);
+	size_t lines = 1;
+	for (size_t i = 0; old && i < size; ++i) {
+		lines += old[i] == '\n';
+	}
+	const char** text = must_alloc((lines + g_entryCount) * sizeof(*text));
+	size_t n = 0;
+	for (char* line = old; line && *line;) {
+		char* end = strchr(line, '\n');
+		if (end) {
+			*end = 0;
+		}
+		if (*line) {
+			text[n++] = line;
+		}
+		if (!end) {
+			break;
+		}
+		line = end + 1;
+	}
+	for (size_t i = 0; i < g_entryCount; ++i) {
+		const struct Entry* e = &g_entries[i];
+		size_t nameLength = strlen(e->name);
+		bool listed = false;
+		for (size_t k = 0; k < n && !listed; ++k) {
+			listed = strncmp(text[k], e->name, nameLength) == 0 && text[k][nameLength] == ' ';
+		}
+		if (!listed && e->picture) {
+			char* line = must_alloc(nameLength + 48);
+			sprintf(line, "%s %u %u %08X", e->name, e->width, e->height, (unsigned) e->crc);
+			text[n++] = line;
+		}
+	}
+	struct Entry* sorted = must_alloc(n * sizeof(*sorted));
+	for (size_t k = 0; k < n; ++k) {
+		sorted[k].name = (char*) text[k];
+	}
+	qsort(sorted, n, sizeof(*sorted), entry_name_order);
+	FILE* file = fopen(path, "wb");
+	if (!file) {
+		die("cannot write %s", path);
+	}
+	for (size_t k = 0; k < n; ++k) {
+		fprintf(file, "%s\n", sorted[k].name);
+	}
+	if (fclose(file) != 0) {
+		die("cannot write %s", path);
+	}
+	printf("recorded: %s now lists %u files\n", path, (unsigned) n);
+}
+
 bool expect_picture(const char* key, const uint32_t* pixels, unsigned width, unsigned height) {
 	if (!reference_on()) {
 		++g_now.notCompared;
 		return true;
 	}
 	struct Entry* entry = entry_find(key, ".pix");
+	if (!entry && record_on()) {
+		if (record_picture(key, pixels, width, height)) {
+			return true;
+		}
+		soft_fail("picture %s: GEN3_REFERENCE_RECORD is set, but it cannot be written to %s", key, g_reference);
+		return false;
+	}
 	if (!entry) {
 		const char* actualPath = failure_path(key, ".actual.png");
 		png_for_eyes(actualPath, pixels, width, height);
@@ -1097,6 +1230,7 @@ int main(int argc, char** argv) {
 	if (failed) {
 		printf("pictures of failed comparisons: %s/failures\n", g_scratch);
 	}
+	record_manifest();
 
 	int result = failed ? EXIT_FAILED : (ran && skipped == ran) ? EXIT_SKIPPED : 0;
 	if (coverage || unusedList) {

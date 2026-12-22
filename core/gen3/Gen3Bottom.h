@@ -32,11 +32,6 @@ struct Gen3Bottom {
 	bool redraw;
 	const struct BottomTarget* target; /* lateinit */
 
-	uint32_t band[Snapshot_BAND_WIDTH * Snapshot_BAND_MAX_ROWS];
-	bool hasBand;
-	int32_t bandRows;
-	enum BattleMode mode; /* hasMode false for null */
-	bool hasMode;
 	bool clear;
 
 	/** Bottom pixels per GBA pixel (1 in the core: it never scales). */
@@ -47,7 +42,7 @@ struct Gen3Bottom {
 	/** Live overworld party HUD and placeholder screen. */
 	struct PartyScreen party;
 
-	// ---- From the game's own art, preloaded (FR / LG / Emerald) ------------------------------------------------
+	// ---- From the game's own art, preloaded ---------------------------------------------------------------------
 
 	struct BattleBandBuilder* builder; /* NULL for null */
 	const struct Gen3Battle* builderFor; /* NULL for null */
@@ -73,12 +68,6 @@ struct Gen3Bottom {
 	int32_t darkGap;
 	/** Overworld-to-battle transition fade and themed procedural wipe state. */
 	struct BattleTransition battleTransition;
-
-	// ---- From the game's live pixels (Ruby / Sapphire until their art is mapped) ------------------------------
-
-	uint32_t liveBand[BattleBandBuilder_WIDTH * BattleBandBuilder_ROWS];
-	uint32_t menuCopy[BattleBandBuilder_WIDTH * BattleBandBuilder_ROWS];
-	bool hasMenuCopy;
 
 	struct BattleScreen screenStorage;
 	struct BattleBandBuilder* preparedBuilder;

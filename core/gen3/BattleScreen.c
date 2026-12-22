@@ -28,7 +28,6 @@ void BattleScreen_initSize(struct BattleScreen* screen, const struct BattleWindo
 }
 
 static void frame(struct BattleScreen* screen, const uint32_t* src, const struct WindowDraw* d);
-static void bandInside(struct BattleScreen* screen, const uint32_t* src, const struct WindowDraw* d);
 static void put(struct BattleScreen* screen, const uint32_t* src, int32_t sw, int32_t l, int32_t t, int32_t r,
                 int32_t b, int32_t x, int32_t y, const struct WindowDraw* d);
 static void dim(struct BattleScreen* screen, const struct Box* box, uint32_t backdrop);
@@ -64,8 +63,7 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
 		win = &windows->messageAlone;
 		break;
 	}
-	struct WindowDraw box = { *win, screen->top.left, screen->top.top, screen->top.right, screen->top.bottom, false,
-		                      false };
+	struct WindowDraw box = { *win, screen->top.left, screen->top.top, screen->top.right, screen->top.bottom };
 	frame(screen, src, &box);
 	struct BattleBandBuilder_TextBlock text = BattleBandBuilder_topText(
 		builder, state->mode == BattleMode_MOVES ? (prompt ? prompt : state) : state,
@@ -95,7 +93,7 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
 	// The level-up stats over the whole grid, in the command box's frame.
 	case BattleMode_LEVEL_UP: {
 		const struct Box* lower = &screen->lower;
-		struct WindowDraw d = { windows->actions, lower->left, lower->top, lower->right, lower->bottom, false, false };
+		struct WindowDraw d = { windows->actions, lower->left, lower->top, lower->right, lower->bottom };
 		frame(screen, commands, &d);
 		struct BattleBandBuilder_TextBlock panel = BattleBandBuilder_levelUpPanel(
 			builder, state, WindowDraw_insideRight(&d) - WindowDraw_insideLeft(&d),
@@ -109,30 +107,6 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
 			BattleButtons_yesNo(buttons, screen->pixels, screen->width, &screen->yesNoCells[i], i, i == state->yesNoCursor);
 		}
 		break;
-	}
-	return screen->pixels;
-}
-
-const uint32_t* BattleScreen_composeLive(struct BattleScreen* screen, enum BattleMode mode, uint32_t backdrop,
-                                         const uint32_t* band, const uint32_t* commands) {
-	fillAll(screen, backdrop);
-	struct WindowDraw live[Gen3BattleLayout_LIVE_MAX];
-	int32_t count = Gen3BattleLayout_liveFor(mode, screen->windows, screen->width, screen->height, live);
-	for (int32_t k = 0; k < count; ++k) {
-		const struct WindowDraw* d = &live[k];
-		const uint32_t* src = band;
-		if (d->fromCommands) {
-			if (!commands) {
-				continue; /* commands ?: continue */
-			}
-			src = commands;
-		}
-		frame(screen, src, d);
-		bandInside(screen, src, d);
-		if (d->dimmed) {
-			struct Box box = { d->left, d->top, d->right, d->bottom };
-			dim(screen, &box, backdrop);
-		}
 	}
 	return screen->pixels;
 }
@@ -163,14 +137,6 @@ static void frame(struct BattleScreen* screen, const uint32_t* src, const struct
 	}
 	fill(screen, WindowDraw_insideLeft(d), WindowDraw_insideTop(d), WindowDraw_insideRight(d), WindowDraw_insideBottom(d),
 	     src[(BandWindow_interiorTop(w) + 1) * BattleBandBuilder_WIDTH + (BandWindow_interiorLeft(w) + w->interiorRight) / 2]);
-}
-
-static void bandInside(struct BattleScreen* screen, const uint32_t* src, const struct WindowDraw* d) {
-	const struct BandWindow* w = &d->source;
-	int32_t y = WindowDraw_insideTop(d) +
-	            ((WindowDraw_insideBottom(d) - WindowDraw_insideTop(d)) - BandWindow_interiorHeight(w)) / 2;
-	put(screen, src, BattleBandBuilder_WIDTH, BandWindow_interiorLeft(w), BandWindow_interiorTop(w), w->interiorRight,
-	    BandWindow_interiorBottom(w), WindowDraw_insideLeft(d), y, d);
 }
 
 static void put(struct BattleScreen* screen, const uint32_t* src, int32_t sw, int32_t l, int32_t t, int32_t r,

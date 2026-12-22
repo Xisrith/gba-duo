@@ -113,6 +113,9 @@ uint32_t BattleBandBuilder_rgb(int32_t c);
 /** ConvertIntToDecimalStringN(.., STR_CONV_MODE_RIGHT_ALIGN, 2). C: the List's 2 bytes into out. */
 void BattleBandBuilder_number2(int32_t n, uint8_t out[2]);
 
+/** number2 padded with [pad] (Gen3Assets.numberPad: CHAR_SPACER, or Ruby / Sapphire's space) instead of CHAR_SPACER. */
+void BattleBandBuilder_number2Pad(int32_t n, int32_t pad, uint8_t out[2]);
+
 /** GetCurrentPpToMaxPpState: 3 normal ... 0 nearly out. */
 int32_t BattleBandBuilder_ppState(int32_t cur, int32_t max);
 

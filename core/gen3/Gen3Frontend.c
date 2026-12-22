@@ -3,6 +3,7 @@
 #include "Gen3Frontend.h"
 
 #include "Gen3Native.h"
+#include "kotlin.h"
 
 #include <stdlib.h>
 
@@ -91,7 +92,10 @@ static const struct TopRequest* sessionAfterFrames(void* self) {
 			bool inGameMenu = cb2 != 0 && cb2 != battle->game->menus->overworldCb2 &&
 			                  s->bottomPainter && s->bottomPainter->party.loaded.loaded;
 			if (help || (inBattle && cb2 != battle->game->battleMainCb2) || inGameMenu) {
-				titleMode = TitleTop_EDGE_EXTEND_MODE;
+				// A menu whose edge column is not its background (Ruby / Sapphire's party menu): the margins from BG1.
+				const struct Gen3Menus* menus = battle->game->menus;
+				titleMode = kt_contains_i64(menus->bg1Screens, menus->bg1ScreensSize, cb2) ? TitleTop_BG1_MODE
+				                                                                           : TitleTop_EDGE_EXTEND_MODE;
 			}
 		}
 		if (titleMode != TitleTop_NONE) {
@@ -199,7 +203,7 @@ void Gen3Frontend_TopRequests_init(struct Gen3Frontend_TopRequests* requests, co
 			.titleMode = TitleTop_NONE,
 		};
 	}
-	for (int i = 0; i < 4; ++i) {
+	for (int i = 0; i < 5; ++i) {
 		requests->title[i] = (struct TopRequest) {
 			.band = SplitGate_NONE,
 			.widen = NULL,
@@ -226,7 +230,7 @@ const struct TopRequest* Gen3Frontend_TopRequests_of(const struct Gen3Frontend_T
 
 const struct TopRequest* Gen3Frontend_TopRequests_title(const struct Gen3Frontend_TopRequests* requests,
                                                         int32_t titleMode) {
-	if (titleMode >= TitleTop_FRLG_MODE && titleMode <= TitleTop_EDGE_EXTEND_MODE) {
+	if (titleMode >= TitleTop_FRLG_MODE && titleMode <= TitleTop_BG1_MODE) {
 		return &requests->title[titleMode - 1];
 	}
 	return &requests->all[0];

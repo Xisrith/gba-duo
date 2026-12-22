@@ -116,6 +116,8 @@ struct PartyReader {
 	const struct PartyArt* art;
 	const struct Gen3Game* game;
 	int64_t saveBlock2Ptr;
+	/** [saveBlock2Ptr] is SaveBlock2 itself (Ruby / Sapphire's gSaveBlock2: Gen3UiAddresses.saveBlock2Fixed). */
+	bool saveBlock2Fixed;
 	int64_t gMain;
 };
 

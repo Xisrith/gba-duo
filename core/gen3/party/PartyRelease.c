@@ -63,6 +63,39 @@ const struct PartyRelease PartyRelease_EMERALD = {
 	SET(preGameCb2s, 0x0816CEADLL, 0x0816CF0DLL, 0x080AA7A5LL, 0x080AAB2DLL, 0x0802F6DDLL, 0x0802F6B1LL),
 };
 
+/* Ruby / Sapphire 1.2 (pokeruby_rev2 / pokesapphire_rev2; gba-duo-research pret/rs-party-menus.md D): the RAM is at the
+ * same places in both, the party menu's code 4 bytes further on in Sapphire, its data at places of each's own. */
+#define rsParty(initCb2_, updateCb2_, heldItemGfx_, heldItemPal_, iconTable_, iconPaletteIndices_, iconPaletteTable_, \
+                speciesNames_, speciesInfo_, eggNickname_, titleInit, titleMain, rs_) \
+	{ \
+		.party = 0x03004360, .partyCount = 0x03004350, .sprites = 0x02020004, .tasks = 0x03004B20, \
+		.stringVar4 = 0x020234CC, .initCb2 = (initCb2_), .updateCb2 = (updateCb2_), \
+		.bgGfx = 0x08E71354, .bgPal = 0x08E716A0, .bgTilemap = 0x08E71788, \
+		.statusGfx = 0x08E72860, .statusPal = 0x08E72A50, .heldItemGfx = (heldItemGfx_), .heldItemPal = (heldItemPal_), \
+		.iconTable = (iconTable_), .iconPaletteIndices = (iconPaletteIndices_), .iconPaletteTable = (iconPaletteTable_), \
+		.speciesNames = (speciesNames_), .speciesInfo = (speciesInfo_), .eggNickname = (eggNickname_), \
+		.userFrame = true, .numberPad = 0x00, \
+		SET(preGameCb2s, 0x0813BA65LL, 0x0813BAA9LL, (titleInit), (titleMain), 0x080096F1LL, 0x080096C5LL), \
+		.rs = (rs_), \
+	}
+
+static const struct PartyReleaseRs RUBY_12_RS = {
+	.slotMain = 0x083769F0, .slotWide = 0x08376A3D, .slotWideEmpty = 0x08376A76, .hpBarGfx = 0x08E71894,
+	.orderTextGfx = 0x08E71934, .font4Glyphs = 0x08EA6BC4, .font4Map = 0x081E6008, .font4Widths = 0x081E63D2,
+	.fontPalette = 0x081E66CA,
+};
+static const struct PartyReleaseRs SAPPHIRE_12_RS = {
+	.slotMain = 0x08376980, .slotWide = 0x083769CD, .slotWideEmpty = 0x08376A06, .hpBarGfx = 0x08E71894,
+	.orderTextGfx = 0x08E71934, .font4Glyphs = 0x08EA6D70, .font4Map = 0x081E5F98, .font4Widths = 0x081E6362,
+	.fontPalette = 0x081E665A,
+};
+
+const struct PartyRelease PartyRelease_RUBY_12 = rsParty(0x0806B481, 0x0806AEFD, 0x08376594, 0x083765D4, 0x083BBD3C,
+	0x083BC41C, 0x083BC5D4, 0x081F7184, 0x081FEC30, 0x0842CC48, 0x0807C111LL, 0x0807C475LL, &RUBY_12_RS);
+const struct PartyRelease PartyRelease_SAPPHIRE_12 = rsParty(0x0806B485, 0x0806AF01, 0x08376524, 0x08376564,
+	0x083BBD98, 0x083BC478, 0x083BC630, 0x081F7114, 0x081FEBC0, 0x0842CCA8, 0x0807C115LL, 0x0807C479LL,
+	&SAPPHIRE_12_RS);
+
 const struct PartyRelease* PartyRelease_of(const char* gameName) {
 	if (strcmp(gameName, "FireRed 1.1") == 0) {
 		return &PartyRelease_FIRERED_11;
@@ -72,6 +105,12 @@ const struct PartyRelease* PartyRelease_of(const char* gameName) {
 	}
 	if (strcmp(gameName, "Emerald") == 0) {
 		return &PartyRelease_EMERALD;
+	}
+	if (strcmp(gameName, "Ruby 1.2") == 0) {
+		return &PartyRelease_RUBY_12;
+	}
+	if (strcmp(gameName, "Sapphire 1.2") == 0) {
+		return &PartyRelease_SAPPHIRE_12;
 	}
 	return NULL;
 }

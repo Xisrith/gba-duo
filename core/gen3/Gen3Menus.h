@@ -52,6 +52,13 @@ struct Gen3Menus {
 	int32_t scenesSize;
 	/** FR / LG sInHelpSystem: non-zero while the L/R Help System runs inside AgbMain; 0 for releases without it. */
 	int64_t helpActive;
+	/**
+	 * gMain.callback2 of the native menus whose side margins on the widened top are drawn from their BG1 (the screen's
+	 * background) instead of their edge columns: Ruby / Sapphire's party menu, whose first box starts at the edge.
+	 * Default empty.
+	 */
+	const int64_t* bg1Screens;
+	int32_t bg1ScreensSize;
 };
 
 /* ---- companion object ---- */
@@ -68,6 +75,8 @@ bool Gen3Menus_fadeSettled(int64_t fade4);
 extern const struct Gen3Menus Gen3Menus_FIRERED_11;
 extern const struct Gen3Menus Gen3Menus_LEAFGREEN_11;
 extern const struct Gen3Menus Gen3Menus_EMERALD;
+extern const struct Gen3Menus Gen3Menus_RUBY_12;
+extern const struct Gen3Menus Gen3Menus_SAPPHIRE_12;
 
 /**
  * Whether a full-screen menu is mirrored to the bottom screen ([mirror]) and the top screen holds its picture ([hold]),

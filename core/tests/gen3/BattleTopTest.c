@@ -25,16 +25,18 @@ TEST(emeraldRepeatsEveryEightRows) {
 	ASSERT_EQ_INT(8, BattleTop_EMERALD.period);
 }
 
-TEST(rubyAndSapphireStayAsTheyAre) {
-	ASSERT_NULL(detect("AXVE", 2)->battleTop);
-	ASSERT_NULL(detect("AXPE", 2)->battleTop);
+TEST(rubyAndSapphireDrawEmeraldsTerrains) {
+	// Emerald took over Ruby and Sapphire's battle terrains: the same stripes and platforms.
+	ASSERT_TRUE(detect("AXVE", 2)->battleTop == &BattleTop_RS);
+	ASSERT_TRUE(detect("AXPE", 2)->battleTop == &BattleTop_RS);
+	ASSERT_TRUE(BattleTop_equals(&BattleTop_EMERALD, &BattleTop_RS));
 }
 
 TEST(theMovedPlatformFitsThePicture) {
 	// The foe's platform (map rows 45-79, columns 112-239 in every terrain) moved to the player's place must sit in
 	// the 284x160 picture: below the scene there are 36 rows (to row 147), beside it 22 columns.
-	const struct BattleTop* tops[] = { &BattleTop_FRLG, &BattleTop_EMERALD };
-	for (int i = 0; i < 2; ++i) {
+	const struct BattleTop* tops[] = { &BattleTop_FRLG, &BattleTop_EMERALD, &BattleTop_RS };
+	for (int i = 0; i < 3; ++i) {
 		const struct BattleTop* top = tops[i];
 		ASSERT_TRUE(79 - top->dy <= 147);
 		ASSERT_TRUE(112 - top->dx >= -22);

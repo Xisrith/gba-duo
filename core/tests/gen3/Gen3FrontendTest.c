@@ -31,7 +31,7 @@ TEST(aNarrowerTopShowsTheSceneAlone) {
 	/* Kotlin: assertNull. C (D11): the look, as above */
 	ASSERT_TRUE(BattleTop_equals(&BattleTop_FRLG, Gen3Frontend_widenFor(&BattleTop_FRLG, &threeTwo)));
 	struct GbaSize wide = topCanvas(1920, 1080);
-	ASSERT_NULL(Gen3Frontend_widenFor(NULL, &wide)); // Ruby / Sapphire: never widened
+	ASSERT_NULL(Gen3Frontend_widenFor(NULL, &wide)); // a release with no battle look: never widened
 }
 
 static void write_u32_le(uint8_t* dst, uint32_t v) {
@@ -80,8 +80,26 @@ TEST(titleTopModeDetectsTitleAndMainMenuCallbacks) {
 	write_u32_le(emCb2, 0x0802F6B1u); /* MainCB2_MainMenu */
 	ASSERT_EQ_INT(TitleTop_MAIN_MENU_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
 
-	/* Ruby / Sapphire: not widened */
-	battle.game = Gen3Game_detect("AXVE", 2);
-	ASSERT_NOT_NULL(battle.game);
-	ASSERT_EQ_INT(TitleTop_NONE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	/* Ruby / Sapphire: Emerald's title layout at their own callbacks (Sapphire's title 4 bytes further on) */
+	static const struct {
+		const char* code;
+		uint32_t init, main, exit;
+	} rs[] = { { "AXVE", 0x0807C111u, 0x0807C475u, 0x0807C795u }, { "AXPE", 0x0807C115u, 0x0807C479u, 0x0807C799u } };
+	for (int i = 0; i < 2; ++i) {
+		battle.game = Gen3Game_detect(rs[i].code, 2);
+		ASSERT_NOT_NULL(battle.game);
+		uint8_t* rsCb2 = cap->bytes + T_SNAPSHOT_OFF_IWRAM + (battle.game->gMain - 0x03000000) + 4;
+		write_u32_le(rsCb2, 0x0813BAA9u); /* the copyright screen */
+		ASSERT_EQ_INT(TitleTop_NONE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(rsCb2, rs[i].init); /* CB2_InitTitleScreen */
+		ASSERT_EQ_INT(TitleTop_EMERALD_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(rsCb2, rs[i].main); /* MainCB2 */
+		ASSERT_EQ_INT(TitleTop_EMERALD_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(rsCb2, rs[i].exit); /* CB2_GoToMainMenu */
+		ASSERT_EQ_INT(TitleTop_EMERALD_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(rsCb2, 0x080096F1u); /* CB2_InitMainMenu */
+		ASSERT_EQ_INT(TitleTop_MAIN_MENU_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+		write_u32_le(rsCb2, 0x080096C5u); /* CB2_MainMenu */
+		ASSERT_EQ_INT(TitleTop_MAIN_MENU_MODE, Gen3Battle_titleTopMode(&battle, &cap->mem));
+	}
 }

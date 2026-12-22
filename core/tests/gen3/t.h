@@ -92,7 +92,7 @@ const char* t_format(const char* format, ...) __attribute__((format(printf, 1, 2
 /* ---- the ROMs (GEN3_ROMS) ---- */
 
 struct T_Rom {
-	const char* release; /* "firered", "leafgreen" or "emerald": the Kotlin tests' tag */
+	const char* release; /* "firered", "leafgreen", "emerald" (the Kotlin tests' tag), "ruby" or "sapphire" */
 	const char* code;    /* "BPRE", "BPGE", "BPEE": for Gen3Game.detect */
 	int revision;        /* 1, 1, 0 */
 	const uint8_t* bytes; /* the whole file: byte i is GBA address 0x08000000 + i */

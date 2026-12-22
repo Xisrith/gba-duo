@@ -630,3 +630,38 @@ picture, sound and buttons good.
 - **Kept locally, never pushed:** branch `duoboy-before-scrub` with the old history.
 - **Undo:** `git branch -f duoboy duoboy-before-scrub` (before the pull request is
   merged).
+
+## D38. 2026-12-22: Ruby and Sapphire brought to Emerald's parity
+
+The last feature issue (`issues/2026-12-20-ruby-sapphire-parity-with-emerald.md`), for
+Ruby and Sapphire USA Rev 2 (`AXVE` / `AXPE` revision 2). The address maps are in
+`D:\projects\gba-duo-research\pret\rs-battle-ui.md` and `rs-party-menus.md` (pokeruby's
+`symbols` branch, every address read back from both ROMs).
+
+- **Same builders, R/S art converted at load.** The battle UI keeps one builder for all
+  five releases; what Ruby and Sapphire store differently is converted when the assets
+  load (`Gen3UiAddresses`: a raw text box map, windows given as fixed tables since R/S
+  print through one window at places set in code, the 4bpp battle font made 2bpp, the
+  19-column slot box made 18, whole-bank box palettes, no PP colours, SaveBlock2 at a
+  fixed address, the battle window's `textIndex` as the text's progress, the level-up
+  window's states 1 / 2 and fixed addresses in `Gen3LevelUpFixed`). FireRed, LeafGreen
+  and Emerald's pictures are unchanged (walk CRCs equal before and after).
+- **The idle party is R/S's own design.** Their party menu is the older Hoenn one (BG3 box
+  maps by palette bank, BG0 tiles for Lv / gender / status / HP bar, sprite text in
+  font 4), so it has its own builder, `gen3/party/PartyScreenRs.c`, not a translation.
+  On 213 columns the right boxes lose 27 columns of their plain middle and the HP bar is
+  21 pixels; the placeholder is the background alone (R/S have no ball sprite).
+- **Their reference pictures are the C code's.** The Kotlin oracle had no R/S. The
+  pictures under `RubySapphireRomTest/` were recorded by the runner's new
+  `GEN3_REFERENCE_RECORD` mode after they were looked at; they guard against change,
+  they do not prove a match with a Kotlin picture. Captures `rs_*.snap` and the
+  `levelup_ready.ss` fixtures were added to the research folders (new files only).
+- **The live band is deleted.** `BattleScreen_composeLive`, `Gen3BattleLayout_live` and
+  `Gen3Bottom`'s `renderLive` had no user left.
+- **Known differences from Emerald:** the native party menu on the top is edge-extended,
+  and R/S's first slot box starts at x 0, so its colour fills the left margin there; the
+  overworld-to-battle transition and in-game menus are edge-extended on the top (one
+  240x160 frame at each hand-over), as Emerald's are on `main`.
+- **Undo:** revert the R/S commits on the branch; the research files added are separate
+  (`rs_*.snap`, `ruby/levelup_ready.ss`, `sapphire/levelup_ready.ss`, the
+  `RubySapphireRomTest/` pictures and their manifest lines).

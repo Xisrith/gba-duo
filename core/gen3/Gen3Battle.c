@@ -118,6 +118,11 @@ static int64_t u32(const struct Gen3Mem* b, int64_t address) {
 	                  ((uint32_t) Snapshot_get(b, it + 2) << 16) | ((uint32_t) Snapshot_get(b, it + 3) << 24));
 }
 
+/* drawlvlupbox's state: gBattleScripting's byte, or Ruby / Sapphire's fixed one. */
+static int64_t boxState(const struct Gen3LevelUp* lu) {
+	return lu->fixed ? lu->fixed->boxState : lu->battleScripting + LVLBOX_STATE;
+}
+
 /* ---- Gen3Battle ---- */
 
 /* newBandBuilder's lambdas: { id -> moveNameBytes.getOrElse(id) { moveNameBytes[0] } } and ::moveType. */
@@ -198,6 +203,18 @@ static int32_t messagePrinted(const struct Gen3Mem* s, int64_t textPrinters, int
 	return p0 >= 0 ? p0 : 0;
 }
 
+/* Ruby / Sapphire's battle window (TextProgress_RS_WINDOW): the bytes it has taken from gDisplayedStringBattle (after its
+ * end mark, one more, as sTextPrinters' pointer one past it); the whole message while it prints another text. */
+#define RS_WINDOW_TEXT_INDEX 0x1E
+#define RS_WINDOW_TEXT 0x20
+
+static int32_t windowPrinted(const struct Gen3Mem* s, int64_t window, int64_t battleText, int32_t size) {
+	if (u32(s, window + RS_WINDOW_TEXT) != battleText) {
+		return size;
+	}
+	return kt_coerce_in(u16(s, window + RS_WINDOW_TEXT_INDEX), 0, size);
+}
+
 static void levelUpStats(const struct Gen3Battle* battle, const struct Gen3Mem* s, int32_t* page, int32_t* stats,
                          int32_t* statsSize);
 
@@ -212,7 +229,7 @@ bool Gen3Battle_bandState(const struct Gen3Battle* battle, const struct Gen3Mem*
 	if (!modeOf(battle, s, &mode)) {
 		return false;
 	}
-	int64_t saveBlock2 = u32(s, ui->saveBlock2Ptr);
+	int64_t saveBlock2 = ui->saveBlock2Fixed ? ui->saveBlock2Ptr : u32(s, ui->saveBlock2Ptr);
 	int32_t frameType = (u16(s, saveBlock2 + OPTIONS) >> 3) & 0x1F;
 	BandState_init(out, mode, frameType);
 	switch (mode) {
@@ -264,7 +281,9 @@ bool Gen3Battle_bandState(const struct Gen3Battle* battle, const struct Gen3Mem*
 		// The whole message, and how far the game has printed it: its text printer's current character.
 		out->textSize = string(s, game->battleText, MESSAGE_MAX, out->text);
 		// Done printing, the printer has stepped past the end mark: the whole message.
-		out->printed = messagePrinted(s, ui->textPrinters, game->battleText, out->textSize);
+		out->printed = ui->textProgress == TextProgress_RS_WINDOW
+		                   ? windowPrinted(s, ui->textPrinters, game->battleText, out->textSize)
+		                   : messagePrinted(s, ui->textPrinters, game->battleText, out->textSize);
 		break;
 	}
 	}
@@ -280,9 +299,11 @@ static void levelUpStats(const struct Gen3Battle* battle, const struct Gen3Mem* 
 		*statsSize = 0;
 		return;
 	}
-	*page = u8(s, lu->battleScripting + LVLBOX_STATE) >= LVLBOX_PAGE_2 ? 2 : 1;
-	int32_t getter = kt_coerce_in(u8(s, u32(s, lu->battleStruct) + EXP_GETTER), 0, PARTY_SIZE - 1);
-	int64_t before = u32(s, u32(s, lu->battleResources) + BEFORE_LVL_UP);
+	const struct Gen3LevelUpFixed* fixed = lu->fixed;
+	*page = u8(s, boxState(lu)) >= (fixed ? fixed->page2 : LVLBOX_PAGE_2) ? 2 : 1;
+	int64_t getterAt = fixed ? fixed->expGetter : u32(s, lu->battleStruct) + EXP_GETTER;
+	int32_t getter = kt_coerce_in(u8(s, getterAt), 0, PARTY_SIZE - 1);
+	int64_t before = fixed ? fixed->statsBefore : u32(s, u32(s, lu->battleResources) + BEFORE_LVL_UP);
 	int64_t mon = lu->party + getter * PARTY_MON_SIZE + PARTY_STATS;
 	for (int32_t i = 0; i < 6; ++i) {
 		int32_t stat = LEVEL_UP_ORDER[i];
@@ -341,8 +362,8 @@ static bool yesNoActive(const struct Gen3Battle* battle, const struct Gen3Mem* s
 		*cursorOut = u8(s, game->battleCommunication + 1) & 1;
 		return true;
 	}
-	if ((op == BS_YESNOBOX_LEARNMOVE || op == BS_YESNOBOX_STOP_LEARNMOVE) &&
-	    u8(s, lu->battleScripting + LEARN_MOVE_STATE) == 1) {
+	int64_t learnState = lu->fixed ? lu->fixed->learnMoveState : lu->battleScripting + LEARN_MOVE_STATE;
+	if ((op == BS_YESNOBOX_LEARNMOVE || op == BS_YESNOBOX_STOP_LEARNMOVE) && u8(s, learnState) == 1) {
 		*cursorOut = u8(s, game->battleCommunication + 1) & 1;
 		return true;
 	}
@@ -433,9 +454,10 @@ static bool modeOf(const struct Gen3Battle* battle, const struct Gen3Mem* s, enu
 	const struct Gen3LevelUp* lu = game->levelUp;
 	if (lu) {
 		// drawlvlupbox from drawing page 1 until the window is closed (then the banner slides out).
-		int32_t state = u8(s, lu->battleScripting + LVLBOX_STATE);
-		if (u32(s, lu->scriptInstr) == Gen3LevelUp_drawBox(lu) && state >= LVLBOX_SHOWN_FIRST &&
-		    state <= LVLBOX_SHOWN_LAST) {
+		int32_t state = u8(s, boxState(lu));
+		int32_t first = lu->fixed ? lu->fixed->shownFirst : LVLBOX_SHOWN_FIRST;
+		int32_t last = lu->fixed ? lu->fixed->shownLast : LVLBOX_SHOWN_LAST;
+		if (u32(s, lu->scriptInstr) == Gen3LevelUp_drawBox(lu) && state >= first && state <= last) {
 			*out = BattleMode_LEVEL_UP;
 			return true;
 		}

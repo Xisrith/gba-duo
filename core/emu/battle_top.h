@@ -74,6 +74,9 @@ enum TitleTopMode {
     TITLE_TOP_EMERALD = 2,
     TITLE_TOP_MAIN_MENU = 3,
     TITLE_TOP_EDGE_EXTEND = 4,
+    /** A native menu whose side margins are its background layer, BG1 (Ruby / Sapphire's party menu: its first box
+     * starts at the screen's edge, so repeating the edge column would spread the box into the margin). */
+    TITLE_TOP_BG1 = 5,
 };
 
 /**

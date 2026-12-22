@@ -96,6 +96,11 @@ void PartyArt_free(struct PartyArt* art) {
 	free((void*) art->bgTiles.data);
 	free((void*) art->pokeball.data);
 	free((void*) art->status.data);
+	if (art->rs) {
+		free((void*) art->rs->hpBar.data);
+		free((void*) art->rs->orderText.data);
+		free(art->rs);
+	}
 	free(art);
 }
 
@@ -175,8 +180,77 @@ static bool romColors(const struct Gen3Mem* mem, int64_t address, int32_t length
 	return true;
 }
 
+/* The icons' and items' centres on Ruby / Sapphire's screen (gUnknown_08376678, the standard layout), as
+ * sPartyMenuSpriteCoords would give them (icon, item, status, ball: R / S draw no ball or status sprite). */
+static const int32_t RS_ICON_CENTRES[6][2] = { { 16, 40 }, { 104, 18 }, { 104, 42 }, { 104, 66 }, { 104, 90 }, { 104, 114 } };
+
+static struct PartyArt* loadRs(const struct PartyRelease* release, const struct Gen3Assets* assets,
+                               const struct Gen3Mem* mem) {
+	const struct PartyReleaseRs* rs = release->rs;
+	struct PartyArt* a = calloc(1, sizeof(*a));
+	if (!a || !(a->rs = calloc(1, sizeof(*a->rs)))) {
+		free(a);
+		return NULL;
+	}
+	const uint8_t* b = NULL;
+	a->release = release;
+	a->rom = *mem;
+	a->assets = assets;
+	if (!lzBytes(mem, release->bgGfx, 0x400, 0xE80, &a->bgTiles) ||
+	    !lzColors(mem, release->bgPal, 0x200, 11 * 32, 11 * 16, a->bgPalette) ||
+	    !lzColors(mem, release->bgTilemap, 0x800, 0x800, 0x400, a->bgMap) ||
+	    !lzBytes(mem, release->statusGfx, 0x400, 0x380, &a->status) ||
+	    !lzColors(mem, release->statusPal, 0x40, 0x20, 16, a->statusPalette)) {
+		goto null;
+	}
+	a->bgPalette[0] = 0x7FFF; // party_menu.c sets the backdrop white after loading the palettes
+	if (!(b = gen3_rom_bytes(mem, release->heldItemGfx, 0x40))) {
+		goto null;
+	}
+	a->heldItem = (struct ByteArray) { b, 0x40 };
+	if (!romColors(mem, release->heldItemPal, 0x20, 16, a->heldItemPalette) ||
+	    !string(mem, release->eggNickname, 64, &a->eggNickname)) {
+		goto null;
+	}
+	for (int32_t it = 0; it < 6; ++it) {
+		a->spriteCoords[it][0] = RS_ICON_CENTRES[it][0];
+		a->spriteCoords[it][1] = RS_ICON_CENTRES[it][1];
+		a->spriteCoords[it][2] = RS_ICON_CENTRES[it][0] + 4; // the held item at (centre x, centre y + 6): its own centre
+		a->spriteCoords[it][3] = RS_ICON_CENTRES[it][1] + 10;
+	}
+	struct PartyArtRs* r = a->rs;
+	if (!bytes(mem, rs->slotMain, PartyArtRs_SLOT_MAIN, r->slotMain) ||
+	    !bytes(mem, rs->slotWide, PartyArtRs_SLOT_WIDE, r->slotWide) ||
+	    !bytes(mem, rs->slotWideEmpty, PartyArtRs_SLOT_WIDE, r->slotWideEmpty) ||
+	    !lzBytes(mem, rs->hpBarGfx, 0x200, 12 * 32, &r->hpBar) ||
+	    !lzBytes(mem, rs->orderTextGfx, 0x1000, 0x1000, &r->orderText) ||
+	    !romColors(mem, rs->fontPalette, 0x20, 16, r->fontPalette)) {
+		goto null;
+	}
+	if (!(b = gen3_rom_bytes(mem, rs->font4Glyphs, PartyArtRs_FONT4_TILES * 32))) {
+		goto null;
+	}
+	r->font4Glyphs = (struct ByteArray) { b, PartyArtRs_FONT4_TILES * 32 };
+	if (!(b = gen3_rom_bytes(mem, rs->font4Map, PartyArtRs_FONT4_CHARS * 2))) {
+		goto null;
+	}
+	r->font4Map = (struct ByteArray) { b, PartyArtRs_FONT4_CHARS * 2 };
+	if (!(b = gen3_rom_bytes(mem, rs->font4Widths, PartyArtRs_FONT4_TILES))) {
+		goto null;
+	}
+	r->font4Widths = (struct ByteArray) { b, PartyArtRs_FONT4_TILES };
+	return a;
+
+null:
+	PartyArt_free(a);
+	return NULL;
+}
+
 struct PartyArt* PartyArt_load(const struct PartyRelease* release, const struct Gen3UiAddresses* ui,
                                const struct Gen3Assets* assets, const struct Gen3Mem* mem) {
+	if (release->rs) {
+		return loadRs(release, assets, mem);
+	}
 	struct PartyArt* a = calloc(1, sizeof(*a));
 	if (!a) {
 		return NULL;

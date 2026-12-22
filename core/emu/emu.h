@@ -142,10 +142,14 @@ struct EmuOverworldTop {
 	uint32_t overworldCb2;
 	uint32_t backupMapLayout;
 	uint32_t mapHeader;
+	/** gSaveBlock1Ptr (FR / LG / Emerald); 0 where SaveBlock1 sits at the fixed address [saveBlock1] (R / S). */
 	uint32_t saveBlock1Ptr;
+	uint32_t saveBlock1;
 	uint32_t objectEvents;
 	uint32_t sprites;
-	uint32_t spriteCoordOffset;
+	/** gSpriteCoordOffset's x and y (s16): one struct in FR / LG / Emerald, two variables in R / S. */
+	uint32_t spriteCoordOffsetX;
+	uint32_t spriteCoordOffsetY;
 	uint16_t primaryMetatiles;
 	bool isFrlg;
 	uint32_t helpActive;

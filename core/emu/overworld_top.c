@@ -453,7 +453,7 @@ static void find_world_origin(struct OwState* s, const struct OwMap* m, const st
 	const struct GBA* gba = s->gba;
 	const struct EmuOverworldTop* cfg = &s->cfg;
 	const uint8_t* vram = (const uint8_t*) gba->video.vram;
-	uint32_t sb1 = rd32(gba, cfg->saveBlock1Ptr);
+	uint32_t sb1 = cfg->saveBlock1Ptr != 0 ? rd32(gba, cfg->saveBlock1Ptr) : cfg->saveBlock1;
 	int16_t posX = (int16_t) rd16(gba, sb1 + 0);
 	int16_t posY = (int16_t) rd16(gba, sb1 + 2);
 	int hx = ref->bghofs[2] & 0xFF;
@@ -651,8 +651,8 @@ static void sprites_collect(const struct GBA* gba, const struct EmuOverworldTop*
 	if (!(dispcnt & 0x1000u)) {
 		return;
 	}
-	int coordOffX = (int16_t) rd16(gba, cfg->spriteCoordOffset + 0);
-	int coordOffY = (int16_t) rd16(gba, cfg->spriteCoordOffset + 2);
+	int coordOffX = (int16_t) rd16(gba, cfg->spriteCoordOffsetX);
+	int coordOffY = (int16_t) rd16(gba, cfg->spriteCoordOffsetY);
 	bool seen[SPRITES_COUNT];
 	memset(seen, 0, sizeof(seen));
 

@@ -246,17 +246,83 @@ walk(emerald battle_transition STATE route101_grass FRAMES 295
            285:size=wide 285:picture
     CRC_FRAMES 150 205 240 272 285)
 
-# ---- Ruby and Sapphire: the battle band from the game's own pixels (BattleScreen.composeLive) ----
+# ---- Ruby and Sapphire: Emerald's walks where their fixtures allow (Route 101 with one Pokémon; the first battle) ----
+# Their start menu has no Pokédex yet (POKéMON, BAG, the player, SAVE, OPTION, EXIT; the cursor on SAVE); the native
+# menus run on the top edge-extended to the wide picture (284).
 
 foreach(game ruby sapphire)
-    # Not widened (no battle look for them): the top is the scene's 240x112, the band rebuilt on the bottom.
+    # The battle scene widened with its terrain (Emerald's look), the battle UI rebuilt from the game's own art below.
     walk(${game} battle STATE wild_action_menu FRAMES 120 KEYS "40:A 80:B"
-        CHECKS 3-120:size=240x112 10:picture 60:bottomdiff=10 110:picture CRC_FRAMES 10 60 110)
-    walk(${game} moves STATE wild_move_menu FRAMES 60 CHECKS 3-60:size=240x112 30:picture CRC_FRAMES 30)
-    walk(${game} intro STATE wild_battle_intro FRAMES 200 CHECKS 200:size=240x112 200:picture CRC_FRAMES 100 200)
-    # Outside a battle: the whole frame on the top, the bottom black.
-    walk(${game} route STATE route101_grass FRAMES 60 CHECKS 1-60:size=240x160 60:black 2-60:still CRC_FRAMES 60)
+        CHECKS 3-120:size=wide 10:picture 60:bottomdiff=10 110:picture CRC_FRAMES 10 60 110)
+    walk(${game} moves STATE wild_move_menu FRAMES 60 CHECKS 3-60:size=wide 30:picture CRC_FRAMES 30)
+    walk(${game} intro STATE wild_battle_intro FRAMES 200 CHECKS 200:size=wide 200:picture CRC_FRAMES 100 200)
+
+    # The Bag and the party from the battle: the native menu on the top, the battle's commands dimmed below; back.
+    walk(${game} battle_bag STATE wild_action_menu FRAMES 330 KEYS "20:RIGHT 40:A 200:B"
+        CHECKS 3-45:size=wide 30:picture 150:picture 150:bottomdiff=30 330:size=wide 330:picture
+        CRC_FRAMES 30 150 330)
+    walk(${game} battle_party STATE wild_action_menu FRAMES 330 KEYS "20:DOWN 40:A 200:B"
+        CHECKS 3-45:size=wide 30:picture 150:picture 150:bottomdiff=30 330:size=wide 330:picture
+        CRC_FRAMES 30 150 330)
+
+    # Outside a battle: the widened overworld on the top, the idle party (Ruby / Sapphire's party menu) below.
+    walk(${game} route STATE route101_grass FRAMES 60 CHECKS 1-60:size=wide 60:picture CRC_FRAMES 60)
+    # The idle party: the icon toggles between its 2 frames (8 frames each at full HP).
+    walk(${game} idle STATE route101_grass FRAMES 120 CHECKS 1-120:size=wide 30:picture 38:picture
+        38:bottomdiff=30 62:bottom=30
+        CRC_FRAMES 30 38)
+    # The Bag, the party and the summary from the start menu: the native screens on the top (one 240x160 frame as
+    # each opens), the idle party dimmed below; closed, the bright idle party again.
+    walk(${game} bag STATE route101_grass FRAMES 360 KEYS "10:START 40:UP 55:UP 70:A 200:B 280:B"
+        CHECKS 1-91:size=wide 93-360:size=wide 30:picture 150:picture 150:bottomdiff=30 150:topdiff=30 360:picture
+        CRC_FRAMES 30 150 360)
+    walk(${game} party STATE route101_grass FRAMES 400 KEYS "10:START 40:UP 55:UP 70:UP 90:A 250:B 300:B"
+        CHECKS 1-111:size=wide 113-400:size=wide 30:picture 180:picture 180:bottomdiff=30 180:topdiff=30 400:picture
+        CRC_FRAMES 30 180 400)
+    walk(${game} summary STATE route101_grass FRAMES 480
+        KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A 330:B 380:B 420:B"
+        CHECKS 1-111:size=wide 113-480:size=wide 300:picture 300:topdiff=180
+        CRC_FRAMES 180 300 480)
+
+    # From power-on, no save: the placeholder (the party menu's background, faded with the game) through the intro
+    # (240x160 until frame 901) and the title screen (widened from frame 902 once A skips the intro).
+    walk(${game} power_on STATE - FRAMES 1500 KEYS "900-1500/60:A" CHECKS 1-901:size=240x160 600:picture 1500:picture
+        CRC_FRAMES 300 600 900 1200 1500)
+
+    # Title sequence and Main Menu: the intro 240x160, then the title screen (Groudon / Kyogre) and the Main Menu
+    # widened from frame 252 on, with no snap in between.
+    walk(${game} title STATE - SAVE route101_grass FRAMES 1250 KEYS "250:A 1000:START"
+        CHECKS 1-251:size=240x160 252-1250:size=wide
+        CRC_FRAMES 200 850 1200)
+
+    # Widened overworld exploration: Route 101 -> Littleroot Town (map-name popup, side-margin houses) -> a house
+    # (240x160 through the warp's fade only).
+    walk(${game} overworld_wide STATE route101_grass FRAMES 720
+        KEYS "10-120/1:RIGHT 130-280/1:DOWN 290-360/1:LEFT 370-388/1:RIGHT 395-435/1:DOWN 440-510/1:LEFT 520-570/1:UP"
+        CHECKS 1-620:size=wide 640-720:size=wide
+        CRC_FRAMES 5 250 380 700)
 endforeach()
+
+# A level gained (the fixture: the command menu, the foe 2 HP from fainting): Scratch, the messages, the level-up
+# window on the bottom (page 1, the gains; page 2, the stats) while the top holds without the game's own window, the
+# battle's end, the overworld.
+walk(ruby levelup STATE levelup_ready FRAMES 1300 KEYS "20:A 50:A 200-1100/45:A"
+    CHECKS 3-900:size=wide 850:picture 900:bottomdiff=850 900:top=850 1300:size=wide
+    CRC_FRAMES 760 850 900 1300)
+walk(sapphire levelup STATE levelup_ready FRAMES 1400 KEYS "20:A 50:A 200-1100/45:A"
+    CHECKS 3-1040:size=wide 990:picture 1040:bottomdiff=990 1040:top=990 1400:size=wide
+    CRC_FRAMES 900 990 1040 1400)
+
+# Overworld-to-battle transition: the transition and the battle's setup edge-extended to the wide picture, then the
+# widened battle (one 240x160 frame at each hand-over, as Emerald).
+walk(ruby battle_transition STATE route101_grass FRAMES 220
+    KEYS "10:UP*20 40:UP*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20"
+    CHECKS 1-35:size=wide 37-148:size=wide 150-220:size=wide 200:picture
+    CRC_FRAMES 60 120 200)
+walk(sapphire battle_transition STATE route101_grass FRAMES 280
+    KEYS "10:UP*20 40:LEFT*20 70:RIGHT*20 100:LEFT*20 130:RIGHT*20 160:LEFT*20 190:RIGHT*20 220:LEFT*20 250:RIGHT*20"
+    CHECKS 1-95:size=wide 97-208:size=wide 210-280:size=wide 270:picture
+    CRC_FRAMES 120 180 270)
 
 # ---- a game with no frontend of its own: the plain frontend, black bottom, the whole frame on the top ----
 

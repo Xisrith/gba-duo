@@ -51,8 +51,11 @@ TEST(releaseTablesPopulated) {
 	ASSERT_NOT_NULL(fr->battleTransition);
 	ASSERT_NOT_NULL(lg->battleTransition);
 	ASSERT_NOT_NULL(em->battleTransition);
-	ASSERT_NULL(ru->battleTransition);
-	ASSERT_NULL(sa->battleTransition);
+	ASSERT_NOT_NULL(ru->battleTransition);
+	ASSERT_NOT_NULL(sa->battleTransition);
+	// Task_BattleTransitionMain, the same in both.
+	ASSERT_EQ_INT((int) 0x0811AB71, (int) ru->battleTransition->transitionTask);
+	ASSERT_EQ_INT((int) 0x0811AB71, (int) sa->battleTransition->transitionTask);
 }
 
 TEST(detectsWildAndTrainerTransitions) {

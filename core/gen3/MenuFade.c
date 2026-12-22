@@ -29,6 +29,7 @@ void MenuFade_paint(const struct MenuFade* fade, const struct Canvas* canvas) {
 /* ---- companion object ---- */
 
 #define FAST_FADE 1
+#define HARDWARE_FADE 2
 
 const struct MenuFade MenuFade_CLEAR = { 0, false };
 
@@ -76,6 +77,14 @@ struct MenuFade MenuFade_of(const struct Gen3Mem* snapshot, int64_t paletteFade,
 		int64_t level = ((kind == 1 || kind == 3 ? 31 - y : y) + 1) / 2;
 		int64_t white = kind <= 1 ? 0x7FFFLL : 0LL;
 		return MenuFade_ofFade(0x80000000LL | (white << 16) | (level << 6), one, NULL);
+	}
+	// A hardware fade (mode 2, BeginHardwarePaletteFade: Ruby / Sapphire's summary screen and the battle's way back
+	// from a menu) darkens or brightens with BLDY, palette RAM untouched: the u32 at +0 is the BLDCNT it set (its
+	// effect in bits 6..7: 2 brighter, 3 darker), y the BLDY level on the 0..16 scale.
+	if (active && (kt_shr(word8, 8) & 3) == HARDWARE_FADE) {
+		int64_t y = (word >> 6) & 0x1F;
+		int64_t white = ((selected >> 6) & 3) == 2 ? 0x7FFFLL : 0LL;
+		return MenuFade_ofFade(0x80000000LL | (white << 16) | (y << 6), one, NULL);
 	}
 	bool counts;
 	if (selected == -1) {

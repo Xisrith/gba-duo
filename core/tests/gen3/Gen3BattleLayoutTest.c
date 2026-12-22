@@ -107,33 +107,6 @@ TEST(theYesNoButtonsStackFullWidthInLowerArea) {
 	}
 }
 
-TEST(theLiveWindowsAreOnTheCanvas) {
-	static const enum BattleMode values[] = { BattleMode_MESSAGE, BattleMode_ACTION, BattleMode_MOVES,
-		                                      BattleMode_LEVEL_UP, BattleMode_YES_NO };
-	for (int k = 0; k < ALL_SIZE; ++k) {
-		const struct BattleWindows* windows = all[k];
-		for (int m = 0; m < 5; ++m) {
-			struct WindowDraw live[Gen3BattleLayout_LIVE_MAX];
-			int32_t count = Gen3BattleLayout_live(values[m], windows, live);
-			for (int32_t i = 0; i < count; ++i) {
-				const struct WindowDraw* d = &live[i];
-				ASSERT_TRUE(d->left >= 0 && d->top >= 0 && d->right <= Gen3BattleLayout_WIDTH &&
-				            d->bottom <= Gen3BattleLayout_HEIGHT);
-				ASSERT_TRUE(WindowDraw_insideRight(d) - WindowDraw_insideLeft(d) >= 16 &&
-				            WindowDraw_insideBottom(d) - WindowDraw_insideTop(d) >= 16);
-			}
-		}
-	}
-	struct WindowDraw message[Gen3BattleLayout_LIVE_MAX];
-	int32_t count = Gen3BattleLayout_live(BattleMode_MESSAGE, &BattleWindows_RS, message);
-	/* assertEquals(listOf(false, true), message.map { it.dimmed }) */
-	int dimmed[Gen3BattleLayout_LIVE_MAX];
-	for (int32_t i = 0; i < count; ++i) {
-		dimmed[i] = message[i].dimmed;
-	}
-	ASSERT_EQ_INTS(T_INTS(0, 1), dimmed, count);
-}
-
 TEST(theBlendIsTheGamesPaletteFade) {
 	uint32_t white = BattleBandBuilder_rgb(0x7FFF);
 	uint32_t black = BattleBandBuilder_rgb(0);
@@ -183,12 +156,5 @@ TEST(theWideLayoutHasFullWidthTextBoxAndRoomierButtons) {
 		ASSERT_EQ_INT(yn[0].bottom + Gen3BattleLayout_WIDE_GAP, yn[1].top);
 		ASSERT_EQ_INT(area.bottom, yn[1].bottom);
 		ASSERT_EQ_INT(Box_height(&yn[0]), Box_height(&yn[1]));
-
-		struct WindowDraw live[Gen3BattleLayout_LIVE_MAX];
-		int32_t count = Gen3BattleLayout_liveFor(BattleMode_ACTION, w, W, H, live);
-		ASSERT_EQ_INT(2, count);
-		ASSERT_EQ_INT(0, live[0].left);
-		ASSERT_EQ_INT(240, live[0].right);
-		ASSERT_EQ_INT(H - Gen3BattleLayout_WIDE_MARGIN, live[1].bottom);
 	}
 }
