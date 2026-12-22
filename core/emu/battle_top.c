@@ -1333,7 +1333,8 @@ static color_t title_compose_pixel(const struct Draw* d, const struct Line* l, u
     return out | (layer[0] != 5 ? alpha : 0);
 }
 
-/* Selects the background layers extended on title screens (none for Main Menu, which uses backdrop only). */
+/* Selects the background layers extended on title screens and TITLE_TOP_BG1 menus (none for Main Menu, which uses
+ * backdrop only). */
 static int title_select_bgs(enum TitleTopMode mode, const struct Line* l, struct Art bgs[2], bool clampBg[2]) {
     int bgCount = 0;
     int videoMode = l->dispcnt & 7;
@@ -1347,6 +1348,11 @@ static int title_select_bgs(enum TitleTopMode mode, const struct Line* l, struct
             title_bg_init(&bgs[bgCount++], 0, l->bg0cnt, l->bg0hofs, l->bg0vofs);
         }
         if (l->dispcnt & 0x200) title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
+    } else if (mode == TITLE_TOP_BG1 && videoMode == 0) {
+        if (l->dispcnt & 0x200) {
+            clampBg[bgCount] = true; /* BG1's map fills its first 30 columns: the edge column's (plain stripes) */
+            title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
+        }
     }
     return bgCount;
 }

@@ -14,6 +14,7 @@
 #include "Gen3BattleLayout.h"
 #include "Gen3Game.h"
 #include "Snapshot.h"
+#include "kotlin.h"
 #include "party/PartyArt.h"
 #include "party/PartyScreenBuilder.h"
 #include "party/PartyState.h"
@@ -474,6 +475,10 @@ TEST(everyTableEmeraldHasIsMapped) {
 		ASSERT_NOT_NULL(party);
 		ASSERT_NOT_NULL(party->rs);
 		ASSERT_TRUE(party->userFrame);
+		// The party menu's margins on the widened top come from its BG1 (its first box is at the screen's edge).
+		ASSERT_TRUE(kt_contains_i64(game->menus->bg1Screens, game->menus->bg1ScreensSize, party->initCb2));
+		ASSERT_TRUE(kt_contains_i64(game->menus->bg1Screens, game->menus->bg1ScreensSize, party->updateCb2));
+		ASSERT_EQ_INT(0, Gen3Game_detect("BPEE", 0)->menus->bg1ScreensSize); // Emerald: the edge columns
 		t_context(NULL);
 	}
 }

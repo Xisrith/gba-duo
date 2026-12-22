@@ -27,7 +27,7 @@
  */
 struct Gen3Frontend_TopRequests {
 	struct TopRequest all[32];
-	struct TopRequest title[4]; /* indexed by titleMode - 1 (FRLG title, Emerald title, Main Menu, Edge Extend) */
+	struct TopRequest title[5]; /* indexed by titleMode - 1 (FRLG title, Emerald title, Main Menu, Edge Extend, BG1) */
 };
 
 /* The constructor: TopRequests(widen), widen NULL for null. */

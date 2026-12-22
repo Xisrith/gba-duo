@@ -131,6 +131,8 @@ extern const struct OverworldTop OverworldTop_SAPPHIRE_12;
 #define TitleTop_EMERALD_MODE 2
 #define TitleTop_MAIN_MENU_MODE 3
 #define TitleTop_EDGE_EXTEND_MODE 4
+/** A native menu whose margins are drawn from its BG1 (Gen3Menus.bg1Screens: Ruby / Sapphire's party menu). */
+#define TitleTop_BG1_MODE 5
 
 /**
  * Callbacks (gMain.callback2) of the title screen and Main Menu for one release, so the top screen can widen to

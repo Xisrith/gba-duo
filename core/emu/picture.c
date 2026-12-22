@@ -445,7 +445,7 @@ void emu_set_overworld_top(const struct EmuOverworldTop* config) {
 
 void emu_set_title_top(int mode) {
 #if DUO_BATTLE_WIDE
-	int next = mode >= TITLE_TOP_NONE && mode <= TITLE_TOP_EDGE_EXTEND ? mode : TITLE_TOP_NONE;
+	int next = mode >= TITLE_TOP_NONE && mode <= TITLE_TOP_BG1 ? mode : TITLE_TOP_NONE;
 	if (g_state.mirror || g_state.hold || g_state.splitY > 0) {
 		g_state.titleTop = TITLE_TOP_NONE;
 		return;

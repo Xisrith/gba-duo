@@ -161,15 +161,21 @@ const struct Gen3Menus Gen3Menus_EMERALD = {
 	0x081118B5LL, 0x08111CB1LL, 0x08112291LL, 0x080FC095LL, 0x080FC249LL, 0x0814627DLL, 0x08146035LL, 0x080F8D71LL, \
 	0x080F8F4DLL, 0x080E6319LL, 0x080E6AA9LL
 
+// The party menu's screens whose margins on the widened top are its BG1, the striped background (its first box starts
+// at the screen's edge): CB2_InitPartyMenu, CB2_PartyMenuMain, and the rebuilds after the summary (field, battle).
+#define RS_PARTY_REBUILD 0x08089EDDLL, 0x080953ADLL
+
 const struct Gen3Menus Gen3Menus_RUBY_12 = {
 	.paletteFade = 0x0202F388, .overworldCb2 = 0x080543C5, .startMenuCallback = 0x03004AE8,
 	.screens = MenuScreens_plus(RUBY_12_BAG, RUBY_12_PARTY), ITEMS(scenes, int64_t, RS_SCENES),
 	.helpActive = 0,
+	ITEMS(bg1Screens, int64_t, 0x0806B481LL, 0x0806AEFDLL, RS_PARTY_REBUILD),
 };
 const struct Gen3Menus Gen3Menus_SAPPHIRE_12 = {
 	.paletteFade = 0x0202F388, .overworldCb2 = 0x080543C9, .startMenuCallback = 0x03004AE8,
 	.screens = MenuScreens_plus(SAPPHIRE_12_BAG, SAPPHIRE_12_PARTY), ITEMS(scenes, int64_t, RS_SCENES),
 	.helpActive = 0,
+	ITEMS(bg1Screens, int64_t, 0x0806B485LL, 0x0806AF01LL, RS_PARTY_REBUILD),
 };
 
 /* ---- MenuScreens ---- */
