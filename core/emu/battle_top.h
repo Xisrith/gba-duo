@@ -47,6 +47,12 @@ void battle_top_detach(void);
 /** A new battle picture starts (the split comes on): the terrain is taken again from the next frame that shows it. */
 void battle_top_restart(void);
 
+/**
+ * Enable or disable masking the in-battle Yes/No popup (B_WIN_YESNO on BG0, scanlines 64..111) while a Gen III
+ * widened battle split is active. Display only: uses mGBA's renderer layer disable flag without writing game memory.
+ */
+void battle_top_set_mask_yesno(bool on);
+
 /** The last frame can be widened: mode 0 and BG3CNT == [BATTLE_TOP_BG3CNT] on every scene row. */
 bool battle_top_ready(void);
 
