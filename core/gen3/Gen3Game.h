@@ -98,6 +98,7 @@ bool BattleTop_equals(const struct BattleTop* a, const struct BattleTop* b);
 
 extern const struct BattleTop BattleTop_FRLG;
 extern const struct BattleTop BattleTop_EMERALD;
+extern const struct BattleTop BattleTop_RS;
 
 /** RAM layout for widening the Gen III overworld top screen to 284x160 (native overworld_top.c). */
 struct OverworldTop {
@@ -106,16 +107,22 @@ struct OverworldTop {
 	uint32_t overworldCb2;
 	uint32_t backupMapLayout;
 	uint32_t mapHeader;
+	/** gSaveBlock1Ptr; 0 where SaveBlock1 sits at the fixed address [saveBlock1] (R / S gSaveBlock1). */
 	uint32_t saveBlock1Ptr;
+	uint32_t saveBlock1;
 	uint32_t objectEvents;
 	uint32_t sprites;
-	uint32_t spriteCoordOffset;
+	/** gSpriteCoordOffset.x and .y (R / S: gSpriteCoordOffsetX and gSpriteCoordOffsetY, two variables). */
+	uint32_t spriteCoordOffsetX;
+	uint32_t spriteCoordOffsetY;
 	uint16_t primaryMetatiles;
 	bool isFrlg;
 };
 
 extern const struct OverworldTop OverworldTop_FRLG;
 extern const struct OverworldTop OverworldTop_EMERALD;
+extern const struct OverworldTop OverworldTop_RUBY_12;
+extern const struct OverworldTop OverworldTop_SAPPHIRE_12;
 
 /** Widened title sequence / Main Menu mode values (kept in sync with battle_top.h's enum TitleTopMode). */
 #define TitleTop_NONE 0
@@ -141,6 +148,8 @@ struct TitleTop {
 
 extern const struct TitleTop TitleTop_FRLG;
 extern const struct TitleTop TitleTop_EMERALD;
+extern const struct TitleTop TitleTop_RUBY_12;
+extern const struct TitleTop TitleTop_SAPPHIRE_12;
 
 /**
  * The level-up stat window (pret's Cmd_drawlvlupbox) in one release. Checked in a headless mGBA by levelling up from the

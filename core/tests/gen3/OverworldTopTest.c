@@ -35,7 +35,31 @@ TEST(emeraldUsesEmeraldOverworldLayout) {
 	ASSERT_EQ_INT((int) 0x02037350u, (int) em->objectEvents);
 }
 
-TEST(rubyAndSapphireDoNotWidenOverworld) {
-	ASSERT_NULL(detect("AXVE", 2)->overworldTop);
-	ASSERT_NULL(detect("AXPE", 2)->overworldTop);
+TEST(rubyAndSapphireUseTheirOwnOverworldLayout) {
+	const struct OverworldTop* ru = detect("AXVE", 2)->overworldTop;
+	const struct OverworldTop* sa = detect("AXPE", 2)->overworldTop;
+	ASSERT_TRUE(ru == &OverworldTop_RUBY_12);
+	ASSERT_TRUE(sa == &OverworldTop_SAPPHIRE_12);
+	for (int i = 0; i < 2; ++i) {
+		const struct OverworldTop* rs = i == 0 ? ru : sa;
+		ASSERT_FALSE(rs->isFrlg);
+		ASSERT_EQ_INT(512, (int) rs->primaryMetatiles);
+		ASSERT_EQ_INT(0, (int) rs->saveBlock1Ptr); // gSaveBlock1 is not behind a pointer
+		ASSERT_EQ_INT((int) 0x02025734u, (int) rs->saveBlock1);
+		ASSERT_EQ_INT((int) 0x03004870u, (int) rs->backupMapLayout);
+		ASSERT_EQ_INT((int) 0x0202E828u, (int) rs->mapHeader);
+		ASSERT_EQ_INT((int) 0x030048A0u, (int) rs->objectEvents);
+		ASSERT_EQ_INT((int) 0x030024D0u, (int) rs->spriteCoordOffsetX);
+		ASSERT_EQ_INT((int) 0x030027E0u, (int) rs->spriteCoordOffsetY);
+	}
+	// CB2_Overworld is 4 bytes further on in Sapphire.
+	ASSERT_EQ_INT((int) 0x080543C5u, (int) ru->overworldCb2);
+	ASSERT_EQ_INT((int) 0x080543C9u, (int) sa->overworldCb2);
+}
+
+TEST(pointerReleasesKeepSaveBlock1Ptr) {
+	ASSERT_EQ_INT((int) 0x03005008u, (int) OverworldTop_FRLG.saveBlock1Ptr);
+	ASSERT_EQ_INT((int) 0x03005D8Cu, (int) OverworldTop_EMERALD.saveBlock1Ptr);
+	ASSERT_EQ_INT((int) OverworldTop_EMERALD.spriteCoordOffsetX + 2, (int) OverworldTop_EMERALD.spriteCoordOffsetY);
+	ASSERT_EQ_INT((int) OverworldTop_FRLG.spriteCoordOffsetX + 2, (int) OverworldTop_FRLG.spriteCoordOffsetY);
 }

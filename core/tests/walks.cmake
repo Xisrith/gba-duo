@@ -182,14 +182,37 @@ walk(emerald battle_transition STATE route101_grass FRAMES 295
 # ---- Ruby and Sapphire: the battle band from the game's own pixels (BattleScreen.composeLive) ----
 
 foreach(game ruby sapphire)
-    # Not widened (no battle look for them): the top is the scene's 240x112, the band rebuilt on the bottom.
+    # The battle scene widened with its terrain (Emerald's look), the band rebuilt on the bottom.
     walk(${game} battle STATE wild_action_menu FRAMES 120 KEYS "40:A 80:B"
-        CHECKS 3-120:size=240x112 10:picture 60:bottomdiff=10 110:picture CRC_FRAMES 10 60 110)
-    walk(${game} moves STATE wild_move_menu FRAMES 60 CHECKS 3-60:size=240x112 30:picture CRC_FRAMES 30)
-    walk(${game} intro STATE wild_battle_intro FRAMES 200 CHECKS 200:size=240x112 200:picture CRC_FRAMES 100 200)
-    # Outside a battle: the whole frame on the top, the bottom black.
-    walk(${game} route STATE route101_grass FRAMES 60 CHECKS 1-60:size=240x160 60:black 2-60:still CRC_FRAMES 60)
+        CHECKS 3-120:size=wide 10:picture 60:bottomdiff=10 110:picture CRC_FRAMES 10 60 110)
+    walk(${game} moves STATE wild_move_menu FRAMES 60 CHECKS 3-60:size=wide 30:picture CRC_FRAMES 30)
+    walk(${game} intro STATE wild_battle_intro FRAMES 200 CHECKS 200:size=wide 200:picture CRC_FRAMES 100 200)
+    # Outside a battle: the widened overworld on the top, the bottom black.
+    walk(${game} route STATE route101_grass FRAMES 60 CHECKS 1-60:size=wide 60:black 2-60:still CRC_FRAMES 60)
+
+    # Title sequence and Main Menu: the intro 240x160, then the title screen (Groudon / Kyogre) and the Main Menu
+    # widened from frame 252 on, with no snap in between.
+    walk(${game} title STATE - SAVE route101_grass FRAMES 1250 KEYS "250:A 1000:START"
+        CHECKS 1-251:size=240x160 252-1250:size=wide
+        CRC_FRAMES 200 850 1200)
+
+    # Widened overworld exploration: Route 101 -> Littleroot Town (map-name popup, side-margin houses) -> a house
+    # (240x160 through the warp's fade only).
+    walk(${game} overworld_wide STATE route101_grass FRAMES 720
+        KEYS "10-120/1:RIGHT 130-280/1:DOWN 290-360/1:LEFT 370-388/1:RIGHT 395-435/1:DOWN 440-510/1:LEFT 520-570/1:UP"
+        CHECKS 1-620:size=wide 640-720:size=wide
+        CRC_FRAMES 5 250 380 700)
 endforeach()
+
+# Overworld-to-battle transition: 240x160 while the transition and the battle's setup run, then the widened battle.
+walk(ruby battle_transition STATE route101_grass FRAMES 220
+    KEYS "10:UP*20 40:UP*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20"
+    CHECKS 1-30:size=wide 40-140:size=240x160 160-220:size=wide 200:picture
+    CRC_FRAMES 60 120 200)
+walk(sapphire battle_transition STATE route101_grass FRAMES 280
+    KEYS "10:UP*20 40:LEFT*20 70:RIGHT*20 100:LEFT*20 130:RIGHT*20 160:LEFT*20 190:RIGHT*20 220:LEFT*20 250:RIGHT*20"
+    CHECKS 1-90:size=wide 100-200:size=240x160 220-280:size=wide 270:picture
+    CRC_FRAMES 120 180 270)
 
 # ---- a game with no frontend of its own: the plain frontend, black bottom, the whole frame on the top ----
 
