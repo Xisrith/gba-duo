@@ -4,3 +4,4 @@ Gen3BattleScreenRomTest/
 Gen3LevelUpRomTest/
 MenuFadePixelTest/
 PartyScreenRomTest/
+RubySapphireRomTest/

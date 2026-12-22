@@ -112,6 +112,22 @@ enlarged). The diff is the expected picture dimmed, magenta where the colours di
 (alpha) byte does, which a PNG here does not show. Any reference picture as a PNG:
 `.\build\desktop\gen3-tests.exe --png <key> build\scratch\look.png`. Fix the C code, never the reference.
 
+### Recording new pictures (Ruby and Sapphire)
+
+The Kotlin oracle never had Ruby or Sapphire. `gen3/RubySapphireRomTest.c` (no Kotlin class) builds their screens from
+their ROMs and from captures of their memory (`GEN3_CAPTURES/rs_*.snap`, written by `duo-run --snap` from the research
+states), and its pictures, under `RubySapphireRomTest/`, were recorded by the C code once they had been looked at.
+With `GEN3_REFERENCE_RECORD=1` set, a picture whose key the manifest does not have is written to the reference and
+added to `manifest.txt` (read again when the run ends and merged, sorted); a key the manifest has is compared as
+always, so nothing already recorded is written again. Record one class at a time, from `core/`:
+
+```powershell
+$env:GEN3_REFERENCE_RECORD = "1"; .\build\desktop\gen3-tests.exe "RubySapphireRomTest.*"; Remove-Item Env:GEN3_REFERENCE_RECORD
+```
+
+Look at each new picture first (`failures/<key>.actual.png` from a run without the variable). Never record over a
+FireRed, LeafGreen or Emerald picture: those are the oracle's.
+
 ### Run one test, or one class
 
 From `core/`, in PowerShell, after `cmake --build --preset desktop`:
