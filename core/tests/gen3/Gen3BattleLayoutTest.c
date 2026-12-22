@@ -18,7 +18,7 @@ TEST(theLayoutIsTheRetroidsBottomCanvas) {
 	struct ScreenProfile profile;
 	ScreenProfile_init(&profile, &top, &bottom, NULL);
 	ASSERT_TRUE(profile.hasBottomScale);
-	ASSERT_EQ_INT(6, profile.bottomScale);
+	ASSERT_TRUE(profile.bottomScale == 6.0f);
 	struct GbaSize canvas = { Gen3BattleLayout_WIDTH, Gen3BattleLayout_HEIGHT };
 	ASSERT_TRUE(profile.hasBottomCanvas);
 	ASSERT_TRUE(GbaSize_equals(&canvas, &profile.bottomCanvas));
@@ -141,4 +141,54 @@ TEST(theBlendIsTheGamesPaletteFade) {
 	ASSERT_EQ_HEX(black, BattleScreen_blend(white, black, 16));
 	// 31 + ((0 - 31) * 8 >> 4) = 15 on each channel
 	ASSERT_EQ_HEX(BattleBandBuilder_rgb(15 | (15 << 5) | (15 << 10)), BattleScreen_blend(white, black, 8));
+}
+
+TEST(theWideLayoutHasFullWidthTextBoxAndRoomierButtons) {
+	const int32_t W = Gen3BattleLayout_WIDE_WIDTH;
+	const int32_t H = Gen3BattleLayout_WIDE_HEIGHT;
+	ASSERT_EQ_INT(240, W);
+	ASSERT_EQ_INT(180, H);
+	for (int k = 0; k < ALL_SIZE; ++k) {
+		const struct BattleWindows* w = all[k];
+		struct Box top = Gen3BattleLayout_topBoxFor(w, W, H);
+		ASSERT_EQ_INT(0, top.left);
+		ASSERT_EQ_INT(0, top.top);
+		ASSERT_EQ_INT(240, top.right);
+		ASSERT_EQ_INT(BandWindow_BAND_ROWS, top.bottom);
+
+		struct Box area = Gen3BattleLayout_lowerAreaFor(w, W, H);
+		struct Box cells[4];
+		Gen3BattleLayout_cellsFor(w, W, H, cells);
+		struct Box expectedArea = { cells[0].left, cells[0].top, cells[3].right, cells[3].bottom };
+		ASSERT_TRUE(Box_equals(&expectedArea, &area));
+
+		struct Box smallCells[4];
+		Gen3BattleLayout_cells(w, smallCells);
+		ASSERT_TRUE(Box_width(&cells[0]) > Box_width(&smallCells[0]));
+		ASSERT_TRUE(Box_height(&cells[0]) > Box_height(&smallCells[0]));
+		for (int i = 0; i < 4; ++i) {
+			ASSERT_EQ_INT(Box_width(&cells[0]), Box_width(&cells[i]));
+			ASSERT_EQ_INT(Box_height(&cells[0]), Box_height(&cells[i]));
+		}
+		ASSERT_EQ_INT(top.bottom + Gen3BattleLayout_WIDE_GAP, cells[0].top);
+		ASSERT_EQ_INT(Gen3BattleLayout_WIDE_MARGIN, cells[0].left);
+		ASSERT_EQ_INT(W - Gen3BattleLayout_WIDE_MARGIN, cells[1].right);
+		ASSERT_EQ_INT(H - Gen3BattleLayout_WIDE_MARGIN, cells[3].bottom);
+
+		struct Box yn[2];
+		Gen3BattleLayout_yesNoCellsFor(w, W, H, yn);
+		ASSERT_EQ_INT(area.left, yn[0].left);
+		ASSERT_EQ_INT(area.right, yn[0].right);
+		ASSERT_EQ_INT(area.top, yn[0].top);
+		ASSERT_EQ_INT(yn[0].bottom + Gen3BattleLayout_WIDE_GAP, yn[1].top);
+		ASSERT_EQ_INT(area.bottom, yn[1].bottom);
+		ASSERT_EQ_INT(Box_height(&yn[0]), Box_height(&yn[1]));
+
+		struct WindowDraw live[Gen3BattleLayout_LIVE_MAX];
+		int32_t count = Gen3BattleLayout_liveFor(BattleMode_ACTION, w, W, H, live);
+		ASSERT_EQ_INT(2, count);
+		ASSERT_EQ_INT(0, live[0].left);
+		ASSERT_EQ_INT(240, live[0].right);
+		ASSERT_EQ_INT(H - Gen3BattleLayout_WIDE_MARGIN, live[1].bottom);
+	}
 }

@@ -103,6 +103,8 @@ struct Case {
 	struct T_Capture* snap;
 	uint32_t* core;
 	struct Canvas canvas;
+	int32_t layoutW;
+	int32_t layoutH;
 	struct Placement at;
 	const char* name;
 };
@@ -119,13 +121,16 @@ static struct Case caseOf(const char* release, const char* kind) {
 	c.snap->mem.rom = c.release->rom->bytes;
 	c.snap->mem.romSize = c.release->rom->size;
 	c.canvas.pixels = t_alloc((size_t) c.canvas.width * c.canvas.height * sizeof(uint32_t));
-	c.at = BottomFit_place(W, H, c.canvas.width, c.canvas.height, 1);
+	bool wide = c.canvas.width >= Gen3BattleLayout_WIDE_WIDTH && c.canvas.height >= Gen3BattleLayout_WIDE_HEIGHT;
+	c.layoutW = wide ? Gen3BattleLayout_WIDE_WIDTH : W;
+	c.layoutH = wide ? Gen3BattleLayout_WIDE_HEIGHT : H;
+	c.at = BottomFit_place(c.layoutW, c.layoutH, c.canvas.width, c.canvas.height, 1);
 	t_context("%s", c.name);
 	return c;
 }
 
 static void place(struct Case* c, const uint32_t* picture) {
-	Canvas_drawBitmap(&c->canvas, picture, W, H, 0, 0, W, H, c->at.left, c->at.top);
+	Canvas_drawBitmap(&c->canvas, picture, c->layoutW, c->layoutH, 0, 0, c->layoutW, c->layoutH, c->at.left, c->at.top);
 }
 
 static void compare(struct Case* c) {
@@ -160,6 +165,7 @@ static void battle(const char* release, const char* kind) {
 	static uint32_t menu[BattleBandBuilder_WIDTH * BattleBandBuilder_ROWS];
 	memcpy(band, BattleBandBuilder_build(r->builder, &state), sizeof(band));
 	memcpy(menu, BattleBandBuilder_build(r->builder, &commands), sizeof(menu));
+	BattleScreen_initSize(&r->screen, r->game->windows, c.layoutW, c.layoutH);
 	const uint32_t* picture =
 	    BattleScreen_compose(&r->screen, &state, r->builder->backdrop, band, menu, r->builder, &commands);
 	struct MenuFade fade = MenuFade_of(&c.snap->mem, r->game->menus->paletteFade, true);
@@ -183,10 +189,12 @@ static void idleParty(const char* release, const char* kind) {
 	struct Release* r = c.release;
 	const struct Gen3Mem* snap = &c.snap->mem;
 	struct PartyView view;
-	static uint32_t composed[W * H];
+	static uint32_t composed[PartyScreenBuilder_MAX_WIDTH * PartyScreenBuilder_MAX_HEIGHT];
 	ASSERT_TRUE(PartyReader_idle(&r->partyReader, snap));
 	ASSERT_TRUE(PartyReader_readIdle(&r->partyReader, snap, false, &view));
-	memcpy(composed, PartyScreenBuilder_build(&r->partyBuilder, &view), sizeof(composed));
+	PartyScreenBuilder_setSize(&r->partyBuilder, c.layoutW, c.layoutH);
+	memcpy(composed, PartyScreenBuilder_build(&r->partyBuilder, &view),
+	       (size_t) (c.layoutW * c.layoutH) * sizeof(uint32_t));
 	uint32_t edge = r->partyBuilder.pixels[0];
 	struct MenuFade fade = MenuFade_of(snap, r->game->menus->paletteFade, false);
 	Canvas_drawColor(&c.canvas, edge);

@@ -416,3 +416,63 @@ TEST(theYesNoButtonsHighlightTheChosenRow) {
 	}
 	ASSUME(checked > 0, "ROMs not here");
 }
+
+TEST(theWideBattleScreenComposesAt240x180) {
+	const int32_t W = Gen3BattleLayout_WIDE_WIDTH;
+	const int32_t H = Gen3BattleLayout_WIDE_HEIGHT;
+	int checked = 0;
+	for (int k = 0; k < RELEASES; ++k) {
+		const struct Release* r = &releases[k];
+		struct Gen3Battle* b = battle(r);
+		if (!b) {
+			continue;
+		}
+		struct BattleBandBuilder* builder = newBuilder(b);
+		struct BattleScreen* screen = t_alloc(sizeof(*screen));
+		BattleScreen_initSize(screen, b->game->windows, W, H);
+		struct Box cells[4];
+		Gen3BattleLayout_cellsFor(b->game->windows, W, H, cells);
+		struct Box ynCells[2];
+		Gen3BattleLayout_yesNoCellsFor(b->game->windows, W, H, ynCells);
+		size_t bandBytes = BattleBandBuilder_WIDTH * BattleBandBuilder_ROWS * sizeof(uint32_t);
+		size_t picBytes = (size_t) (W * H) * sizeof(uint32_t);
+		uint32_t* band = t_alloc(bandBytes);
+		uint32_t* menu = t_alloc(bandBytes);
+		struct BandState cmd0 = prompt(r, 0, 0);
+		struct BandState cmd1 = prompt(r, 0, 1);
+		memcpy(menu, BattleBandBuilder_build(builder, &cmd0), bandBytes);
+		uint32_t* pic0 = t_alloc(picBytes);
+		memcpy(pic0, BattleScreen_compose(screen, &cmd0, builder->backdrop, menu, menu, builder, &cmd0), picBytes);
+		memcpy(band, BattleBandBuilder_build(builder, &cmd1), bandBytes);
+		uint32_t* pic1 = t_alloc(picBytes);
+		memcpy(pic1, BattleScreen_compose(screen, &cmd1, builder->backdrop, band, menu, builder, &cmd1), picBytes);
+		/* Cursor highlight moves from cell 0 to cell 1. */
+		uint32_t e00 = pic0[(cells[0].top + Box_height(&cells[0]) / 2) * W + cells[0].left];
+		uint32_t e01 = pic0[(cells[1].top + Box_height(&cells[1]) / 2) * W + cells[1].left];
+		uint32_t e10 = pic1[(cells[0].top + Box_height(&cells[0]) / 2) * W + cells[0].left];
+		uint32_t e11 = pic1[(cells[1].top + Box_height(&cells[1]) / 2) * W + cells[1].left];
+		ASSERT_NE_INT(e00, e01);
+		ASSERT_EQ_HEX(e00, e11);
+		ASSERT_EQ_HEX(e01, e10);
+		/* Full 240px text box: right border sits in columns 232..239 (frame art at x = 236, past the 213px layout). */
+		ASSERT_NE_INT(builder->backdrop, pic0[24 * W + 236]);
+		/* Moves and Yes/No also compose cleanly at 240x180. */
+		struct BandState mv = moves(r, 2, 0);
+		memcpy(band, BattleBandBuilder_build(builder, &mv), bandBytes);
+		const uint32_t* mvPic = BattleScreen_compose(screen, &mv, builder->backdrop, band, menu, builder, &cmd0);
+		ASSERT_EQ_HEX(e00, mvPic[(cells[2].top + Box_height(&cells[2]) / 2) * W + cells[2].left]);
+		struct BandState yn;
+		BandState_init(&yn, BattleMode_YES_NO, 0);
+		enc("Will player change?", yn.text, &yn.textSize);
+		yn.printed = yn.textSize;
+		yn.yesNoCursor = 1;
+		memcpy(band, BattleBandBuilder_build(builder, &yn), bandBytes);
+		const uint32_t* ynPic = BattleScreen_compose(screen, &yn, builder->backdrop, band, menu, builder, &cmd0);
+		uint32_t yn0 = ynPic[(ynCells[0].top + Box_height(&ynCells[0]) / 2) * W + ynCells[0].left];
+		uint32_t yn1 = ynPic[(ynCells[1].top + Box_height(&ynCells[1]) / 2) * W + ynCells[1].left];
+		ASSERT_NE_INT(yn0, yn1);
+		ASSERT_EQ_HEX(e00, yn1);
+		checked++;
+	}
+	ASSUME(checked > 0, "ROMs not here");
+}

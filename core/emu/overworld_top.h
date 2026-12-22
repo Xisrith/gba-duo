@@ -15,7 +15,7 @@
 struct mCore;
 
 #define OVERWORLD_TOP_W 284
-#define OVERWORLD_TOP_H 160
+#define OVERWORLD_TOP_H 192
 #define OVERWORLD_TOP_LEFT 22
 
 /* Starts following [core]'s scanlines (a GBA core; others are ignored) to capture per-line PPU registers. */
@@ -31,9 +31,9 @@ void overworld_top_restart(void);
 /* Whether the last frame is a Gen III overworld frame ready to be widened to 284x160. */
 bool overworld_top_ready(void);
 
-/* Composes the widened 284x160 overworld picture into [out] (in mGBA's pixel order, 0x00BBGGRR): [frame] (240x160,
- * [stride] pixels a row) sits in the center columns [22..261], with the extra 22px left and right margins rendered
- * from the map layout, tilesets, live VRAM/palettes, and side-margin NPC sprites. */
-void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out);
+/* Composes the extended 284 x outH (outH in 160..OVERWORLD_TOP_H) overworld picture into [out] (in mGBA's pixel order,
+ * 0x00BBGGRR): [frame] (240x160, [stride] pixels a row) sits centred horizontally and vertically, with left/right and
+ * top/bottom margins rendered from the map layout, tilesets, live VRAM/palettes, and off-screen NPC sprites. */
+void overworld_top_compose(const color_t* frame, unsigned stride, color_t* out, unsigned outH);
 
 #endif

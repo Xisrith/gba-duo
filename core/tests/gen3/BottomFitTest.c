@@ -42,3 +42,17 @@ TEST(nothingToPlaceIsEmpty) {
 TEST(scaleZeroOrLessIsOne) {
 	assert_placement(Placement(533, 400, 746, 560), BottomFit_place(213, 160, 1280, 960, 0));
 }
+
+TEST(exactScaleFillsEqualFourThreeScreens) {
+	assert_placement(Placement(0, 0, 640, 480), BottomFit_placeExact(240, 180, 640, 480, 640.0f / 240.0f));
+	assert_placement(Placement(0, 0, 1280, 960), BottomFit_placeExact(240, 180, 1280, 960, 1280.0f / 240.0f));
+	// Retroid Duo Lite exact whole scale matches integer placement.
+	assert_placement(Placement(1, 0, 1279, 960), BottomFit_placeExact(213, 160, 1280, 960, 6.0f));
+	// Scale too large clamps to fit surface.
+	assert_placement(Placement(0, 0, 1280, 960), BottomFit_placeExact(240, 180, 1280, 960, 8.0f));
+	// Surface smaller than picture shrinks to fit.
+	struct Placement at = BottomFit_placeExact(213, 160, 200, 100, 6.0f);
+	ASSERT_TRUE(at.left >= 0 && at.top >= 0 && at.right <= 200 && at.bottom <= 100);
+	ASSERT_EQ_INT(100, Placement_height(&at));
+	assert_placement(Placement(0, 0, 0, 0), BottomFit_placeExact(240, 180, 0, 0, 2.667f));
+}

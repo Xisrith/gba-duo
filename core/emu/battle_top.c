@@ -418,10 +418,11 @@ static void widened_run(const struct Draw* d, int r, int mx, int n, int16_t* out
     }
 }
 
-/* The map row a screen row [y] shows at vertical scroll [vofs]: 0..111 the terrain, from 240 up the sky (negative). */
+/* The map row a screen row [y] shows at vertical scroll [vofs]: 0..111 the terrain, 112..191 the ground below, and
+ * 192..255 the sky above (negative, down to -64 for 192px tall top targets plus scroll). */
 static inline int map_row(int y, uint16_t vofs) {
     int r = (y + (int) vofs) & (MAP_H - 1);
-    return r >= MAP_H - 16 ? r - MAP_H : r;
+    return r >= MAP_H - 64 ? r - MAP_H : r;
 }
 
 /* ---- windows and colour effects, as the GBA applies them to BG3 and the backdrop ---- */
@@ -436,22 +437,22 @@ static inline bool inside(uint16_t range, int at, int limit) {
 /* Rows below the frame (the bottom margin): the intro's reveal opens a window from the middle, top and bottom edges at
  * the same speed; below the frame its bottom edge goes on at the top edge's speed so that it reaches the picture's last
  * row as the top edge reaches row 0 and both bars are gone on the same frame. Above the frame, row 0's. */
-static inline bool inside_rows(uint16_t range, int y) {
+static inline bool inside_rows(uint16_t range, int y, int pictureRows) {
     if (y < BATTLE_TOP_SCENE_H) return inside(range, y < 0 ? 0 : y, GBA_VIDEO_VERTICAL_PIXELS);
     if (!inside(range, BATTLE_TOP_SCENE_H - 1, GBA_VIDEO_VERTICAL_PIXELS)) return false;
     int from = range >> 8;
     if (from > (range & 0xFF)) return true; /* wrapping round: as the frame's bottom line */
-    return y < BATTLE_TOP_H - BATTLE_TOP_SKY - from;
+    return y < pictureRows - from;
 }
 
 /* The window control (bit 3 BG3 shown, bit 5 effects on) at screen (x, y) of line [l] (y any row of the picture, see
  * inside_rows). The sprite window is taken as outside (no sprites beside the frame). */
-static inline uint8_t window_control(const struct Line* l, int x, int y) {
+static inline uint8_t window_control(const struct Line* l, int x, int y, int pictureRows) {
     if (!(l->dispcnt & 0xE000)) return 0x3F;
-    if ((l->dispcnt & 0x2000) && inside(l->win0h, x, GBA_VIDEO_HORIZONTAL_PIXELS) && inside_rows(l->win0v, y)) {
+    if ((l->dispcnt & 0x2000) && inside(l->win0h, x, GBA_VIDEO_HORIZONTAL_PIXELS) && inside_rows(l->win0v, y, pictureRows)) {
         return (uint8_t) (l->winin & 0x3F);
     }
-    if ((l->dispcnt & 0x4000) && inside(l->win1h, x, GBA_VIDEO_HORIZONTAL_PIXELS) && inside_rows(l->win1v, y)) {
+    if ((l->dispcnt & 0x4000) && inside(l->win1h, x, GBA_VIDEO_HORIZONTAL_PIXELS) && inside_rows(l->win1v, y, pictureRows)) {
         return (uint8_t) ((l->winin >> 8) & 0x3F);
     }
     return (uint8_t) (l->winout & 0x3F);
@@ -669,7 +670,8 @@ static inline bool sprite_margin(int x, int y) {
 }
 
 /* The sprites that reach the margins this frame, from OAM as it was drawn. */
-static void sprites_update(const struct Draw* d, const uint16_t* oam, uint16_t dispcnt, struct Sprites* out) {
+static void sprites_update(const struct Draw* d, const uint16_t* oam, uint16_t dispcnt, struct Sprites* out, int sky,
+                           int outH) {
     out->count = 0;
     out->linear = (dispcnt & 0x40) != 0;
     if (!(dispcnt & 0x1000)) return;
@@ -697,7 +699,7 @@ static void sprites_update(const struct Draw* d, const uint16_t* oam, uint16_t d
         if (s->y + s->h > 256) s->y -= 256;
         /* only those that reach the picture outside the frame and the bottom margin's middle */
         if (s->x >= BATTLE_TOP_W - BATTLE_TOP_LEFT || s->x + s->w <= -BATTLE_TOP_LEFT) continue;
-        if (s->y >= BATTLE_TOP_H - BATTLE_TOP_SKY || s->y + s->h <= -BATTLE_TOP_SKY) continue;
+        if (s->y >= outH - sky || s->y + s->h <= -sky) continue;
         if (s->y >= 0 && s->x >= 0 && s->x + s->w <= GBA_VIDEO_HORIZONTAL_PIXELS) continue;
         s->affine = affine;
         if (affine) {
@@ -929,7 +931,6 @@ static void wipe_update(const struct Line* l) {
  */
 #define WIPE_COPIES 3
 #define WIPE_STAGGER 97 /* each copy's sideways offset from the one above, so the blades don't line up */
-#define PICTURE_ROWS (BATTLE_TOP_H - BATTLE_TOP_SKY) /* the picture's rows below its top margin: 148 */
 
 static inline int signed9(int v) {
     return v >= 256 ? v - 512 : v;
@@ -966,32 +967,34 @@ static inline color_t art_shade(const struct Draw* d, const struct Line* l, uint
     return color;
 }
 
-static void draw_wipe_copies(const struct Draw* d, const struct Line* lines, color_t* out, color_t alpha) {
+static void draw_wipe_copies(const struct Draw* d, const struct Line* lines, color_t* out, color_t alpha, int sky,
+                             int outH) {
     struct Wipe* w = &g_wipe;
     const struct Line* bottom = &lines[BATTLE_TOP_SCENE_H - 1];
     struct Art art[2];
     if (!w->on || w->kind != 1 || art_layers(bottom, art) == 0 || art[0].bg != 1) return;
     if (w->top == -1) wipe_find_grass(d, &art[0]);
     if (w->top < 0) return;
+    int pictureRows = outH - sky;
     int band = w->bottom - w->top;
     int top0 = w->top - signed9(w->start);            /* the game's grass's top row on screen as the wipe begins */
-    int last = PICTURE_ROWS - band;                    /* the lowest copy's top: its bottom on the last row */
-    if (last <= top0 || top0 >= PICTURE_ROWS) return;
+    int last = pictureRows - band;                    /* the lowest copy's top: its bottom on the last row */
+    if (last <= top0 || top0 >= pictureRows) return;
     int sunk = signed9(w->start) - signed9(w->vofs) - w->extra; /* how far the game's grass has sunk */
     int16_t pixels[BATTLE_TOP_W];
     for (int k = 1; k <= WIPE_COPIES; k++) {
         double top = top0 + (double) k * (last - top0) / WIPE_COPIES;
-        double share = (PICTURE_ROWS - top) / (PICTURE_ROWS - top0);
+        double share = (pictureRows - top) / (pictureRows - top0);
         int y0 = (int) floor(top + share * sunk + 0.5);
         int hofs = (int) floor(WIPE_STAGGER * k + share * w->across + 0.5);
-        for (int y = imax(y0, -BATTLE_TOP_SKY); y < imin(y0 + band, PICTURE_ROWS); y++) {
+        for (int y = imax(y0, -sky); y < imin(y0 + band, pictureRows); y++) {
             const struct Line* l = &lines[y < 0 ? 0 : y >= BATTLE_TOP_SCENE_H ? BATTLE_TOP_SCENE_H - 1 : y];
             if (l->dispcnt & 0x80) continue; /* forced blank */
             struct Art copy = art[0];
             copy.hofs = hofs & (copy.w - 1);
             copy.vofs = (w->top + (y - y0) - y) & (copy.h - 1); /* screen row y shows the grass's row y - y0 */
             art_run(d, &copy, y, -BATTLE_TOP_LEFT, BATTLE_TOP_W, pixels);
-            color_t* to = out + (size_t) (y + BATTLE_TOP_SKY) * BATTLE_TOP_W;
+            color_t* to = out + (size_t) (y + sky) * BATTLE_TOP_W;
             int x = -BATTLE_TOP_LEFT;
             while (x < BATTLE_TOP_W - BATTLE_TOP_LEFT) {
                 /* a run of columns under one window control, as in draw_widened */
@@ -999,13 +1002,13 @@ static void draw_wipe_copies(const struct Draw* d, const struct Line* lines, col
                 uint8_t control;
                 if (x < 0) {
                     end = 0;
-                    control = window_control(l, 0, y);
+                    control = window_control(l, 0, y, pictureRows);
                 } else if (x >= GBA_VIDEO_HORIZONTAL_PIXELS) {
                     end = BATTLE_TOP_W - BATTLE_TOP_LEFT;
-                    control = window_control(l, GBA_VIDEO_HORIZONTAL_PIXELS - 1, y);
+                    control = window_control(l, GBA_VIDEO_HORIZONTAL_PIXELS - 1, y, pictureRows);
                 } else {
                     end = window_edge(l, x);
-                    control = window_control(l, x, y);
+                    control = window_control(l, x, y, pictureRows);
                 }
                 if (!(control & 0x02)) {
                     x = end;
@@ -1026,7 +1029,7 @@ static void draw_wipe_copies(const struct Draw* d, const struct Line* lines, col
  * [l] (the frame's row it continues), into [to] (indexed by screen column + BATTLE_TOP_LEFT). Columns outside the frame
  * take the window of the frame's nearest column. */
 static void draw_widened(const struct Draw* d, struct Palettes* p, const struct Sprites* sprites, const struct Line* l,
-                         int y, int x0, int x1, color_t* to, color_t alpha) {
+                         int y, int x0, int x1, color_t* to, color_t alpha, int pictureRows) {
     int16_t indices[BATTLE_TOP_W];
     int16_t artIndices[2][BATTLE_TOP_W];
     struct ObjPx objs[BATTLE_TOP_W];
@@ -1046,13 +1049,13 @@ static void draw_widened(const struct Draw* d, struct Palettes* p, const struct 
         uint8_t control;
         if (x < 0) {
             end = imin(x1, 0);
-            control = window_control(l, 0, y);
+            control = window_control(l, 0, y, pictureRows);
         } else if (x >= GBA_VIDEO_HORIZONTAL_PIXELS) {
             end = x1;
-            control = window_control(l, GBA_VIDEO_HORIZONTAL_PIXELS - 1, y);
+            control = window_control(l, GBA_VIDEO_HORIZONTAL_PIXELS - 1, y, pictureRows);
         } else {
             end = imin(x1, window_edge(l, x));
-            control = window_control(l, x, y);
+            control = window_control(l, x, y, pictureRows);
         }
         const color_t* color = shades(d, p, l, control);
         color_t shown = (control & 0x08) ? alpha : 0;
@@ -1080,7 +1083,8 @@ static void draw_widened(const struct Draw* d, struct Palettes* p, const struct 
 
 /* Inside the frame, row [y]: where the frame shows what the plain background would give and the widened one differs
  * (the player's platform), what the widened one gives. */
-static void swap_platform(const struct Draw* d, struct Palettes* p, const struct Line* l, int y, color_t* to) {
+static void swap_platform(const struct Draw* d, struct Palettes* p, const struct Line* l, int y, color_t* to,
+                          int pictureRows) {
     int r = map_row(y, l->vofs);
     if (r < PLAYER_Y0 || r >= BATTLE_TOP_SCENE_H) return;
     int hofs = l->hofs & (MAP_W - 1);
@@ -1096,7 +1100,7 @@ static void swap_platform(const struct Draw* d, struct Palettes* p, const struct
         int plain = map_pixel(d, mx, r);
         int wide = widened(d, mx, r);
         if (raw_color(d, plain) == raw_color(d, wide)) continue;
-        uint8_t now = window_control(l, x, y);
+        uint8_t now = window_control(l, x, y, pictureRows);
         if (now != control) {
             control = now;
             color = shades(d, p, l, control);
@@ -1116,7 +1120,11 @@ static void swap_platform(const struct Draw* d, struct Palettes* p, const struct
     }
 }
 void battle_top_compose(const struct BattleTopLook* look, const color_t* frame, unsigned stride, color_t* out,
-                        color_t bgAlpha) {
+                        color_t bgAlpha, unsigned outH) {
+    if (outH < GBA_VIDEO_VERTICAL_PIXELS) outH = GBA_VIDEO_VERTICAL_PIXELS;
+    if (outH > BATTLE_TOP_H) outH = BATTLE_TOP_H;
+    int sky = BATTLE_TOP_SKY + (int) (outH - GBA_VIDEO_VERTICAL_PIXELS) / 2;
+    int pictureRows = (int) outH - sky;
     bool ready = battle_top_ready() && look->period > 0;
     static struct Draw d;
     static struct Palettes palettes;
@@ -1136,9 +1144,9 @@ void battle_top_compose(const struct BattleTopLook* look, const color_t* frame, 
     }
     const struct Line* lines = g_follow.lines;
     wipe_update(&lines[BATTLE_TOP_SCENE_H - 1]);
-    if (ready) sprites_update(&d, g_follow.gba->video.oam.raw, lines[0].dispcnt, &sprites);
-    for (int row = 0; row < BATTLE_TOP_H; row++) {
-        int y = row - BATTLE_TOP_SKY;
+    if (ready) sprites_update(&d, g_follow.gba->video.oam.raw, lines[0].dispcnt, &sprites, sky, (int) outH);
+    for (int row = 0; row < (int) outH; row++) {
+        int y = row - sky;
         color_t* to = out + (size_t) row * BATTLE_TOP_W;
         bool scene = y >= 0 && y < BATTLE_TOP_SCENE_H;
         if (scene) memcpy(to + BATTLE_TOP_LEFT, frame + (size_t) y * stride, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(color_t));
@@ -1154,16 +1162,16 @@ void battle_top_compose(const struct BattleTopLook* look, const color_t* frame, 
         }
         if (scene) {
             const struct Line* l = &lines[y];
-            draw_widened(&d, &palettes, &sprites, l, y, -BATTLE_TOP_LEFT, 0, to, bgAlpha);
-            draw_widened(&d, &palettes, &sprites, l, y, GBA_VIDEO_HORIZONTAL_PIXELS, BATTLE_TOP_W - BATTLE_TOP_LEFT, to, bgAlpha);
-            swap_platform(&d, &palettes, l, y, to);
+            draw_widened(&d, &palettes, &sprites, l, y, -BATTLE_TOP_LEFT, 0, to, bgAlpha, pictureRows);
+            draw_widened(&d, &palettes, &sprites, l, y, GBA_VIDEO_HORIZONTAL_PIXELS, BATTLE_TOP_W - BATTLE_TOP_LEFT, to, bgAlpha, pictureRows);
+            swap_platform(&d, &palettes, l, y, to, pictureRows);
         } else {
             int line = y < 0 ? 0 : BATTLE_TOP_SCENE_H - 1;
             draw_widened(&d, &palettes, &sprites, &lines[line], y, -BATTLE_TOP_LEFT, BATTLE_TOP_W - BATTLE_TOP_LEFT, to,
-                         bgAlpha);
+                         bgAlpha, pictureRows);
         }
     }
-    if (ready) draw_wipe_copies(&d, lines, out, bgAlpha);
+    if (ready) draw_wipe_copies(&d, lines, out, bgAlpha, sky, (int) outH);
 }
 
 /* ---- widened title sequence and Main Menu (284x160) -------------------------------------- */
@@ -1325,6 +1333,24 @@ static color_t title_compose_pixel(const struct Draw* d, const struct Line* l, u
     return out | (layer[0] != 5 ? alpha : 0);
 }
 
+/* Selects the background layers extended on title screens (none for Main Menu, which uses backdrop only). */
+static int title_select_bgs(enum TitleTopMode mode, const struct Line* l, struct Art bgs[2], bool clampBg[2]) {
+    int bgCount = 0;
+    int videoMode = l->dispcnt & 7;
+    clampBg[0] = clampBg[1] = false;
+    if (mode == TITLE_TOP_FRLG && videoMode == 0) {
+        if (l->dispcnt & 0x400) title_bg_init(&bgs[bgCount++], 2, l->artcnt[1], l->arthofs[1], l->artvofs[1]);
+        if (l->dispcnt & 0x800) title_bg_init(&bgs[bgCount++], 3, l->bg3cnt, l->hofs, l->vofs);
+    } else if (mode == TITLE_TOP_EMERALD && videoMode == 1) {
+        if (l->dispcnt & 0x100) {
+            clampBg[bgCount] = true; /* BG0 cols 0 and 29 are pure sky gradient; cols 30-31 are empty */
+            title_bg_init(&bgs[bgCount++], 0, l->bg0cnt, l->bg0hofs, l->bg0vofs);
+        }
+        if (l->dispcnt & 0x200) title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
+    }
+    return bgCount;
+}
+
 static void title_draw_margin(const struct Draw* d, const struct Sprites* sprites, enum TitleTopMode mode,
                               const struct Line* l, int y, int x0, int x1, color_t* to, color_t alpha) {
     int edgeX = x0 < 0 ? 0 : GBA_VIDEO_HORIZONTAL_PIXELS - 1;
@@ -1334,30 +1360,52 @@ static void title_draw_margin(const struct Draw* d, const struct Sprites* sprite
         return;
     }
     struct Art bgs[2];
-    int clamp[2] = { -1, -1 };
-    int bgCount = 0;
-    int videoMode = l->dispcnt & 7;
-    if (mode == TITLE_TOP_FRLG && videoMode == 0) {
-        if (l->dispcnt & 0x400) title_bg_init(&bgs[bgCount++], 2, l->artcnt[1], l->arthofs[1], l->artvofs[1]);
-        if (l->dispcnt & 0x800) title_bg_init(&bgs[bgCount++], 3, l->bg3cnt, l->hofs, l->vofs);
-    } else if (mode == TITLE_TOP_EMERALD && videoMode == 1) {
-        if (l->dispcnt & 0x100) {
-            clamp[bgCount] = edgeX; /* BG0 cols 0 and 29 are pure sky gradient; cols 30-31 are empty */
-            title_bg_init(&bgs[bgCount++], 0, l->bg0cnt, l->bg0hofs, l->bg0vofs);
-        }
-        if (l->dispcnt & 0x200) title_bg_init(&bgs[bgCount++], 1, l->artcnt[0], l->arthofs[0], l->artvofs[0]);
-    }
+    bool clampBg[2];
+    int bgCount = title_select_bgs(mode, l, bgs, clampBg);
     struct ObjPx objs[BATTLE_TOP_LEFT];
     bool hasSprites = sprites->count > 0 && sprite_run(d, sprites, y, x0, x1 - x0, objs);
     for (int x = x0; x < x1; x++) {
         int idx[2] = { 0, 0 };
-        for (int i = 0; i < bgCount; i++) idx[i] = title_bg_pixel(d->live, &bgs[i], x, y, clamp[i]);
+        for (int i = 0; i < bgCount; i++) idx[i] = title_bg_pixel(d->live, &bgs[i], x, y, clampBg[i] ? edgeX : -1);
         const struct ObjPx* obj = hasSprites ? &objs[x - x0] : NULL;
         to[x + BATTLE_TOP_LEFT] = title_compose_pixel(d, l, control, bgs, bgCount, idx, obj, alpha);
     }
 }
 
-void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned stride, color_t* out, color_t bgAlpha) {
+/* Fills a full-width top or bottom vertical bar band using edgeY (0 or 159) background layers and backdrop. */
+static void title_fill_vertical_bar(const struct Draw* d, bool ready, enum TitleTopMode mode, const struct Line* l,
+                                    int edgeY, color_t* firstRow, unsigned rows, color_t alpha) {
+    if (rows == 0) return;
+    if (!ready) {
+        memset(firstRow, 0, (size_t) rows * BATTLE_TOP_W * sizeof(color_t));
+        return;
+    }
+    if (l->dispcnt & 0x80) {
+        for (int x = 0; x < BATTLE_TOP_W; x++) firstRow[x] = 0xFFFFFF;
+    } else {
+        struct Art bgs[2];
+        bool clampBg[2];
+        int bgCount = title_select_bgs(mode, l, bgs, clampBg);
+        for (int x = -BATTLE_TOP_LEFT; x < BATTLE_TOP_W - BATTLE_TOP_LEFT; x++) {
+            int clampedX = x < 0 ? 0 : x >= GBA_VIDEO_HORIZONTAL_PIXELS ? GBA_VIDEO_HORIZONTAL_PIXELS - 1 : x;
+            uint8_t control = title_window_control(l, clampedX, edgeY);
+            int idx[2] = { 0, 0 };
+            for (int i = 0; i < bgCount; i++) {
+                idx[i] = title_bg_pixel(d->live, &bgs[i], x, edgeY, clampBg[i] ? clampedX : -1);
+            }
+            firstRow[x + BATTLE_TOP_LEFT] = title_compose_pixel(d, l, control, bgs, bgCount, idx, NULL, alpha);
+        }
+    }
+    for (unsigned r = 1; r < rows; r++) {
+        memcpy(firstRow + (size_t) r * BATTLE_TOP_W, firstRow, BATTLE_TOP_W * sizeof(color_t));
+    }
+}
+
+void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned stride, color_t* out, color_t bgAlpha,
+                       unsigned outH) {
+    if (outH < GBA_VIDEO_VERTICAL_PIXELS) outH = GBA_VIDEO_VERTICAL_PIXELS;
+    if (outH > BATTLE_TOP_H) outH = BATTLE_TOP_H;
+    unsigned topBar = (outH - GBA_VIDEO_VERTICAL_PIXELS) / 2;
     const struct Follow* f = &g_follow;
     bool ready = f->gba && f->frames > 0 && mode != TITLE_TOP_NONE;
     static struct Draw d;
@@ -1371,8 +1419,8 @@ void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned st
             title_sprites_update(f->gba->video.oam.raw, f->lines[0].dispcnt, &sprites);
         }
     }
-    for (int y = 0; y < BATTLE_TOP_H; y++) {
-        color_t* to = out + (size_t) y * BATTLE_TOP_W;
+    for (int y = 0; y < GBA_VIDEO_VERTICAL_PIXELS; y++) {
+        color_t* to = out + (size_t) (topBar + (unsigned) y) * BATTLE_TOP_W;
         memcpy(to + BATTLE_TOP_LEFT, frame + (size_t) y * stride, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(color_t));
         if (!ready) {
             memset(to, 0, BATTLE_TOP_LEFT * sizeof(color_t));
@@ -1385,4 +1433,8 @@ void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned st
         title_draw_margin(&d, &sprites, mode, l, y, GBA_VIDEO_HORIZONTAL_PIXELS, BATTLE_TOP_W - BATTLE_TOP_LEFT, to,
                           bgAlpha);
     }
+    title_fill_vertical_bar(&d, ready, mode, &f->lines[0], 0, out, topBar, bgAlpha);
+    unsigned botStart = topBar + GBA_VIDEO_VERTICAL_PIXELS;
+    title_fill_vertical_bar(&d, ready, mode, &f->lines[GBA_VIDEO_VERTICAL_PIXELS - 1], GBA_VIDEO_VERTICAL_PIXELS - 1,
+                            out + (size_t) botStart * BATTLE_TOP_W, outH - botStart, bgAlpha);
 }

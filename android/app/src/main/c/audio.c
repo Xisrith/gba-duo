@@ -1,11 +1,12 @@
-/* audio.c: the core's sound out of an AAudio stream. The old app's AudioOut and AudioStretch (app/src/main/java/com/
- * khumam/gbaduo/emu) are the model:
+/* audio.c: the core's sound out of an AAudio stream. The old app's AudioOut (app/src/main/java/com/khumam/gbaduo/emu)
+ * is the model:
  * - the stream runs at the speaker's own rate (the low-latency path, no resampling in the mixer); the core's 32768 Hz
  *   is resampled to it here (the old app had mGBA itself produce the speaker's rate, which this core does not offer);
  * - a small rate control nudges the resampling by at most MAX_DRIFT so the stream's buffer stays near TARGET_MS. The game
  *   is paced by the system clock and the speaker by its own; without this the buffer drifts until it is full (the sound
  *   lags the picture) or empty (crackles). 0.5% is far below what an ear hears;
- * - while the game runs fast, the sound is stretched back to normal pitch (overlapping Hann-windowed grains). */
+ * - while the game runs fast (speed > 1), the sound is muted (faded to silence and kept fed with silence so the stream
+ *   stays warm and resumes cleanly without underruns or latency drift). */
 #include "app.h"
 
 #include <aaudio/AAudio.h>
@@ -23,6 +24,8 @@
 #define PUSH_MAX 2048
 /* Stream frames one push can make: the speaker's rate is at most 192000. */
 #define OUT_MAX (PUSH_MAX * 6 + 64)
+/* ~2 ms at 48 kHz: smooths mute/unmute transitions without an audible click. */
+#define FADE_FRAMES 96
 
 static AAudioStream* g_stream;
 static int32_t g_rate;        /* the stream's frames a second */
@@ -35,7 +38,9 @@ static int64_t g_lastRaise;
 static int g_underruns;       /* times the speaker ran dry, since the app started */
 static double g_adjust;       /* the rate control's nudge, -MAX_DRIFT..MAX_DRIFT */
 static double g_level;        /* the queued frames, smoothed: what the rate control steers by */
-static int g_lastSpeed = 1;
+static bool g_muted;          /* true while fast-forward is muting the speaker */
+static bool g_fadeIn;         /* true on the first normal-speed frame after unmuting */
+static int16_t g_lastOut[2];  /* last stereo sample written at normal speed, for click-free fade-out */
 static int g_starting;        /* pushes left to wait for the stream's first silence to play down to the target; 0: playing */
 
 static int64_t now_ns(void) {
@@ -87,77 +92,6 @@ static size_t resample(const int16_t* samples, size_t pairs, double rate, int16_
 	return made;
 }
 
-/* ---- the stretch (AudioStretch.kt): audio made `speed` times too fast, played at normal pitch ----
- * Grains of WINDOW frames are read from the input every speed * HOP frames and laid down every HOP frames, so about
- * 1 / speed of it is kept. */
-
-#define WINDOW 1024
-#define HOP (WINDOW / 2)
-#define STRETCH_IN_MAX (WINDOW + PUSH_MAX)
-
-static int16_t g_stretchIn[STRETCH_IN_MAX * 2];
-static size_t g_stretchFrames;
-static float g_overlap[WINDOW * 2];
-static bool g_stretchStarted;
-static size_t g_pendingSkip;
-static float g_window[WINDOW];
-
-static void stretch_reset(void) {
-	g_stretchFrames = 0;
-	memset(g_overlap, 0, sizeof(g_overlap));
-	g_stretchStarted = false;
-	g_pendingSkip = 0;
-	if (g_window[WINDOW / 2] == 0.0f) {
-		for (int i = 0; i < WINDOW; ++i) {
-			g_window[i] = (float) (0.5 - 0.5 * cos(2.0 * M_PI * (i + 0.5) / WINDOW));
-		}
-	}
-}
-
-/* Adds pairs frames of samples; returns how many frames were written to out (at most PUSH_MAX). */
-static size_t stretch(const int16_t* samples, size_t pairs, int speed, int16_t* out) {
-	/* Input the last grain's step jumped past before it had arrived. */
-	size_t skipped = g_pendingSkip < pairs ? g_pendingSkip : pairs;
-	g_pendingSkip -= skipped;
-	size_t fresh = pairs - skipped;
-	if (g_stretchFrames + fresh > STRETCH_IN_MAX) {
-		fresh = STRETCH_IN_MAX - g_stretchFrames;
-	}
-	memcpy(g_stretchIn + g_stretchFrames * 2, samples + skipped * 2, fresh * 2 * sizeof(*samples));
-	g_stretchFrames += fresh;
-
-	size_t step = (size_t) speed * HOP;
-	size_t consumed = 0;
-	size_t produced = 0;
-	while (g_stretchFrames >= consumed + WINDOW && produced + HOP <= PUSH_MAX) {
-		const int16_t* grain = g_stretchIn + consumed * 2;
-		for (int i = 0; i < WINDOW; ++i) {
-			g_overlap[i * 2] += (float) grain[i * 2] * g_window[i];
-			g_overlap[i * 2 + 1] += (float) grain[i * 2 + 1] * g_window[i];
-		}
-		/* The first grain has nothing before it to fade in over: it is not played until the next one lands on it. */
-		if (g_stretchStarted) {
-			for (int i = 0; i < HOP * 2; ++i) {
-				out[produced * 2 + i] = clamp16(g_overlap[i]);
-			}
-			produced += HOP;
-		}
-		g_stretchStarted = true;
-		memmove(g_overlap, g_overlap + HOP * 2, (WINDOW - HOP) * 2 * sizeof(*g_overlap));
-		memset(g_overlap + (WINDOW - HOP) * 2, 0, HOP * 2 * sizeof(*g_overlap));
-		consumed += step;
-	}
-	if (consumed > 0) {
-		size_t kept = g_stretchFrames > consumed ? g_stretchFrames - consumed : 0;
-		g_pendingSkip += consumed > g_stretchFrames ? consumed - g_stretchFrames : 0;
-		if (kept) {
-			memmove(g_stretchIn, g_stretchIn + consumed * 2, kept * 2 * sizeof(*g_stretchIn));
-		}
-		g_stretchFrames = kept;
-	}
-	return produced;
-}
-
 /* ---- the stream ---- */
 
 /* Frames written but not played yet. */
@@ -186,6 +120,40 @@ static void prime(int32_t frames) {
 		}
 		frames -= count;
 	}
+}
+
+/* Silence written while muted, reopening the stream if a write fails (e.g. audio route changed). */
+static void write_silence(int32_t frames) {
+	static const int16_t silence[512 * 2];
+	while (frames > 0 && g_stream) {
+		int32_t count = frames < 512 ? frames : 512;
+		aaudio_result_t done = AAudioStream_write(g_stream, silence, count, 0);
+		if (done < 0) {
+			LOGW("audio: write failed (%s): the stream is opened again", AAudio_convertResultToText(done));
+			audio_stop();
+			audio_start();
+			return;
+		}
+		if (done < count) {
+			break;
+		}
+		frames -= count;
+	}
+}
+
+static void fade_out(void) {
+	if (!g_lastOut[0] && !g_lastOut[1]) {
+		return;
+	}
+	int16_t ramp[FADE_FRAMES * 2];
+	for (int i = 0; i < FADE_FRAMES; ++i) {
+		float gain = (float) (FADE_FRAMES - 1 - i) / (float) FADE_FRAMES;
+		ramp[i * 2] = (int16_t) ((float) g_lastOut[0] * gain);
+		ramp[i * 2 + 1] = (int16_t) ((float) g_lastOut[1] * gain);
+	}
+	g_lastOut[0] = 0;
+	g_lastOut[1] = 0;
+	write_frames(ramp, FADE_FRAMES);
 }
 
 void audio_start(void) {
@@ -224,9 +192,11 @@ void audio_start(void) {
 		g_target = g_baseTarget;
 	}
 	g_adjust = 0.0;
-	g_lastSpeed = 1;
+	g_muted = false;
+	g_fadeIn = false;
+	g_lastOut[0] = 0;
+	g_lastOut[1] = 0;
 	resampler_reset();
-	stretch_reset();
 	AAudioStream_requestStart(g_stream);
 	/* A stream on an AudioTrack only begins to play once its buffer has been full: filled with silence here. */
 	prime(g_capacity);
@@ -246,14 +216,44 @@ void audio_stop(void) {
 }
 
 void audio_push(const int16_t* samples, size_t pairs, int speed) {
-	static int16_t stretched[PUSH_MAX * 2];
 	static int16_t out[OUT_MAX * 2];
 	if (!g_stream || pairs == 0 || pairs > PUSH_MAX) {
 		return;
 	}
-	if (speed != g_lastSpeed) {
-		stretch_reset();
-		g_lastSpeed = speed;
+	if (speed > 1) {
+		if (!g_muted) {
+			resampler_reset();
+			fade_out();
+			if (!g_stream) {
+				return;
+			}
+			g_muted = true;
+		}
+		int32_t before = queued();
+		if (g_starting && (before <= g_target || !--g_starting)) {
+			g_starting = 0;
+		}
+		if (!g_starting && before < g_target) {
+			write_silence(g_target - before);
+		}
+		if (g_stream) {
+			g_lastXRuns = AAudioStream_getXRunCount(g_stream);
+		}
+		return;
+	}
+	if (g_muted) {
+		g_muted = false;
+		g_fadeIn = true;
+		g_adjust = 0.0;
+		int32_t queuedNow = queued();
+		if (!g_starting && queuedNow < g_target / 2) {
+			write_silence(g_target / 2 - queuedNow);
+			if (!g_stream) {
+				return;
+			}
+		}
+		g_level = queued();
+		g_lastXRuns = AAudioStream_getXRunCount(g_stream);
 	}
 	int32_t before = queued();
 	if (g_starting) {
@@ -286,12 +286,19 @@ void audio_push(const int16_t* samples, size_t pairs, int speed) {
 			prime(g_target / 2);
 		}
 	}
-	if (speed > 1) {
-		pairs = stretch(samples, pairs, speed, stretched);
-		samples = stretched;
-	}
 	size_t frames = resample(samples, pairs, (double) g_rate * (1.0 + g_adjust), out);
 	if (frames) {
+		if (g_fadeIn) {
+			g_fadeIn = false;
+			size_t ramp = frames < FADE_FRAMES ? frames : FADE_FRAMES;
+			for (size_t i = 0; i < ramp; ++i) {
+				float gain = (float) (i + 1) / (float) (ramp + 1);
+				out[i * 2] = (int16_t) ((float) out[i * 2] * gain);
+				out[i * 2 + 1] = (int16_t) ((float) out[i * 2 + 1] * gain);
+			}
+		}
+		g_lastOut[0] = out[(frames - 1) * 2];
+		g_lastOut[1] = out[(frames - 1) * 2 + 1];
 		write_frames(out, frames);
 	}
 	if (!g_stream) {

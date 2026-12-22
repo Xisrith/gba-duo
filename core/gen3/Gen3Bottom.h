@@ -60,8 +60,10 @@ struct Gen3Bottom {
 	bool hasLastCommands;
 	struct BattleScreen* screen; /* NULL for null; screenStorage */
 	const struct BattleWindows* screenFor; /* NULL for null */
-	/** The whole battle picture in GBA pixels, drawn at the bottom scale. */
-	uint32_t screenBitmap[Gen3BattleLayout_WIDTH * Gen3BattleLayout_HEIGHT];
+	/** The whole battle picture in GBA pixels, drawn at the bottom scale (213x160 or 240x180). */
+	uint32_t screenBitmap[Gen3BattleLayout_MAX_WIDTH * Gen3BattleLayout_MAX_HEIGHT];
+	int32_t screenWidth;
+	int32_t screenHeight;
 	uint32_t stateBand[BattleBandBuilder_WIDTH * BattleBandBuilder_ROWS];
 	/** The command screen's band as the game last showed it: the dimmed commands, the level-up stats' frame. */
 	uint32_t commandsBand[BattleBandBuilder_WIDTH * BattleBandBuilder_ROWS];

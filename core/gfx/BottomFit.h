@@ -28,4 +28,12 @@ bool Placement_equals(const struct Placement* a, const struct Placement* b);
 struct Placement BottomFit_place(int32_t pictureWidth, int32_t pictureHeight, int32_t surfaceWidth, int32_t surfaceHeight,
                                  int32_t scale);
 
+/**
+ * Exact-scale placement for the bottom surface: places the picture at [scale] (whole or fractional), centred, so
+ * one GBA pixel matches the top screen's physical size (e.g. 240x180 at 2.667x on 640x480 -> full-bleed 640x480).
+ * Clamps to the largest scale that fits the surface so a picture never overflows.
+ */
+struct Placement BottomFit_placeExact(int32_t pictureWidth, int32_t pictureHeight, int32_t surfaceWidth,
+                                      int32_t surfaceHeight, float scale);
+
 #endif

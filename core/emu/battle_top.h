@@ -14,9 +14,10 @@
 
 struct mCore;
 
-/** The picture: the scene's 240x112 sits [BATTLE_TOP_LEFT] columns and [BATTLE_TOP_SKY] rows into it. */
+/** Maximum extended picture: 284x192. On 160-tall 16:9 the scene's 240x112 sits [BATTLE_TOP_LEFT] columns and
+ * [BATTLE_TOP_SKY] rows in; taller targets (180 on 4:3, 192 on 256x192) split extra height evenly above and below. */
 #define BATTLE_TOP_W 284
-#define BATTLE_TOP_H 160
+#define BATTLE_TOP_H 192
 #define BATTLE_TOP_LEFT 22
 #define BATTLE_TOP_SKY 12
 #define BATTLE_TOP_SCENE_H 112
@@ -57,15 +58,16 @@ void battle_top_set_mask_yesno(bool on);
 bool battle_top_ready(void);
 
 /**
- * The widened picture of the last frame into [out] (BATTLE_TOP_W x BATTLE_TOP_H): [frame] (240 wide, [stride] pixels a
- * row) rows 0-111 in the middle, the background around it. When the last frame is not [battle_top_ready], or the
- * battle's terrain is not in BG3 (none yet since [battle_top_restart], or a move animation's background in its place),
- * the margins are black. [bgAlpha] goes into the top byte of the background's pixels (the frame's own keep theirs).
+ * The widened picture of the last frame into [out] (BATTLE_TOP_W x outH, outH in 160..BATTLE_TOP_H): [frame]
+ * (240 wide, [stride] pixels a row) rows 0-111 in the middle, the background around it. When the last frame is not
+ * [battle_top_ready], or the battle's terrain is not in BG3 (none yet since [battle_top_restart], or a move
+ * animation's background in its place), the margins are black. [bgAlpha] goes into the top byte of the background's
+ * pixels (the frame's own keep theirs).
  */
 void battle_top_compose(const struct BattleTopLook* look, const color_t* frame, unsigned stride, color_t* out,
-                        color_t bgAlpha);
+                        color_t bgAlpha, unsigned outH);
 
-/** Widened title sequence / Main Menu mode (284x160: full 160-row frame centred with +22px side margins). */
+/** Widened title sequence / Main Menu mode (284 x outH: full 160-row frame centred with side and vertical margins). */
 enum TitleTopMode {
     TITLE_TOP_NONE = 0,
     TITLE_TOP_FRLG = 1,
@@ -75,10 +77,11 @@ enum TitleTopMode {
 };
 
 /**
- * The widened title screen or Main Menu of the last frame into [out] (BATTLE_TOP_W x BATTLE_TOP_H): [frame]
- * (240x160, [stride] pixels a row) in the middle, and the +22px left/right margins filled from the live scanline
- * registers, VRAM, OAM and palette RAM. Display only: game memory is never written.
+ * The widened title screen or Main Menu of the last frame into [out] (BATTLE_TOP_W x outH, outH in 160..BATTLE_TOP_H):
+ * [frame] (240x160, [stride] pixels a row) in the middle, with left/right and top/bottom margins filled from the live
+ * scanline registers, VRAM, OAM and palette RAM. Display only: game memory is never written.
  */
-void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned stride, color_t* out, color_t bgAlpha);
+void title_top_compose(enum TitleTopMode mode, const color_t* frame, unsigned stride, color_t* out, color_t bgAlpha,
+                       unsigned outH);
 
 #endif

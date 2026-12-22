@@ -48,11 +48,13 @@ struct GbaDuoState {
 	unsigned splitH;
 #if DUO_BATTLE_WIDE
 	/* Battle top (see emu_set_battle_top): how the next Gen III battle split widens its picture (period 0 = not);
-	 * battleTop: the split in effect is widened (BATTLE_TOP_W x BATTLE_TOP_H, see battle_top.h).
-	 * titleTop: widened title screen / Main Menu mode (enum TitleTopMode; 0 = off). */
+	 * battleTop: the split in effect is widened (BATTLE_TOP_W x topHeight, see battle_top.h).
+	 * titleTop: widened title screen / Main Menu mode (enum TitleTopMode; 0 = off).
+	 * topHeight: target height for extended top pictures (FRAME_H..EMU_PICTURE_H). */
 	struct BattleTopLook battleLook;
 	bool battleTop;
 	int titleTop;
+	unsigned topHeight;
 #endif
 	/* Mirror (see emu_set_mirror): the whole frame goes to g_splitBand for the other screen, the picture is left as
 	 * it is. Hold (see emu_hold_top): the picture is left as it is (the band, if split, still goes out). */
@@ -131,6 +133,7 @@ void picture_reset(void) {
 	g_state.videoWidth = FRAME_W;
 	g_state.videoHeight = FRAME_H;
 #if DUO_BATTLE_WIDE
+	g_state.topHeight = FRAME_H;
 	battle_top_set_mask_yesno(false);
 	overworld_top_set_config(NULL);
 #endif
@@ -141,8 +144,11 @@ void picture_reset(void) {
 static void split_frame(bool top) {
 #if DUO_BATTLE_WIDE
 	if (top && g_state.battleTop) {
-		battle_top_compose(&g_state.battleLook, g_stage, FRAME_W, g_state.videoBuffer, 0);
-		to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) BATTLE_TOP_W * BATTLE_TOP_H);
+		unsigned h = g_state.topHeight;
+		g_state.videoWidth = BATTLE_TOP_W;
+		g_state.videoHeight = h;
+		battle_top_compose(&g_state.battleLook, g_stage, FRAME_W, g_state.videoBuffer, 0, h);
+		to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) BATTLE_TOP_W * h);
 	} else
 #endif
 	if (top) {
@@ -170,10 +176,11 @@ static void mirror_frame(void) {
 static void whole_frame(void) {
 #if DUO_BATTLE_WIDE
 	if (overworld_top_ready()) {
-		overworld_top_compose(g_stage, FRAME_W, g_state.videoBuffer);
-		to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) OVERWORLD_TOP_W * OVERWORLD_TOP_H);
+		unsigned h = g_state.topHeight;
+		overworld_top_compose(g_stage, FRAME_W, g_state.videoBuffer, h);
+		to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) OVERWORLD_TOP_W * h);
 		g_state.videoWidth = OVERWORLD_TOP_W;
-		g_state.videoHeight = OVERWORLD_TOP_H;
+		g_state.videoHeight = h;
 		return;
 	}
 #endif
@@ -184,10 +191,13 @@ static void whole_frame(void) {
 
 #if DUO_BATTLE_WIDE
 static void title_frame(void) {
+	unsigned h = g_state.topHeight;
+	g_state.videoWidth = BATTLE_TOP_W;
+	g_state.videoHeight = h;
 	if (g_state.titleTop == TITLE_TOP_EDGE_EXTEND) {
-		/* Some native menus (e.g. FR/LG L/R Help System) draw full-height black side margins inside the 240px
-		 * GBA frame. Detect up to 16px of solid-black columns on each side and extend the real edge color across
-		 * both those margins and the +22px widescreen borders. */
+		/* Some native menus (e.g. FR/LG L/R Help System) draw full-height black side margins or full-width
+		 * black top/bottom margins inside the 240x160 GBA frame. Detect up to 16px of solid-black borders on
+		 * each side and extend the real edge pixels across both those margins and the extended borders. */
 		unsigned padL = 0;
 		unsigned padR = 0;
 		const unsigned maxPad = 16;
@@ -223,9 +233,54 @@ static void title_frame(void) {
 		if (padR >= maxPad) {
 			padR = 0;
 		}
-		for (unsigned y = 0; y < FRAME_H; y++) {
-			const uint32_t* src = g_stage + (size_t) y * FRAME_W;
-			uint32_t* dst = g_state.videoBuffer + (size_t) y * BATTLE_TOP_W;
+		unsigned padT = 0;
+		unsigned padB = 0;
+		if (h > FRAME_H) {
+			while (padT < maxPad) {
+				bool allBlack = true;
+				for (unsigned x = padL; x < FRAME_W - padR; x++) {
+					if ((g_stage[(size_t) padT * FRAME_W + x] & 0xFFFFFFu) != 0) {
+						allBlack = false;
+						break;
+					}
+				}
+				if (!allBlack) {
+					break;
+				}
+				padT++;
+			}
+			while (padB < maxPad) {
+				bool allBlack = true;
+				for (unsigned x = padL; x < FRAME_W - padR; x++) {
+					if ((g_stage[(size_t) (FRAME_H - 1 - padB) * FRAME_W + x] & 0xFFFFFFu) != 0) {
+						allBlack = false;
+						break;
+					}
+				}
+				if (!allBlack) {
+					break;
+				}
+				padB++;
+			}
+			if (padT >= maxPad) {
+				padT = 0;
+			}
+			if (padB >= maxPad) {
+				padB = 0;
+			}
+		}
+		unsigned topBar = (h - FRAME_H) / 2;
+		for (unsigned outY = 0; outY < h; outY++) {
+			unsigned sy;
+			if (outY < topBar + padT) {
+				sy = padT;
+			} else if (outY >= topBar + FRAME_H - padB) {
+				sy = FRAME_H - 1 - padB;
+			} else {
+				sy = outY - topBar;
+			}
+			const uint32_t* src = g_stage + (size_t) sy * FRAME_W;
+			uint32_t* dst = g_state.videoBuffer + (size_t) outY * BATTLE_TOP_W;
 			uint32_t left = xrgb(src[padL]);
 			uint32_t right = xrgb(src[FRAME_W - 1 - padR]);
 			unsigned leftEnd = BATTLE_TOP_LEFT + padL;
@@ -242,8 +297,8 @@ static void title_frame(void) {
 		}
 		return;
 	}
-	title_top_compose((enum TitleTopMode) g_state.titleTop, g_stage, FRAME_W, g_state.videoBuffer, 0);
-	to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) BATTLE_TOP_W * BATTLE_TOP_H);
+	title_top_compose((enum TitleTopMode) g_state.titleTop, g_stage, FRAME_W, g_state.videoBuffer, 0, h);
+	to_xrgb(g_state.videoBuffer, g_state.videoBuffer, (size_t) BATTLE_TOP_W * h);
 }
 #endif
 
@@ -323,7 +378,11 @@ unsigned emu_set_split(int y, int h) {
 		g_state.splitY = (unsigned) y;
 		g_state.splitH = (unsigned) h;
 		g_state.videoWidth = wide ? EMU_PICTURE_W : FRAME_W;
-		g_state.videoHeight = wide ? EMU_PICTURE_H : (unsigned) y;
+#if DUO_BATTLE_WIDE
+		g_state.videoHeight = wide ? g_state.topHeight : (unsigned) y;
+#else
+		g_state.videoHeight = (unsigned) y;
+#endif
 	} else if (g_state.splitY > 0) {
 		g_state.splitY = 0;
 		g_state.splitH = 0;
@@ -338,6 +397,28 @@ unsigned emu_set_split(int y, int h) {
 		whole_frame();
 	}
 	return g_state.videoHeight;
+}
+
+void emu_set_top_height(unsigned height) {
+#if DUO_BATTLE_WIDE
+	if (height < FRAME_H) {
+		height = FRAME_H;
+	}
+	if (height > EMU_PICTURE_H) {
+		height = EMU_PICTURE_H;
+	}
+	if (height == g_state.topHeight) {
+		return;
+	}
+	g_state.topHeight = height;
+	if (!g_state.hold && !g_state.mirror) {
+		if ((g_state.splitY > 0 && g_state.battleTop) || g_state.titleTop != TITLE_TOP_NONE) {
+			g_state.videoHeight = height;
+		}
+	}
+#else
+	(void) height;
+#endif
 }
 
 /* Between frames: how the next split widens a Gen III battle's picture (see battle_top.h): the stripes' period and
@@ -376,7 +457,7 @@ void emu_set_title_top(int mode) {
 	bool isWide = next != TITLE_TOP_NONE;
 	g_state.titleTop = next;
 	g_state.videoWidth = isWide ? EMU_PICTURE_W : FRAME_W;
-	g_state.videoHeight = isWide ? EMU_PICTURE_H : FRAME_H;
+	g_state.videoHeight = isWide ? g_state.topHeight : FRAME_H;
 	if (isWide) {
 		title_frame();
 	} else if (wasWide) {

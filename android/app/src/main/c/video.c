@@ -55,7 +55,7 @@ static unsigned g_correctedW, g_correctedH;
 static bool g_smooth = true;  /* off: a debug extra, for screenshots that hold the core's own pixels */
 static bool g_smoothBroken;   /* the GPU does not draw into a texture: the top is drawn unsmoothed */
 static float g_topScale = 1.0f;
-static int g_bottomScale = 1;
+static float g_bottomScale = 1.0f;
 
 static const char g_vertexShader[] =
 	"attribute vec2 corner;\n"
@@ -229,7 +229,7 @@ void video_set_window(int screen, ANativeWindow* window) {
 	s->dirty = true;
 }
 
-void video_set_scales(float topScale, int bottomScale) {
+void video_set_scales(float topScale, float bottomScale) {
 	g_topScale = topScale;
 	g_bottomScale = bottomScale;
 	g_screens[SCREEN_TOP].dirty = true;
@@ -245,6 +245,7 @@ void video_set_color_correction(bool on) {
 void video_set_smooth(bool on) {
 	g_smooth = on;
 	g_screens[SCREEN_TOP].dirty = true;
+	g_screens[SCREEN_BOTTOM].dirty = true;
 }
 
 void video_frame(int screen, const void* data, unsigned w, unsigned h, size_t pitch) {
@@ -269,8 +270,8 @@ void video_frame(int screen, const void* data, unsigned w, unsigned h, size_t pi
 /* Where a w x h picture goes on a screen of sw x sh pixels, from the screen's top left. */
 static struct Placement placement(int screen, int w, int h, int sw, int sh) {
 	if (screen == SCREEN_BOTTOM) {
-		/* The bottom canvas: at the bottom's whole scale, one game pixel as large as on the top. */
-		return BottomFit_place(w, h, sw, sh, g_bottomScale);
+		/* The bottom canvas at its exact physical matching scale (whole or fractional). */
+		return BottomFit_placeExact(w, h, sw, sh, g_bottomScale);
 	}
 	int pw = (int) lroundf((float) w * g_topScale);
 	int ph = (int) lroundf((float) h * g_topScale);
@@ -345,9 +346,10 @@ void video_present(int screen, bool always) {
 		}
 		struct Placement at = placement(screen, (int) s->w, (int) s->h, sw, sh);
 		struct ViewportSize size = { Placement_width(&at), Placement_height(&at) };
-		/* GameView's rule: smoothed unless the scale is a whole number or its whole-scale texture would be too large. */
+		/* GameView's rule on both screens: smoothed when the scale is fractional (e.g. 6.75x on 16:9 top, or
+		 * 2.667x/5.333x on dual 4:3 top+bottom); whole-number scales (e.g. 6x Retroid bottom) draw nearest-neighbour. */
 		int32_t factor = ScreenFit_prescale(&size, (int32_t) s->w, (int32_t) s->h);
-		bool smooth = screen == SCREEN_TOP && g_smooth && !g_smoothBroken &&
+		bool smooth = g_smooth && !g_smoothBroken &&
 		              !ScreenFit_isWholeNumber(&size, (int32_t) s->w, (int32_t) s->h) &&
 		              (int32_t) s->w * factor <= MAX_PRESCALE_SIDE && (int32_t) s->h * factor <= MAX_PRESCALE_SIDE;
 		glUseProgram(g_program);

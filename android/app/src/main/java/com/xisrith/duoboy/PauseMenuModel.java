@@ -33,15 +33,28 @@ final class PauseMenuModel {
         ERROR
     }
 
-    private static final int MIN_FAST_SPEED = 2;
-    private static final int MAX_FAST_SPEED = 4;
+    static final int MIN_FAST_SPEED = 2;
+    static final int MAX_FAST_SPEED = 4;
+    static final int DEFAULT_FAST_SPEED = 4;
 
     private int selected;
-    private int fastSpeed = MIN_FAST_SPEED;
+    private int fastSpeed;
     private boolean hasState;
     private long stateLastModifiedMs;
     private String statusText = "";
     private StatusTone statusTone = StatusTone.NONE;
+
+    PauseMenuModel() {
+        this(DEFAULT_FAST_SPEED);
+    }
+
+    PauseMenuModel(int initialFastSpeed) {
+        this.fastSpeed = sanitizeFastSpeed(initialFastSpeed);
+    }
+
+    static int sanitizeFastSpeed(int speed) {
+        return speed >= MIN_FAST_SPEED && speed <= MAX_FAST_SPEED ? speed : DEFAULT_FAST_SPEED;
+    }
 
     /** Resets cursor and status banner when opening the pause menu, refreshing save-state availability. */
     void open(boolean hasState, long stateLastModifiedMs) {

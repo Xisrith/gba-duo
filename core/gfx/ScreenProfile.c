@@ -108,7 +108,7 @@ void ScreenProfile_init(struct ScreenProfile* profile, const struct ScreenInfo* 
 		bool dpiDiffers = hasByDpi && fabsf(byDpi / sameHeight - 1.0f) > ScreenProfile_SAME_HEIGHT_TOLERANCE;
 		profile->bottomScaleExact = dpiDiffers ? byDpi : sameHeight;
 		profile->hasBottomScaleExact = true;
-		int32_t largest = min_int(bottom->widthPx, bottom->heightPx);
+		float largest = (float) max_int(1, min_int(bottom->widthPx, bottom->heightPx));
 		bool hasOverride = bottomScaleOverride != NULL && *bottomScaleOverride >= 1;
 		if (hasOverride) {
 			profile->bottomScaleSource = BottomScaleSource_OVERRIDE;
@@ -118,11 +118,19 @@ void ScreenProfile_init(struct ScreenProfile* profile, const struct ScreenInfo* 
 			profile->bottomScaleSource = BottomScaleSource_SAME_HEIGHT;
 		}
 		profile->hasBottomScaleSource = true;
-		int32_t scale = kt_coerce_in(hasOverride ? *bottomScaleOverride : kt_round_float(profile->bottomScaleExact), 1,
-		                             max_int(1, largest));
+		float scale = hasOverride ? (float) *bottomScaleOverride : profile->bottomScaleExact;
+		if (scale < 1.0f) {
+			scale = 1.0f;
+		}
+		if (scale > largest) {
+			scale = largest;
+		}
 		profile->bottomScale = scale;
 		profile->hasBottomScale = true;
-		profile->bottomCanvas = (struct GbaSize) { bottom->widthPx / scale, bottom->heightPx / scale };
+		profile->bottomCanvas = (struct GbaSize) {
+			wholeGbaPixels(bottom->widthPx, scale),
+			wholeGbaPixels(bottom->heightPx, scale),
+		};
 		profile->hasBottomCanvas = true;
 	}
 }
@@ -256,12 +264,14 @@ size_t ScreenProfile_describe(const struct ScreenProfile* profile, char* out, si
 		append(&b, ", no bottom");
 	} else {
 		const struct ScreenInfo* bottom = &profile->bottom;
+		char bscale[32];
 		char exact[32];
 		float_string(bottom->xdpi, x);
 		float_string(bottom->ydpi, y);
+		float_string(profile->bottomScale, bscale);
 		float_string(profile->bottomScaleExact, exact);
 		append(&b, "; bottom %dx%d (%sx%s dpi) scale ", (int) bottom->widthPx, (int) bottom->heightPx, x, y);
-		append(&b, "%d (%s, exact %s) canvas ", (int) profile->bottomScale, BottomScaleSource_name(profile->bottomScaleSource),
+		append(&b, "%s (%s, exact %s) canvas ", bscale, BottomScaleSource_name(profile->bottomScaleSource),
 		       exact);
 		append(&b, "%dx%d", (int) profile->bottomCanvas.width, (int) profile->bottomCanvas.height);
 	}
