@@ -56,7 +56,7 @@ endif()
 # The Bag from a battle (native Bag on top, dimmed battle commands on bottom): the bottom screen gone with the Bag
 # open, back once the battle's commands are up again.
 set(what "the Bag from a battle")
-need_state(state bag_wild_action_menu)
+need_state(state ${W_${GAME}_battle_bag_STATE})
 duo_run(--rom "${ROM}" --state "${state}" --frames 330 --keys "${W_${GAME}_battle_bag_KEYS}" --frames-log
     --screens "284x160,213x160" --screens-at "150:284x160,0x0" --screens-at "280:284x160,213x160")
 frames_log()

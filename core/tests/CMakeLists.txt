@@ -4,7 +4,7 @@
 # They need files that are never in the repository, named by two environment variables read when a test runs:
 #   GEN3_ROMS   the folder of the ROMs ("Pokemon - FireRed Version (USA, Europe) (Rev 1).gba",
 #               "Pokemon - Emerald Version (USA, Europe).gba")
-#   GEN3_SAVES  the folder of the save fixtures (firered/route1_grass.sav, firered/*.ss, emerald/*.ss)
+#   GEN3_SAVES  the folder of the save fixtures (firered/route1_grass.sav, firered/*.ss, leafgreen/*.ss, emerald/*.ss)
 # A test whose files are missing prints "SKIP: ..." and counts as skipped. Fixtures are copied before use; the tests
 # write only under build/scratch/.
 
@@ -52,8 +52,10 @@ endfunction()
 duo_test(core_info info.cmake -DBOTTOM_REFRESH=${bottom_refresh} -DSET_SCREENS=${set_screens})
 duo_test(libretro_api libretro_api.cmake "-DSCREENS=${screens}" -DTWO_FRAME=${bottom_refresh})
 duo_test(firered_boot boot.cmake -DGAME=firered)
+duo_test(leafgreen_boot boot.cmake -DGAME=leafgreen)
 duo_test(emerald_boot boot.cmake -DGAME=emerald)
 duo_test(firered_state_roundtrip state.cmake -DGAME=firered)
+duo_test(leafgreen_state_roundtrip state.cmake -DGAME=leafgreen)
 duo_test(emerald_state_roundtrip state.cmake -DGAME=emerald)
 duo_test(firered_save_roundtrip save.cmake)
 duo_test(firered_old_states old_states.cmake -DGAME=firered)
@@ -65,14 +67,14 @@ duo_test(emerald_old_states old_states.cmake -DGAME=emerald)
 # the 213x160 layouts centred).
 
 include(walks.cmake)
-foreach(game firered emerald ruby sapphire advancewars)
+foreach(game firered leafgreen emerald ruby sapphire advancewars)
     foreach(walk IN LISTS W_${game}_WALKS)
         duo_test(${game}_${walk} walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=${screens}"
             -DTWO_FRAME=${bottom_refresh})
     endforeach()
 endforeach()
 if(DUO_SCREENS STREQUAL "RUNTIME")
-    foreach(game firered emerald)
+    foreach(game firered leafgreen emerald)
         foreach(walk battle battle_bag bag party title)
             duo_test(${game}_${walk}_256x192 walk.cmake -DGAME=${game} -DWALK=${walk} "-DSCREENS=256x192,256x192"
                 -DTWO_FRAME=${bottom_refresh})
@@ -84,7 +86,7 @@ if(DUO_SCREENS STREQUAL "RUNTIME")
     endforeach()
 endif()
 
-foreach(game firered emerald)
+foreach(game firered leafgreen emerald)
     # The same walks on both desktop targets give the same stacked frame after every frame.
     duo_test(${game}_two_outputs two_outputs.cmake -DGAME=${game} "-DSCREENS=${screens}"
         "-DOTHER_RUN=${other}/duo-run${CMAKE_EXECUTABLE_SUFFIX}"

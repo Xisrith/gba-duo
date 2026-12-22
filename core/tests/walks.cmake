@@ -45,35 +45,35 @@ foreach(game firered emerald)
         CHECKS 100:picture 200:size=wide 200:picture
         CRC_FRAMES 20 45 70 100 130 200)
 
-    # The Bag from a battle: BAG chosen, native Bag runs on top (240x160) while bottom keeps the dimmed battle menu;
+    # The Bag from a battle: BAG chosen, native Bag runs on top (edge-extended to the widened size) while bottom keeps the dimmed battle menu;
     # back to the widened battle scene and bright commands.
     walk(${game} battle_bag STATE bag_wild_action_menu FRAMES 330 KEYS "20:RIGHT 40:A 200:B"
-        CHECKS 3-45:size=wide 30:picture 150:size=240x160 150:picture 150:bottomdiff=30 330:size=wide 330:picture
+        CHECKS 3-330:size=wide 30:picture 150:size=wide 150:picture 150:bottomdiff=30 330:size=wide 330:picture
         CRC_FRAMES 30 50 60 150 250 330)
 
-    # The party from a battle: POKéMON chosen, native Party runs on top (240x160) while bottom keeps the dimmed battle menu.
+    # The party from a battle: POKéMON chosen, native Party runs on top (edge-extended to the widened size) while bottom keeps the dimmed battle menu.
     walk(${game} battle_party STATE party6_action_menu FRAMES 330 KEYS "20:DOWN 40:A 200:B"
-        CHECKS 3-45:size=wide 30:picture 150:size=240x160 150:picture 150:bottomdiff=30 330:size=wide 330:picture
+        CHECKS 3-330:size=wide 30:picture 150:size=wide 150:picture 150:bottomdiff=30 330:size=wide 330:picture
         CRC_FRAMES 30 60 150 250 330)
 
-    # The Bag from the overworld: START, BAG; native Bag runs on top (240x160) while bottom keeps the dimmed live party
+    # The Bag from the overworld: START, BAG; native Bag runs on top (edge-extended to the widened size) while bottom keeps the dimmed live party
     # HUD; closed, back to the widened overworld and bright party HUD.
     walk(${game} bag STATE ${bag_route} FRAMES 450
         KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:LEFT 210:A 250:DOWN 265:DOWN 280:A 310:UP 340:B 360:B"
-        CHECKS 1-70:size=wide 30:picture 140:size=240x160 140:picture 140:bottomdiff=30 165:topdiff=140
+        CHECKS 1-450:size=wide 30:picture 140:size=wide 140:picture 140:bottomdiff=30 165:topdiff=140
                450:size=wide 450:picture
         CRC_FRAMES 30 80 100 140 165 195 240 300 330 350 380 450)
 
-    # The party from the overworld: START, POKéMON; native Party runs on top (240x160) while bottom keeps the dimmed
+    # The party from the overworld: START, POKéMON; native Party runs on top (edge-extended to the widened size) while bottom keeps the dimmed
     # live party HUD; closed, back to the widened overworld.
     walk(${game} party STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:DOWN 230:A 300:B 340:B"
-        CHECKS 1-90:size=wide 30:picture 150:size=240x160 150:picture 150:bottomdiff=30 210:topdiff=150
+        CHECKS 1-450:size=wide 30:picture 150:size=wide 150:picture 150:bottomdiff=30 210:topdiff=150
                450:size=wide 450:picture
         CRC_FRAMES 30 100 150 210 250 310 350 450)
 
-    # The summary screen from the party menu: native Summary on top (240x160), dimmed live party HUD on bottom.
+    # The summary screen from the party menu: native Summary on top (edge-extended), dimmed live party HUD on bottom.
     walk(${game} summary STATE party6_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A 330:B"
-        CHECKS 1-90:size=wide 320:size=240x160 320:picture 420:size=240x160 420:picture
+        CHECKS 1-450:size=wide 320:size=wide 320:picture 420:size=wide 420:picture
         CRC_FRAMES 300 320 360 420)
 
     # The idle party: icons toggle between their 2 ROM frames at HP-based speeds (8 frames green, 16 yellow, 32 red).
@@ -91,6 +91,73 @@ foreach(game firered emerald)
     walk(${game} power_on STATE - FRAMES 1500 KEYS "900-1500/60:A" CHECKS 1-901:size=240x160 600:picture 1500:picture
         CRC_FRAMES 300 600 900 1200 1500)
 endforeach()
+
+# ---- LeafGreen: FireRed's walks from LeafGreen's own fixtures ----
+# LeafGreen shares FireRed's code and RAM layout but not its ROM addresses (Gen3Game.c), so every screen is walked
+# here too. Its fixtures are fewer: one Pokémon (BULBASAUR) and an empty Bag, so the battle's Bag and party open
+# from wild_action_menu, the Bag walk only changes pocket, and the party walk opens the Pokémon's own menu.
+# The LeafGreen saves on the Retroid are the user's: LeafGreen is checked by these walks only, never on the device.
+
+walk(leafgreen battle STATE wild_action_menu FRAMES 200 KEYS "20:A 60:B 90:RIGHT 120:DOWN 150:LEFT"
+    CHECKS 1:size=240x160 2:size=240x160 3-200:size=wide 1:new 2:null 3:new 5-19:still 10:picture 30:picture
+           30:bottomdiff=10 45-59:still 100:bottomdiff=10 100:picture 180:picture
+    CRC_FRAMES 10 30 80 100 130 180)
+walk(leafgreen moves STATE wild_move_menu FRAMES 90 KEYS "40:RIGHT"
+    CHECKS 3-90:size=wide 10:picture 60:bottomdiff=10
+    CRC_FRAMES 10 60)
+walk(leafgreen intro STATE wild_battle_intro FRAMES 200
+    CHECKS 100:picture 200:size=wide 200:picture
+    CRC_FRAMES 20 45 70 100 130 200)
+walk(leafgreen battle_bag STATE wild_action_menu FRAMES 330 KEYS "20:RIGHT 40:A 200:B"
+    CHECKS 3-330:size=wide 30:picture 150:size=wide 150:picture 150:bottomdiff=30 330:size=wide 330:picture
+    CRC_FRAMES 30 50 60 150 250 330)
+walk(leafgreen battle_party STATE wild_action_menu FRAMES 330 KEYS "20:DOWN 40:A 200:B"
+    CHECKS 3-330:size=wide 30:picture 150:size=wide 150:picture 150:bottomdiff=30 330:size=wide 330:picture
+    CRC_FRAMES 30 60 150 250 330)
+walk(leafgreen bag STATE route1_grass FRAMES 360 KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:LEFT 210:B 280:B"
+    CHECKS 1-360:size=wide 30:picture 140:size=wide 140:picture 140:bottomdiff=30 165:topdiff=140
+           360:size=wide 360:picture
+    CRC_FRAMES 30 80 100 140 165 195 250 360)
+walk(leafgreen party STATE route1_grass FRAMES 480 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:A 300:B 340:B 420:B"
+    CHECKS 1-480:size=wide 30:picture 150:size=wide 150:picture 150:bottomdiff=30 250:topdiff=150
+           480:size=wide 480:picture
+    CRC_FRAMES 30 100 150 250 350 400 480)
+walk(leafgreen summary STATE route1_grass FRAMES 450 KEYS "10:START 40:UP 55:UP 70:UP 90:A 200:A 240:A 330:B"
+    CHECKS 1-450:size=wide 320:size=wide 320:picture 420:size=wide 420:picture
+    CRC_FRAMES 300 320 360 420)
+walk(leafgreen idle STATE route1_grass FRAMES 120 CHECKS 1-120:size=wide 30:picture 38:picture
+    38:bottomdiff=30 62:bottom=30
+    CRC_FRAMES 30 38)
+walk(leafgreen route STATE route1_grass FRAMES 60 CHECKS 60:picture 60:size=wide CRC_FRAMES 60)
+walk(leafgreen power_on STATE - FRAMES 1500 KEYS "900-1500/60:A" CHECKS 1-901:size=240x160 600:picture 1500:picture
+    CRC_FRAMES 300 600 900 1200 1500)
+walk(leafgreen title STATE - SAVE route1_grass FRAMES 1050 KEYS "250:A 700:START"
+    CHECKS 1-251:size=240x160 253-1050:size=wide 550:picture 1000:picture
+    CRC_FRAMES 200 550 1000)
+walk(leafgreen overworld_wide STATE route1_grass FRAMES 540
+    KEYS "10-165/1:DOWN 170-188/1:LEFT 195-235/1:DOWN 240-310/1:RIGHT 320-370/1:UP"
+    CHECKS 1-540:size=wide 5:picture 520:picture
+    CRC_FRAMES 5 90 315 520)
+walk(leafgreen rival_intro STATE rival_battle_intro FRAMES 200 KEYS "60:A"
+    CHECKS 50:picture 100:picture 100:bottomdiff=50 200:picture CRC_FRAMES 50 100 150 200)
+walk(leafgreen help_overworld STATE route1_grass FRAMES 200 KEYS "30:L 70:A 110:B"
+    CHECKS 1-200:size=wide 20:picture 95:picture 95:bottomdiff=20 160:picture
+    CRC_FRAMES 20 60 95 160)
+walk(leafgreen help_battle STATE wild_action_menu FRAMES 200 KEYS "30:L 70:A 110:B"
+    CHECKS 3-200:size=wide 20:picture 95:picture 95:bottomdiff=20 160:picture 160:bottom=20
+    CRC_FRAMES 20 60 95 160)
+walk(leafgreen help_bag STATE route1_grass FRAMES 320 KEYS "10:START 40:UP 55:UP 70:A 140:L 180:A 220:B"
+    CHECKS 1-320:size=wide 130:picture 205:picture 205:topdiff=130 270:picture
+    CRC_FRAMES 130 170 205 270)
+walk(leafgreen help_party STATE route1_grass FRAMES 340 KEYS "10:START 40:UP 55:UP 70:UP 90:A 160:L 200:A 240:B"
+    CHECKS 1-340:size=wide 150:picture 225:picture 225:topdiff=150 290:picture
+    CRC_FRAMES 150 190 225 290)
+# The battle transition: wide on every frame, from the overworld through the transition into the battle (never a
+# 240x160 frame with black side bars at either end).
+walk(leafgreen battle_transition STATE route1_grass FRAMES 370
+    KEYS "10:LEFT*20 40:RIGHT*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20 190:LEFT*20 220:RIGHT*20"
+    CHECKS 1-370:size=wide 100:picture 200:bottomdiff=100 365:picture
+    CRC_FRAMES 150 157 200 225 260 270 315 365)
 
 # Title sequence and Main Menu (with a save file so CONTINUE / NEW GAME shows): boot intro stays 240x160, then
 # the title screen and Main Menu widen continuously to 284x160 (or top canvas width) with no snap in between.
@@ -123,34 +190,34 @@ walk(emerald overworld_wide STATE route101_grass FRAMES 720
 # FireRed's rival battle: a trainer's intro.
 walk(firered rival_intro STATE rival_battle_intro FRAMES 200 CHECKS 100:picture 200:picture CRC_FRAMES 50 100 150 200)
 
-# Bag sub-menus: TM Case (FR), Berry Pouch (FR), and Pokeblock Case (Emerald) run natively on top (240x160) with
+# Bag sub-menus: TM Case (FR), Berry Pouch (FR), and Pokeblock Case (Emerald) run natively on top (edge-extended) with
 # the dimmed live party HUD on bottom.
 walk(firered tm_case STATE bag_route1_grass FRAMES 420
     KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:DOWN 195:DOWN 215:A 245:A 340:A"
-    CHECKS 320:size=240x160 320:picture 380:size=240x160 380:picture 380:topdiff=320
+    CHECKS 320:size=wide 320:picture 380:size=wide 380:picture 380:topdiff=320
     CRC_FRAMES 320 380)
 walk(firered berry_pouch STATE bag_route1_grass FRAMES 440
     KEYS "10:START 40:UP 55:UP 70:A 150:RIGHT 180:DOWN 195:DOWN 210:DOWN 230:A 260:A 360:A"
-    CHECKS 340:size=240x160 340:picture 400:size=240x160 400:picture 400:topdiff=340
+    CHECKS 340:size=wide 340:picture 400:size=wide 400:picture 400:topdiff=340
     CRC_FRAMES 340 400)
 walk(emerald pokeblock_case STATE bag_route101_grass FRAMES 360
     KEYS "10:START 40:UP 55:UP 70:A 150:LEFT 180:DOWN 195:DOWN 215:A 245:A"
-    CHECKS 320:size=240x160 320:picture
+    CHECKS 320:size=wide 320:picture
     CRC_FRAMES 320)
 
-# FireRed's L/R Help System runs natively on the top screen (240x160) while the bottom screen keeps its previous view
+# FireRed's L/R Help System runs natively on the top screen (edge-extended) while the bottom screen keeps its previous view
 # (live party HUD or battle menu) dimmed, then un-dims cleanly on close.
 walk(firered help_overworld STATE party3_grass FRAMES 200 KEYS "30:L 70:A 110:B"
-    CHECKS 20:size=wide 20:picture 95:size=240x160 95:picture 95:bottomdiff=20 160:size=wide 160:picture
+    CHECKS 1-200:size=wide 20:picture 95:size=wide 95:picture 95:bottomdiff=20 160:size=wide 160:picture
     CRC_FRAMES 20 60 95 160)
 walk(firered help_battle STATE wild_action_menu FRAMES 200 KEYS "30:L 70:A 110:B"
-    CHECKS 20:size=wide 20:picture 95:size=240x160 95:picture 95:bottomdiff=20 160:size=wide 160:picture 160:bottom=20
+    CHECKS 3-200:size=wide 20:picture 95:size=wide 95:picture 95:bottomdiff=20 160:size=wide 160:picture 160:bottom=20
     CRC_FRAMES 20 60 95 160)
 walk(firered help_bag STATE bag_route1_grass FRAMES 320 KEYS "10:START 40:UP 55:UP 70:A 140:L 180:A 220:B"
-    CHECKS 130:size=240x160 130:picture 205:size=240x160 205:picture 205:topdiff=130 270:size=240x160 270:picture
+    CHECKS 1-320:size=wide 130:picture 205:size=wide 205:picture 205:topdiff=130 270:size=wide 270:picture
     CRC_FRAMES 130 170 205 270)
 walk(firered help_party STATE party6_grass FRAMES 340 KEYS "10:START 40:UP 55:UP 70:UP 90:A 160:L 200:A 240:B"
-    CHECKS 150:size=240x160 150:picture 225:size=240x160 225:picture 225:topdiff=150 290:size=240x160 290:picture
+    CHECKS 1-340:size=wide 150:picture 225:size=wide 225:picture 225:topdiff=150 290:size=wide 290:picture
     CRC_FRAMES 150 190 225 290)
 
 # In-battle Yes/No prompt (Master Ball catch -> "Give a nickname to the captured ...?"): two stacked full-width
@@ -170,12 +237,12 @@ walk(emerald battle_yesno STATE bag_wild_action_menu FRAMES 2325
 # CB2_InitBattle, and smooth battle UI fade-in on BattleMainCB2.
 walk(firered battle_transition STATE route1_grass FRAMES 370
     KEYS "10:LEFT*20 40:RIGHT*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20 190:LEFT*20 220:RIGHT*20"
-    CHECKS 100:size=240x160 100:picture 270:bottomdiff=100 315:black 348:bottomdiff=315 348:bottomdiff=365
+    CHECKS 1-370:size=wide 100:picture 270:bottomdiff=100 315:black 348:bottomdiff=315 348:bottomdiff=365
            365:size=wide 365:picture
     CRC_FRAMES 225 270 315 348 365)
 walk(emerald battle_transition STATE route101_grass FRAMES 295
     KEYS "10:UP*20 40:UP*20 70:LEFT*20 100:RIGHT*20 130:LEFT*20 160:RIGHT*20"
-    CHECKS 60:size=240x160 60:picture 205:bottomdiff=60 240:black 272:bottomdiff=240 272:bottomdiff=285
+    CHECKS 1-295:size=wide 60:picture 205:bottomdiff=60 240:black 272:bottomdiff=240 272:bottomdiff=285
            285:size=wide 285:picture
     CRC_FRAMES 150 205 240 272 285)
 
