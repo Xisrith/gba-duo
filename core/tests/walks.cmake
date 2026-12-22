@@ -154,15 +154,17 @@ walk(firered help_party STATE party6_grass FRAMES 340 KEYS "10:START 40:UP 55:UP
     CRC_FRAMES 150 190 225 290)
 
 # In-battle Yes/No prompt (Master Ball catch -> "Give a nickname to the captured ...?"): two stacked full-width
-# Yes/No buttons replace the action grid on the bottom screen, cursor moves YES -> NO -> YES, while the top holds.
-walk(firered battle_yesno STATE bag_wild_action_menu FRAMES 2100
-    KEYS "20:RIGHT 40:A 140:RIGHT 180:RIGHT 210:DOWN 225:DOWN 240:DOWN 260:A 285:A 1150:A 1550:A 1700:A 1980:DOWN 2040:UP"
-    CHECKS 1950:picture 2010:picture 2010:top=1950 2010:bottomdiff=1950 2070:top=1950 2070:bottom=1950
-    CRC_FRAMES 1950 2010 2070)
-walk(emerald battle_yesno STATE bag_wild_action_menu FRAMES 2280
-    KEYS "20:RIGHT 40:A 140:RIGHT 170:DOWN 185:DOWN 200:DOWN 220:A 245:A 1000:A 1400:A 1650:A 1800:A 2150:DOWN 2210:UP"
-    CHECKS 2100:picture 2180:picture 2180:top=2100 2180:bottomdiff=2100 2250:top=2100 2250:bottom=2100
-    CRC_FRAMES 2100 2180 2250)
+# Yes/No buttons replace the action grid on the bottom screen, cursor moves YES -> NO -> YES -> NO and selects NO.
+# battle_top masks B_WIN_YESNO on BG0 per scanline so the prompt never appears on top while open or during the
+# post-selection fade-out.
+walk(firered battle_yesno STATE bag_wild_action_menu FRAMES 2145
+    KEYS "20:RIGHT 40:A 140:RIGHT 180:RIGHT 210:DOWN 225:DOWN 240:DOWN 260:A 285:A 1150:A 1550:A 1700:A 1980:DOWN 2040:UP 2080:DOWN 2100:A"
+    CHECKS 1950:picture 2010:picture 2010:top=1950 2010:bottomdiff=1950 2070:top=1950 2070:bottom=1950 2130:topdiff=1950
+    CRC_FRAMES 1950 2010 2070 2130)
+walk(emerald battle_yesno STATE bag_wild_action_menu FRAMES 2325
+    KEYS "20:RIGHT 40:A 140:RIGHT 170:DOWN 185:DOWN 200:DOWN 220:A 245:A 1000:A 1400:A 1650:A 1800:A 2150:DOWN 2210:UP 2260:DOWN 2280:A"
+    CHECKS 2100:picture 2180:picture 2180:top=2100 2180:bottomdiff=2100 2250:top=2100 2250:bottom=2100 2310:topdiff=2100
+    CRC_FRAMES 2100 2180 2250 2310)
 
 # Overworld-to-battle transition: Phase 1 pulse, Phase 2 wild horizontal-blinds wipe to black, solid black during
 # CB2_InitBattle, and smooth battle UI fade-in on BattleMainCB2.

@@ -134,6 +134,7 @@ void picture_reset(void) {
 	g_state.videoHeight = FRAME_H;
 #if DUO_BATTLE_WIDE
 	g_state.topHeight = FRAME_H;
+	battle_top_set_mask_yesno(false);
 	overworld_top_set_config(NULL);
 #endif
 }
@@ -370,6 +371,7 @@ unsigned emu_set_split(int y, int h) {
 			}
 		}
 		bool wide = g_state.battleTop;
+		battle_top_set_mask_yesno(wide);
 #else
 		bool wide = false;
 #endif
@@ -386,6 +388,7 @@ unsigned emu_set_split(int y, int h) {
 		g_state.splitH = 0;
 #if DUO_BATTLE_WIDE
 		g_state.battleTop = false;
+		battle_top_set_mask_yesno(false);
 #endif
 		picture_reset_loop();
 		g_state.videoWidth = FRAME_W;

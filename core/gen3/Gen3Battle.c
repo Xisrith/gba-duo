@@ -21,8 +21,6 @@ static const int32_t MENU_COMMANDS[] = { 21, 22 }; // CONTROLLER_OPENBAG, CONTRO
 #define TEXT_PRINTER_WIN_ID 0x04
 #define TEXT_PRINTER_ACTIVE 0x1B
 #define B_WIN_OAK_OLD_MAN 24
-#define BS_SETBYTE 0x2E
-#define BS_WAITSTATE 0x3A
 #define BS_YESNOBOX_LEARNMOVE 0x5A
 #define BS_YESNOBOX_STOP_LEARNMOVE 0x5B
 #define BS_YESNOBOX 0x67
@@ -324,11 +322,6 @@ static bool romByte(const struct Gen3Battle* battle, const struct Gen3Mem* s, in
 	return true;
 }
 
-static bool isYesNoOpcode(uint8_t op) {
-	return op == BS_YESNOBOX || op == BS_YESNOBOX_LEARNMOVE || op == BS_YESNOBOX_STOP_LEARNMOVE ||
-	       op == BS_TRYGIVECAUGHTMONNICK;
-}
-
 static bool yesNoActive(const struct Gen3Battle* battle, const struct Gen3Mem* s, int32_t* cursorOut) {
 	const struct Gen3Game* game = battle->game;
 	if (game->yesNoCursor != 0 && (u32(s, game->execFlags) & 1) != 0 && u8(s, game->bufferA) == CHOOSE_YES_NO) {
@@ -352,52 +345,6 @@ static bool yesNoActive(const struct Gen3Battle* battle, const struct Gen3Mem* s
 	    u8(s, lu->battleScripting + LEARN_MOVE_STATE) == 1) {
 		*cursorOut = u8(s, game->battleCommunication + 1) & 1;
 		return true;
-	}
-	return false;
-}
-
-bool Gen3Battle_yesNoPopup(const struct Gen3Battle* battle, const struct Gen3Mem* mem) {
-	const struct Gen3Game* game = battle->game;
-	if (gen3_read32(mem, game->gMain + 4) != game->battleMainCb2) {
-		return false;
-	}
-	if (game->yesNoCursor != 0 && (gen3_read32(mem, game->execFlags) & 1) != 0 &&
-	    gen3_read8(mem, game->bufferA) == CHOOSE_YES_NO) {
-		return true;
-	}
-	const struct Gen3LevelUp* lu = game->levelUp;
-	if (!lu || game->battleCommunication == 0) {
-		return false;
-	}
-	int64_t instr = gen3_read32(mem, lu->scriptInstr);
-	uint8_t op;
-	if (!romByte(battle, mem, instr, &op)) {
-		return false;
-	}
-	if (op == BS_YESNOBOX || op == BS_YESNOBOX_STOP_LEARNMOVE) {
-		return true;
-	}
-	if (op == BS_TRYGIVECAUGHTMONNICK) {
-		int32_t st = gen3_read8(mem, game->battleCommunication);
-		return st == 0 || st == 1;
-	}
-	if (op == BS_YESNOBOX_LEARNMOVE) {
-		int32_t st = gen3_read8(mem, lu->battleScripting + LEARN_MOVE_STATE);
-		return st == 0 || st == 1 || st == 4;
-	}
-	/* Look ahead past waitstate / setbyte while the preceding printstring prints so the hold is on before
-	 * HandleBattleWindow(YESNOBOX_X_Y, 0) ever draws B_WIN_YESNO on the top screen. */
-	if (op == BS_WAITSTATE) {
-		instr += 1;
-		if (!romByte(battle, mem, instr, &op)) {
-			return false;
-		}
-	}
-	if (op == BS_SETBYTE) {
-		uint8_t nextOp;
-		if (romByte(battle, mem, instr + 6, &nextOp) && isYesNoOpcode(nextOp)) {
-			return true;
-		}
 	}
 	return false;
 }
@@ -439,14 +386,14 @@ void Gen3Battle_stepMenus(const struct Gen3Battle* battle, struct MenuMirror* mi
 		return;
 	}
 	// Slim v1: full-screen menus (Party, Bag, Summary, Help, etc.) run natively on the top screen.
-	// Only in-battle popups (level-up stat box, Yes/No prompt) hold the top battle frame while the
-	// bottom screen renders them.
+	// Only the level-up stat popup (drawn on BG1) holds the top battle frame while the bottom screen
+	// renders it; B_WIN_YESNO (BG0) is masked per-scanline in battle_top.c so the top stays live.
 	int64_t callback2 = gen3_read32(mem, game->gMain + 4);
 	bool settled = Gen3Menus_fadeSettled(gen3_read32(mem, menus->paletteFade + 4));
 	bool inBattle = (gen3_read8(mem, game->gMain + game->inBattleOffset) & IN_BATTLE) != 0;
 	bool help = Gen3Battle_helpActive(battle, mem);
 	bool home = !help && (callback2 == game->battleMainCb2 || callback2 == menus->overworldCb2);
-	bool popup = inBattle && !help && (Gen3Battle_levelUpPopup(battle, mem) || Gen3Battle_yesNoPopup(battle, mem));
+	bool popup = inBattle && !help && Gen3Battle_levelUpPopup(battle, mem);
 	MenuMirror_step(mirror, false, false, home, settled, popup, false);
 }
 

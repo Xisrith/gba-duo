@@ -248,36 +248,24 @@ TEST(aMessageWhileTheControllerIsBusyElsewhere) {
 	freeBattle();
 }
 
-TEST(battleYesNoPromptAndTopHold) {
+TEST(battleYesNoPromptDetectsAllOpcodesWithoutHoldingTop) {
 	setUp();
 	inBattle();
 	const struct Gen3LevelUp* lu = game->levelUp;
 	/* Place synthetic battle script bytes in the fake ROM at a free offset before moveNames:
-	 *   +0: 0x3A (waitstate), +1..+6: 0x2E <4-byte addr> 0x00 (setbyte), +7: 0x67 (yesnobox)
-	 *   +8: 0xF3 (trygivecaughtmonnick), +9: 0x5A (yesnoboxlearnmove), +10: 0x5B (yesnoboxstoplearningmove),
-	 *   +11: 0x00 (other opcode) */
+	 *   +0: 0x67 (yesnobox), +1: 0xF3 (trygivecaughtmonnick),
+	 *   +2: 0x5A (yesnoboxlearnmove), +3: 0x5B (yesnoboxstoplearningmove), +4: 0x00 (other opcode) */
 	int64_t scriptBase = 0x08001000;
-	romPut(scriptBase + 0, 0x3A);
-	romPut(scriptBase + 1, 0x2E);
-	romPut(scriptBase + 7, 0x67);
-	romPut(scriptBase + 8, 0xF3);
-	romPut(scriptBase + 9, 0x5A);
-	romPut(scriptBase + 10, 0x5B);
-	romPut(scriptBase + 11, 0x00);
+	romPut(scriptBase + 0, 0x67);
+	romPut(scriptBase + 1, 0xF3);
+	romPut(scriptBase + 2, 0x5A);
+	romPut(scriptBase + 3, 0x5B);
+	romPut(scriptBase + 4, 0x00);
 
-	/* While printstring is still printing before waitstate/setbyte -> yesnobox: mode is MESSAGE, top already holds. */
+	/* Cmd_yesnobox (0x67): state 0 is MESSAGE; state 1 activates YES_NO with cursor 0/1. */
 	put32(lu->scriptInstr, scriptBase + 0);
-	assertMessage();
-	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
-	put32(lu->scriptInstr, scriptBase + 1);
-	assertMessage();
-	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
-
-	/* Cmd_yesnobox (0x67): state 0 holds top (still MESSAGE); state 1 activates YES_NO with cursor 0/1. */
-	put32(lu->scriptInstr, scriptBase + 7);
 	put8(game->battleCommunication, 0);
 	assertMessage();
-	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
 	put8(game->battleCommunication, 1);
 	put8(game->battleCommunication + 1, 0);
 	struct BattleView v;
@@ -293,39 +281,40 @@ TEST(battleYesNoPromptAndTopHold) {
 	ASSERT_TRUE(Gen3Battle_bandState(battle, &snap->mem, &bs));
 	ASSERT_EQ_INT(1, bs.yesNoCursor);
 
-	/* Cmd_trygivecaughtmonnick (0xF3): active at state 1, inactive at state 2/4. */
-	put32(lu->scriptInstr, scriptBase + 8);
+	/* Top screen is never held by MenuMirror for Yes/No (battle_top masks BG0 per scanline instead so animations
+	 * and transitions into Naming/Party/Summary screens stay live). */
+	struct MenuMirror mirror;
+	MenuMirror_init(&mirror);
+	for (int i = 0; i < 4; ++i) {
+		Gen3Battle_stepMenus(battle, &mirror, &snap->mem);
+	}
+	ASSERT_FALSE(mirror.hold);
+
+	/* Cmd_trygivecaughtmonnick (0xF3): active at state 1, inactive at state 4. */
+	put32(lu->scriptInstr, scriptBase + 1);
 	put8(game->battleCommunication, 1);
 	enum BattleMode mode;
 	ASSERT_TRUE(Gen3Battle_mode(battle, &snap->mem, &mode));
 	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(mode));
-	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
 	put8(game->battleCommunication, 4);
 	assertMessage();
-	ASSERT_FALSE(Gen3Battle_yesNoPopup(battle, &snap->mem));
 
 	/* Cmd_yesnoboxlearnmove (0x5A) and Cmd_yesnoboxstoplearningmove (0x5B) use gBattleScripting.learnMoveState (+0x1F). */
-	put32(lu->scriptInstr, scriptBase + 9);
+	put32(lu->scriptInstr, scriptBase + 2);
 	put8(lu->battleScripting + 0x1F, 1);
 	ASSERT_TRUE(Gen3Battle_mode(battle, &snap->mem, &mode));
 	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(mode));
-	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
 	put8(lu->battleScripting + 0x1F, 2);
 	assertMessage();
-	ASSERT_FALSE(Gen3Battle_yesNoPopup(battle, &snap->mem));
-	put8(lu->battleScripting + 0x1F, 4);
-	assertMessage();
-	ASSERT_TRUE(Gen3Battle_yesNoPopup(battle, &snap->mem));
 
-	put32(lu->scriptInstr, scriptBase + 10);
+	put32(lu->scriptInstr, scriptBase + 3);
 	put8(lu->battleScripting + 0x1F, 1);
 	ASSERT_TRUE(Gen3Battle_mode(battle, &snap->mem, &mode));
 	ASSERT_EQ_STR(BattleMode_name(BattleMode_YES_NO), BattleMode_name(mode));
 
-	/* Unrelated opcode: neither YES_NO nor top hold. */
-	put32(lu->scriptInstr, scriptBase + 11);
+	/* Unrelated opcode: MESSAGE. */
+	put32(lu->scriptInstr, scriptBase + 4);
 	assertMessage();
-	ASSERT_FALSE(Gen3Battle_yesNoPopup(battle, &snap->mem));
 	freeBattle();
 }
 

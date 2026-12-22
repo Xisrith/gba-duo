@@ -118,13 +118,6 @@ bool Gen3Battle_bandState(const struct Gen3Battle* battle, const struct Gen3Mem*
  */
 bool Gen3Battle_levelUpPopup(const struct Gen3Battle* battle, const struct Gen3Mem* mem);
 
-/**
- * Emu thread, live memory: an in-battle Yes/No prompt is coming or up (switch Pokémon, use next Pokémon, learn/stop
- * learning move, caught Pokémon nickname, or Emerald's CONTROLLER_YESNOBOX), so the top screen holds its picture and
- * B_WIN_YESNO never shows there.
- */
-bool Gen3Battle_yesNoPopup(const struct Gen3Battle* battle, const struct Gen3Mem* mem);
-
 /** Emu thread, live memory: the battle scene is running (not its Bag or party screens).
  * C: read8 / read32 are gen3_read8 / gen3_read32 on mem. */
 bool Gen3Battle_isBattleScene(const struct Gen3Battle* battle, const struct Gen3Mem* mem);

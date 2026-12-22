@@ -29,6 +29,7 @@
 #include <mgba/core/core.h>
 #include <mgba/internal/gba/gba.h>
 #include <mgba/internal/gba/io.h>
+#include <mgba/internal/gba/renderers/video-software.h>
 #include <mgba/internal/gba/video.h>
 
 #include "battle_top.h"
@@ -61,18 +62,51 @@ struct Line {
     uint16_t artcnt[2], arthofs[2], artvofs[2]; /* BG1, BG2 */
 };
 
+/* In-battle Yes/No popup (B_WIN_YESNO) bounds on BG0 tilemap: FR/LG uses cols 23..29, Emerald cols 24..29,
+ * both in tile rows 8..13 (scanlines 64..111) with BG0 scrolled to (0, 0). */
+#define YESNO_TY_MIN 8
+#define YESNO_TX_MIN 21
+#define YESNO_TX_MAX 29
+#define YESNO_Y_MIN (YESNO_TY_MIN * 8)
+
 struct Follow {
     struct GBA* gba;
     struct GBAVideoRenderer* renderer;
     void (*next)(struct GBAVideoRenderer* renderer, int y);
     struct Line lines[LINES];
     uint32_t frames; /* lines noted since attach, by frame (0 = nothing yet) */
+    bool maskYesNo;  /* enabled while a widened Gen III battle split is active */
+    bool frameMaskBg0;
+    bool lineMasked[LINES];
 };
 
 static struct Follow g_follow;
 
+/* True when BG0's top 14 tile rows (0..111) have non-zero tiles solely inside the Yes/No box corner, so masking BG0
+ * hides B_WIN_YESNO (both while open and while left on BG0 during post-selection fades/animations) without hiding
+ * full-width top BG0 windows such as Emerald Battle Arena judging or Link VS banners. */
+static bool bg0_has_only_yesno(const struct GBA* gba, const struct Line* l) {
+    if ((l->dispcnt & 7) != 0 || !(l->dispcnt & 0x100) || l->bg3cnt != BATTLE_TOP_BG3CNT) return false;
+    if ((l->bg0hofs & 0x1FF) != 0 || (l->bg0vofs & 0x1FF) != 0) return false;
+    uint32_t mapBase = (uint32_t) ((l->bg0cnt >> 8) & 31) * 0x800u;
+    if (mapBase + (uint32_t) (BATTLE_TOP_SCENE_H / 8) * 64u > 0x10000u) return false;
+    const uint8_t* vram = (const uint8_t*) gba->video.vram;
+    bool any = false;
+    for (int ty = 0; ty < BATTLE_TOP_SCENE_H / 8; ty++) {
+        uint32_t row = mapBase + (uint32_t) (ty * 32) * 2u;
+        for (int tx = 0; tx < 30; tx++) {
+            uint16_t entry = (uint16_t) (vram[row + (uint32_t) tx * 2u] | (vram[row + (uint32_t) tx * 2u + 1u] << 8));
+            if ((entry & 0x3FFu) == 0) continue;
+            if (ty < YESNO_TY_MIN || tx < YESNO_TX_MIN || tx > YESNO_TX_MAX) return false;
+            any = true;
+        }
+    }
+    return any;
+}
+
 static void follow_scanline(struct GBAVideoRenderer* renderer, int y) {
     struct Follow* f = &g_follow;
+    bool mask = false;
     if (y >= 0 && y < LINES) {
         const uint16_t* io = f->gba->memory.io;
         struct Line* l = &f->lines[y];
@@ -97,9 +131,23 @@ static void follow_scanline(struct GBAVideoRenderer* renderer, int y) {
             l->arthofs[b] = io[(REG_BG1HOFS >> 1) + b * 2];
             l->artvofs[b] = io[(REG_BG1VOFS >> 1) + b * 2];
         }
+        if (y == YESNO_Y_MIN) {
+            f->frameMaskBg0 = f->maskYesNo && bg0_has_only_yesno(f->gba, l);
+        }
+        if (y >= YESNO_Y_MIN && y < BATTLE_TOP_SCENE_H) {
+            mask = f->frameMaskBg0 && (l->dispcnt & 7) == 0 && l->bg3cnt == BATTLE_TOP_BG3CNT;
+        }
+        if (mask != f->lineMasked[y]) {
+            struct GBAVideoSoftwareRenderer* sw = (struct GBAVideoSoftwareRenderer*) renderer;
+            sw->scanlineDirty[y >> 5] |= 1U << (y & 0x1F);
+            f->lineMasked[y] = mask;
+        }
         if (y == LINES - 1) f->frames++;
     }
+    bool saved = renderer->disableBG[0];
+    if (mask) renderer->disableBG[0] = true;
     f->next(renderer, y);
+    renderer->disableBG[0] = saved;
 }
 
 void battle_top_attach(struct mCore* core) {
@@ -240,6 +288,12 @@ static bool terrain_update(const uint8_t* live) {
 
 void battle_top_restart(void) {
     g_terrain.valid = false;
+    g_follow.frameMaskBg0 = false;
+}
+
+void battle_top_set_mask_yesno(bool on) {
+    g_follow.maskYesNo = on;
+    if (!on) g_follow.frameMaskBg0 = false;
 }
 
 /* ---- the platforms' area, kept between frames ----------------------------------------- */
