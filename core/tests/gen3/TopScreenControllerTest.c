@@ -544,3 +544,27 @@ TEST(titleSequenceAndMainMenuWidenWithoutSnapping) {
 	TopScreenController_apply(&controller);
 	ASSERT_EQ_STR("titleTop(0) size(240x160)", log_joined(&log_));
 }
+
+/* Not in the Kotlin: the Help System (edge-extended, 284 wide) closing back to a battle. The battle's scene is asked
+ * for at once, its split only after SplitGate_ON_FRAMES loops: the widened picture stays meanwhile, never the whole
+ * 240x160 frame with the battle's windows in it, then the split takes over in one step. */
+TEST(aBattleComingBackKeepsTheWidenedTopUntilItsSplit) {
+	setUp();
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_title(&requests, TitleTop_EDGE_EXTEND_MODE));
+	TopScreenController_apply(&controller);
+	ASSERT_EQ_STR("titleTop(4) size(284x160)", log_joined(&log_));
+
+	for (int i = 1; i < SplitGate_ON_FRAMES; ++i) {
+		log_.size = 0;
+		TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, false));
+		TopScreenController_apply(&controller);
+		ASSERT_EQ_STR("", log_joined(&log_)); /* still edge-extended: no titleTop(0), no 240x160 */
+	}
+
+	log_.size = 0;
+	TopScreenController_step(&controller, Gen3Frontend_TopRequests_ofBattle(&requests, true, &menus, false));
+	TopScreenController_apply(&controller);
+	ASSERT_EQ_STR("battleTop(4,108,-46) split(112,48) size(284x160) aspect(ORIGINAL) titleTop(0) size(284x160)",
+	              log_joined(&log_));
+}

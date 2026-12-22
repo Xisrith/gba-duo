@@ -103,8 +103,15 @@ static void applyTitle(struct TopScreenController* c) {
 	if (!core->setTitleTop) {
 		return;
 	}
-	int32_t wanted = (c->holdApplied || c->mirrorApplied || c->splitApplied != SplitGate_NONE) ? TitleTop_NONE
-	                                                                                          : c->titleMode;
+	bool covered = c->holdApplied || c->mirrorApplied || c->splitApplied != SplitGate_NONE;
+	int32_t wanted = covered ? TitleTop_NONE : c->titleMode;
+	/* A battle's split on its way in (asked for, the gate not yet steady: the Help System or a menu closing back to a
+	 * battle, a transition's last frame): the widened picture stays until the split takes over, instead of the whole
+	 * 240x160 frame, the battle's own windows in it, for the gate's loops. */
+	bool splitComing = c->splitGate.band == SplitGate_NONE && c->splitGate.candidate != SplitGate_NONE;
+	if (!covered && wanted == TitleTop_NONE && splitComing) {
+		wanted = c->titleModeApplied;
+	}
 	if (wanted == c->titleModeApplied) {
 		return;
 	}
