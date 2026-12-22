@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+struct PartyReleaseRs;
+
 /**
  * Where the party menu (pret party_menu.c) lives in one ROM release: its RAM state and its art, from the pret symbol
  * files of that exact release (pokefirered_rev1 / pokeleafgreen_rev1 / pokeemerald). Each value was checked in a
@@ -104,6 +106,34 @@ struct PartyRelease {
 	 */
 	const int64_t* preGameCb2s;
 	int32_t preGameCb2sSize;
+	/**
+	 * Ruby / Sapphire's party menu, an older design drawn another way (party/PartyScreenRs.h); NULL for FR / LG /
+	 * Emerald. Of the fields above, Ruby and Sapphire have the RAM ones, bgGfx / bgPal / bgTilemap (gPartyMenuMisc_*),
+	 * status*, heldItem*, the icon and species tables, eggNickname and preGameCb2s; the rest are 0.
+	 */
+	const struct PartyReleaseRs* rs;
+};
+
+/**
+ * What Ruby / Sapphire's party menu draws from besides (gba-duo-research pret/rs-party-menus.md D): its slot boxes are
+ * tile maps on BG3 coloured by their whole palette bank, "Lv", the gender signs, the status and the HP bar BG0 tiles,
+ * the name, level and HP sprites in the small font (font 4).
+ */
+struct PartyReleaseRs {
+	/** The first (big) slot's box, 11 x 7 tile numbers into bgGfx; the other slots' (19 x 3), filled and empty. */
+	int64_t slotMain;
+	int64_t slotWide;
+	int64_t slotWideEmpty;
+	/** gPartyMenuHpBar_Gfx (LZ77, 12 tiles at BG0 tile 0x100): the bar 0..8 pixels full, "HP", its end. */
+	int64_t hpBarGfx;
+	/** gPartyMenuOrderText_Gfx (LZ77, 128 tiles at BG0 tile 0x10C): "Lv" at 0x14C, the male sign 0x14E, female 0x150. */
+	int64_t orderTextGfx;
+	/** Font 4: gFont4LatinGlyphs (4bpp 8x8 tiles), sFontType1Map (a character's upper and lower tile), sFont4Widths. */
+	int64_t font4Glyphs;
+	int64_t font4Map;
+	int64_t font4Widths;
+	/** gFontDefaultPalette: the sprites' text, white (15) with a dark shadow (1). */
+	int64_t fontPalette;
 };
 
 /* ---- companion object ---- */
@@ -111,6 +141,8 @@ struct PartyRelease {
 extern const struct PartyRelease PartyRelease_FIRERED_11;
 extern const struct PartyRelease PartyRelease_LEAFGREEN_11;
 extern const struct PartyRelease PartyRelease_EMERALD;
+extern const struct PartyRelease PartyRelease_RUBY_12;
+extern const struct PartyRelease PartyRelease_SAPPHIRE_12;
 
 /** By the game's name in [com.khumam.gbaduo.gen3.Gen3Game.name]; null: no rebuilt party menu (the mirror).
  * C: NULL for null. */

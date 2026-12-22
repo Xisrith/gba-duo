@@ -20,6 +20,8 @@
 #define PartyArt_SPRITE_COORDS 8
 #define PartyArt_ACTION_STRINGS 27
 
+struct PartyArtRs;
+
 /* A species' icon: Pair<ByteArray, IntArray>, the tiles (a view on the ROM) and the palette. */
 struct PartyArt_Icon {
 	struct ByteArray first;
@@ -91,6 +93,31 @@ struct PartyArt {
 	int32_t normalSpacing;
 	/** FONT_NORMAL's own colours (fg, bg, shadow): what the message prints in. */
 	int32_t normalColors[3];
+	/** Ruby / Sapphire's own art (PartyRelease.rs); NULL for the other releases. */
+	struct PartyArtRs* rs;
+};
+
+/* C: the sizes of PartyArtRs' arrays. */
+#define PartyArtRs_SLOT_MAIN (11 * 7)
+#define PartyArtRs_SLOT_WIDE (19 * 3)
+#define PartyArtRs_FONT4_TILES 220
+#define PartyArtRs_FONT4_CHARS 0xF7
+
+/**
+ * Ruby / Sapphire's party menu art besides what [PartyArt] holds (PartyReleaseRs): the slot boxes' tile numbers, the
+ * HP bar's and the order text's BG0 tiles (4bpp, decompressed), the small font (its 4bpp tiles, each character's lower
+ * tile, the tiles' widths: views on the ROM) and the sprites' text palette.
+ */
+struct PartyArtRs {
+	int32_t slotMain[PartyArtRs_SLOT_MAIN];
+	int32_t slotWide[PartyArtRs_SLOT_WIDE];
+	int32_t slotWideEmpty[PartyArtRs_SLOT_WIDE];
+	struct ByteArray hpBar;
+	struct ByteArray orderText;
+	struct ByteArray font4Glyphs;
+	struct ByteArray font4Map;
+	struct ByteArray font4Widths;
+	int32_t fontPalette[16];
 };
 
 /** A species' icon (2 frames of 32x32, 4bpp) and its palette (BGR555); null if the ROM doesn't have it.

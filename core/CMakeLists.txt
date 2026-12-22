@@ -161,6 +161,7 @@ set(DUO_GEN3_SOURCES
     gen3/party/PartyArt.c
     gen3/party/PartyState.c
     gen3/party/PartyScreenBuilder.c
+    gen3/party/PartyScreenRs.c
     gen3/party/PartyScreen.c
     # step F (Gen3Frontend.c and Snapshot.c started in steps A and B)
     gen3/Snapshot.c

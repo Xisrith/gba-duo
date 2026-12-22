@@ -143,7 +143,13 @@ void PartyReader_init(struct PartyReader* r, const struct PartyRelease* release,
 	r->art = art;
 	r->game = game;
 	r->saveBlock2Ptr = saveBlock2Ptr;
+	r->saveBlock2Fixed = game->ui && game->ui->saveBlock2Fixed;
 	r->gMain = game->gMain;
+}
+
+/* SaveBlock2: where gSaveBlock2Ptr points, or Ruby / Sapphire's own at its fixed place. */
+static int64_t saveBlock2(const struct PartyReader* r, const struct Gen3Mem* s) {
+	return r->saveBlock2Fixed ? r->saveBlock2Ptr : u32(s, r->saveBlock2Ptr);
 }
 
 int64_t PartyReader_frame(const struct PartyReader* r, const struct Gen3Mem* snapshot) {
@@ -303,7 +309,7 @@ bool PartyReader_read(const struct PartyReader* r, const struct Gen3Mem* snapsho
 	out->idle = false;
 	// Under a popup the prompt is the game's own window (gen3/popup prints it into the box).
 	if (popup) {
-		int32_t frameType = (u16(s, u32(s, r->saveBlock2Ptr) + OPTIONS) >> 3) & 0x1F;
+		int32_t frameType = (u16(s, saveBlock2(r, s) + OPTIONS) >> 3) & 0x1F;
 		out->cancelBall = (struct SpriteView) { PartyReader_CANCEL_BALL_X - 16, PartyReader_CANCEL_BALL_Y - 16,
 			                                    cursor == PartyReader_SLOT_CANCEL ? 1 : 0, true };
 		out->promptSize = 0; /* emptyList() */
@@ -330,7 +336,7 @@ bool PartyReader_read(const struct PartyReader* r, const struct Gen3Mem* snapsho
 	}
 	out->cancelBall = (struct SpriteView) { PartyReader_CANCEL_BALL_X - 16, PartyReader_CANCEL_BALL_Y - 16,
 		                                    cursor == PartyReader_SLOT_CANCEL ? 1 : 0, true };
-	out->frameType = (u16(s, u32(s, r->saveBlock2Ptr) + OPTIONS) >> 3) & 0x1F;
+	out->frameType = (u16(s, saveBlock2(r, s) + OPTIONS) >> 3) & 0x1F;
 	out->promptBox = false;
 	return true;
 }
@@ -372,7 +378,7 @@ bool PartyReader_readIdle(const struct PartyReader* r, const struct Gen3Mem* sna
 		slot->status = defaultStatus(art, i, &m);
 		slot->hasStatus = true;
 	}
-	int32_t frameType = (u16(s, u32(s, r->saveBlock2Ptr) + OPTIONS) >> 3) & 0x1F;
+	int32_t frameType = (u16(s, saveBlock2(r, s) + OPTIONS) >> 3) & 0x1F;
 	out->cursor = PartyReader_NO_CURSOR;
 	out->promptSize = 0;
 	out->cancelBall = (struct SpriteView) { 0, 0, 0, false };

@@ -67,6 +67,16 @@ TEST(fadesAsTheGameRunsThem) {
 	ASSERT_FADE(15, true, snap(0, 0x80000000LL | (29LL << 6), 0x100, 0x1234, false)); // in from white
 }
 
+TEST(rubyAndSapphiresHardwareFade) {
+	// BeginHardwarePaletteFade(0xFF, 0, 16, 0, 1) (the summary screen fading in, the battle's way back from a menu):
+	// mode 2 in the u32 at +8, BLDCNT 0xFF (darken) at +0, y the BLDY level counting down; palette RAM as it is.
+	ASSERT_FADE(16, false, snap(0xFF, 0x80000000LL | (16LL << 6), 0x200, 0x1234, true));
+	ASSERT_FADE(9, false, snap(0xFF, 0x80000000LL | (9LL << 6), 0x200, 0x1234, true));
+	ASSERT_FADE(0, false, snap(0xFF, 0x80000000LL, 0x200, 0x1234, true)); // done: clear
+	ASSERT_FADE(5, true, snap(0xBF, 0x80000000LL | (5LL << 6), 0x200, 0x1234, true)); // BLDCNT brighten: white
+	ASSERT_FADE(0, false, snap(0xFF, 9LL << 6, 0x200, 0x1234, true)); // no longer active: the fields left as they were
+}
+
 static int32_t ones(void* context, int32_t i) {
 	(void) context;
 	(void) i;

@@ -4,6 +4,7 @@
 
 #include "Gen3Assets.h"
 #include "kotlin.h"
+#include "party/PartyScreenRs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,6 +134,9 @@ static void sprite(struct PartyScreenBuilder* b, const struct SpriteView* s, str
 static int32_t drawTile(struct ByteArray tiles, int32_t tile, bool hflip, bool vflip, int32_t x, int32_t y);
 
 const uint32_t* PartyScreenBuilder_build(struct PartyScreenBuilder* b, const struct PartyView* view) {
+	if (b->art->rs) {
+		return PartyScreenRs_build(b, view); // Ruby / Sapphire's party menu, another design
+	}
 	drawBackground(b);
 	if (view->idle) {
 		eraseCancelPill(b);
@@ -192,6 +196,9 @@ struct Bounds {
 static struct Bounds spriteBounds(struct ByteArray tiles, int32_t w, int32_t h, int32_t tile);
 
 const uint32_t* PartyScreenBuilder_placeholder(struct PartyScreenBuilder* b, bool ball) {
+	if (b->art->rs) {
+		return PartyScreenRs_placeholder(b); // Ruby / Sapphire: no Poké Ball sprite, the background alone
+	}
 	uint32_t* pixels = b->pixels;
 	int32_t w = b->width;
 	int32_t h = b->height;
