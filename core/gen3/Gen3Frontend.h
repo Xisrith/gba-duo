@@ -47,7 +47,7 @@ const struct TopRequest* Gen3Frontend_TopRequests_title(const struct Gen3Fronten
 const struct TopRequest* Gen3Frontend_TopRequests_whole(const struct Gen3Frontend_TopRequests* requests);
 
 /**
- * The Gen III frontend (FireRed, LeafGreen, Emerald; Ruby and Sapphire's battle band): in a battle the top screen shows
+ * The Gen III frontend (FireRed, LeafGreen, Emerald, Ruby, Sapphire): in a battle the top screen shows
  * the scene and the bottom screen the battle's windows rebuilt from the ROM's art; the Bag and the party on the bottom
  * screen while the top holds its picture; the idle party outside them ([Gen3Bottom]). The top screen fits the game at
  * its own pixel size ([TopFit.FIT_HEIGHT]), the size the bottom screen's pixels match.

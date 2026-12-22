@@ -37,8 +37,6 @@ struct BattleWindows {
 	struct BandWindow messageBeside;
 	struct BandWindow messageAlone;
 	struct BandWindow actions;
-	struct BandWindow moves;
-	struct BandWindow moveInfo;
 };
 
 extern const struct BattleWindows BattleWindows_FRLG;
@@ -69,10 +67,6 @@ struct WindowDraw {
 	int32_t top;
 	int32_t right;
 	int32_t bottom;
-	/** The frame and contents come from the command screen's band (not the current screen's). */
-	bool fromCommands; /* default false */
-	/** Dimmed toward the backdrop: the commands waiting while the battle talks. */
-	bool dimmed; /* default false */
 };
 
 int32_t WindowDraw_insideLeft(const struct WindowDraw* d);
@@ -127,19 +121,5 @@ void Gen3BattleLayout_cellsFor(const struct BattleWindows* windows, int32_t widt
 void Gen3BattleLayout_yesNoCells(const struct BattleWindows* windows, struct Box out[2]);
 /** Two stacked full-width Yes/No buttons for a target layout size (240x180 or 213x160). */
 void Gen3BattleLayout_yesNoCellsFor(const struct BattleWindows* windows, int32_t width, int32_t height, struct Box out[2]);
-
-/* The most windows live gives (each mode gives 2). */
-#define Gen3BattleLayout_LIVE_MAX 2
-
-/**
- * Ruby / Sapphire (their art isn't mapped): the game's own windows as it drew them, in their frames, the text box
- * as tall as the game's across the top and the menu below it (the commands dimmed while the battle talks).
- * C: the List into out (Gen3BattleLayout_LIVE_MAX of room); returns its size.
- */
-int32_t Gen3BattleLayout_live(enum BattleMode mode, const struct BattleWindows* windows,
-                              struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]);
-/** Ruby / Sapphire live windows for a target layout size (240x180 or 213x160). */
-int32_t Gen3BattleLayout_liveFor(enum BattleMode mode, const struct BattleWindows* windows, int32_t width,
-                                 int32_t height, struct WindowDraw out[Gen3BattleLayout_LIVE_MAX]);
 
 #endif

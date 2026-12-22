@@ -39,7 +39,7 @@ struct Gen3Game {
 	int64_t execFlags;
 	int64_t actionCursor;
 	int64_t moveCursor;
-	/** gBattleCommunication (RAM): [0] MULTIUSE_STATE, [1] CURSOR_POSITION (0 YES, 1 NO); 0 when not mapped (R/S). */
+	/** gBattleCommunication (RAM): [0] MULTIUSE_STATE, [1] CURSOR_POSITION (0 YES, 1 NO). */
 	int64_t battleCommunication;
 	/** gMultiUsePlayerCursor (RAM): Emerald's CONTROLLER_YESNOBOX cursor (0 YES, 1 NO); 0 elsewhere. */
 	int64_t yesNoCursor;
@@ -50,19 +50,19 @@ struct Gen3Game {
 	int64_t battleMoves;
 	/** Where the battle's windows sit in the frame's bottom 48 rows (measured from the game's own pixels). */
 	const struct BattleWindows* windows; /* default BattleWindows.FRLG */
-	/** The battle UI's art in the ROM, for drawing it from the game's own assets; null: not mapped yet (R/S). */
+	/** The battle UI's art in the ROM, for drawing it from the game's own assets; null: none. */
 	const struct Gen3UiAddresses* ui;
 	/** The full-screen menus the bottom screen mirrors (the Bag, the party); null: none. */
 	const struct Gen3Menus* menus;
-	/** Where the level-up stat window's state lives; null: not mapped (R/S). */
+	/** Where the level-up stat window's state lives; null: none. */
 	const struct Gen3LevelUp* levelUp;
-	/** How the top screen widens the battle scene with its background; null: it is not widened (R/S). */
+	/** How the top screen widens the battle scene with its background; null: it is not widened. */
 	const struct BattleTop* battleTop;
-	/** Overworld-to-battle transition addresses (gTasks, Task_BattleTransition, gBattleTypeFlags); null: none (R/S). */
+	/** Overworld-to-battle transition addresses (gTasks, Task_BattleTransition, gBattleTypeFlags); null: none. */
 	const struct Gen3BattleTransition* battleTransition;
-	/** How the top screen widens the overworld to 284x160 (native overworld_top.c); null: not widened (R/S). */
+	/** How the top screen widens the overworld to 284x160 (native overworld_top.c); null: not widened. */
 	const struct OverworldTop* overworldTop;
-	/** Title screen and Main Menu callbacks for the widened 284x160 top screen; null: not widened (R/S). */
+	/** Title screen and Main Menu callbacks for the widened 284x160 top screen; null: not widened. */
 	const struct TitleTop* titleTop;
 };
 

@@ -30,9 +30,6 @@ static void initial(struct Gen3Bottom* p) {
 	p->surfaceHeight = 0;
 	p->redraw = true;
 	p->target = NULL;
-	p->hasBand = false;
-	p->bandRows = 0;
-	p->hasMode = false;
 	p->clear = false;
 	p->scale = 1;
 	p->holding = false;
@@ -50,7 +47,6 @@ static void initial(struct Gen3Bottom* p) {
 	p->fadeShown = MenuFade_CLEAR;
 	p->darkGap = 0;
 	BattleTransition_init(&p->battleTransition);
-	p->hasMenuCopy = false;
 }
 
 bool Gen3Bottom_init(struct Gen3Bottom* p, const struct Gen3Battle* battle, const struct Gen3Mem* rom) {
@@ -103,7 +99,7 @@ void Gen3Bottom_resize(struct Gen3Bottom* p, int32_t widthPx, int32_t heightPx, 
 }
 
 static void renderFromAssets(struct Gen3Bottom* p, const struct Gen3Battle* battle, const struct Gen3Mem* buffer);
-static void renderLive(struct Gen3Bottom* p, const struct Gen3Mem* buffer);
+static void present(struct Gen3Bottom* p, bool hasBackdrop, uint32_t backdrop, struct MenuFade fade);
 
 void Gen3Bottom_frame(struct Gen3Bottom* p, const struct BottomTarget* target) {
 	p->target = target;
@@ -114,8 +110,11 @@ void Gen3Bottom_frame(struct Gen3Bottom* p, const struct BottomTarget* target) {
 	}
 	if (b->assets) {
 		renderFromAssets(p, b, buffer);
-	} else {
-		renderLive(p, buffer);
+	} else if (p->redraw || !p->clear) {
+		// A ROM whose battle art could not be read (not one of the releases' own): the bottom screen black.
+		present(p, false, 0, MenuFade_CLEAR);
+		p->redraw = false;
+		p->clear = true;
 	}
 }
 
@@ -145,15 +144,8 @@ static void paintWithTransition(void* paintContext, PartyScreen_Block* block, vo
 static void blit(const struct Canvas* c, const uint32_t* b, int32_t bw, int32_t bh, int32_t sl, int32_t st, int32_t sr,
                  int32_t sb, int32_t dl, int32_t dt, int32_t dr, int32_t db);
 
-static void copyBand(uint32_t* to, const uint8_t* band, int32_t rows) {
-	int32_t n = Snapshot_BAND_WIDTH * rows;
-	for (int32_t i = 0; i < n; ++i) {
-		const uint8_t* px = band + (size_t) i * 4;
-		to[i] = (uint32_t) px[3] << 24 | (uint32_t) px[0] << 16 | (uint32_t) px[1] << 8 | px[2];
-	}
-}
 
-// ---- From the game's own art, preloaded (FR / LG / Emerald) ------------------------------------------------
+// ---- From the game's own art, preloaded ------------------------------------------------------------------
 
 static bool bandStatesEqual(bool hasA, const struct BandState* a, bool hasB, const struct BandState* b) {
 	if (!hasA || !hasB) {
@@ -175,7 +167,6 @@ static struct MenuFade fadeOf(const struct Gen3Battle* battle, const struct Gen3
 }
 
 static void drawState(struct Gen3Bottom* p, bool hasState, const struct BandState* state, struct MenuFade fade);
-static void present(struct Gen3Bottom* p, bool hasBackdrop, uint32_t backdrop, struct MenuFade fade);
 
 static void renderFromAssets(struct Gen3Bottom* p, const struct Gen3Battle* battle, const struct Gen3Mem* buffer) {
 	if (p->builderFor != battle) {
@@ -409,45 +400,6 @@ static void present(struct Gen3Bottom* p, bool hasBackdrop, uint32_t backdrop, s
 	p->target->draw(p->target->self, presentBlock, &d);
 }
 
-// ---- From the game's live pixels (Ruby / Sapphire until their art is mapped) ------------------------------
-
-static void takeBand(struct Gen3Bottom* p, const struct Gen3Mem* slot);
-static void keepMenuCopy(struct Gen3Bottom* p);
-
-static void renderLive(struct Gen3Bottom* p, const struct Gen3Mem* buffer) {
-	bool fresh = false;
-	if (buffer) {
-		takeBand(p, buffer);
-		p->hasMode = Gen3Battle_mode(p->battle, buffer, &p->mode);
-		keepMenuCopy(p);
-		fresh = true;
-	}
-	const struct Gen3Game* game = p->battle->game;
-	bool showing = p->bandRows >= BandWindow_BAND_ROWS && p->hasBand && p->hasMode;
-	if (!fresh && !p->redraw) {
-		return;
-	}
-	if (!showing && p->clear && !p->redraw) {
-		return;
-	}
-	bool hasBackdrop = false;
-	uint32_t backdrop = 0;
-	if (showing) {
-		memcpy(p->liveBand, p->band, sizeof(p->liveBand));
-		backdrop = p->liveBand[0];
-		hasBackdrop = true;
-		struct BattleScreen* s = screenFor(p, game->windows);
-		const uint32_t* picture =
-			BattleScreen_composeLive(s, p->mode, backdrop, p->liveBand, p->hasMenuCopy ? p->menuCopy : NULL);
-		p->screenWidth = s->width;
-		p->screenHeight = s->height;
-		memcpy(p->screenBitmap, picture, (size_t) (s->width * s->height) * sizeof(uint32_t));
-	}
-	present(p, hasBackdrop, backdrop, MenuFade_CLEAR);
-	p->redraw = false;
-	p->clear = !showing;
-}
-
 static void blit(const struct Canvas* c, const uint32_t* b, int32_t bw, int32_t bh, int32_t sl, int32_t st, int32_t sr,
                  int32_t sb, int32_t dl, int32_t dt, int32_t dr, int32_t db) {
 	if (sr <= sl || sb <= st || dr <= dl || db <= dt) {
@@ -458,26 +410,3 @@ static void blit(const struct Canvas* c, const uint32_t* b, int32_t bw, int32_t 
 	Canvas_drawBitmap(c, b, bw, bh, sl, st, sl + w, st + h, dl, dt);
 }
 
-static void keepMenuCopy(struct Gen3Bottom* p) {
-	if (p->bandRows < BandWindow_BAND_ROWS || !p->hasBand) {
-		p->hasMenuCopy = false;
-		return;
-	}
-	if (!p->hasMode || p->mode != BattleMode_ACTION) {
-		return;
-	}
-	p->hasMenuCopy = true;
-	memcpy(p->menuCopy, p->band, sizeof(p->menuCopy));
-}
-
-static void takeBand(struct Gen3Bottom* p, const struct Gen3Mem* slot) {
-	int32_t rows = slot->bandRows > Snapshot_BAND_MAX_ROWS ? Snapshot_BAND_MAX_ROWS : (int32_t) slot->bandRows;
-	p->bandRows = rows;
-	if (rows == 0) {
-		return;
-	}
-	p->hasBand = true;
-	if (slot->band) {
-		copyBand(p->band, slot->band, rows);
-	}
-}

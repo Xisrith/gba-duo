@@ -52,14 +52,6 @@ const uint32_t* BattleScreen_compose(struct BattleScreen* screen, const struct B
                                      const uint32_t* band, const uint32_t* commands, struct BattleBandBuilder* builder,
                                      const struct BandState* prompt);
 
-/**
- * Ruby / Sapphire: the game's own windows from [band] ([commands]: the command screen's band as the game last drew
- * it, null when there is none: that window is left out), each inside as the game drew it.
- * C: commands NULL for null.
- */
-const uint32_t* BattleScreen_composeLive(struct BattleScreen* screen, enum BattleMode mode, uint32_t backdrop,
-                                         const uint32_t* band, const uint32_t* commands);
-
 /* ---- companion object ---- */
 
 /** How far the waiting commands fade toward the backdrop (0..16, BlendPalette's coefficient). */

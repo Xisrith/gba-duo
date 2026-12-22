@@ -4,9 +4,9 @@ The libretro core of the GBADuo rewrite ([docs/rewrite-spec.md](../docs/rewrite-
 behind `retro_*`, built per target with everything fixed at compile time.
 
 Milestone 3: the core runs the Gen III frontend (the old app's Kotlin translated to C, [gen3/README.md](gen3/README.md))
-inside `retro_run`. For FireRed, LeafGreen and Emerald the bottom canvas shows the battle's windows, the level-up
-window, the Bag, the party menu and the idle party rebuilt from the game's own art; for Ruby and Sapphire the battle
-band from the game's pixels; for any other game it is black. The frontend asks `core/emu` for the battle split, the
+inside `retro_run`. For FireRed, LeafGreen, Emerald, Ruby and Sapphire the bottom canvas shows the battle's windows,
+the level-up window and the idle party rebuilt from the game's own art (Ruby and Sapphire's party menu, an older
+design, as they draw it: `gen3/party/PartyScreenRs.c`); for any other game it is black. The frontend asks `core/emu` for the battle split, the
 widened battle picture, the mirror and the hold through the old app's `TopScreenController`.
 
 Run every command from `core/`, in PowerShell. Build output goes to `core/build/<preset>/`.
@@ -105,8 +105,8 @@ frame's top. The Kotlin's steadiness counts snapshots, which arrived about once 
 (two snapshots for a new screen, three loops for the split to end) are the same in frames.
 
 Without a bottom screen (`RUNTIME` with no sizes yet, a 0x0 bottom canvas, or no callback) steps 2, 4 and 5 do not run.
-Everything the frontend needs is allocated in `retro_load_game` (about 13.5 MB for FireRed or Emerald, 4.8 MB for Ruby
-or Sapphire, nothing for any other game) and freed in `retro_unload_game`; nothing is allocated in between (measured
+Everything the frontend needs is allocated in `retro_load_game` (about 13.5 MB for FireRed, Emerald, Ruby or Sapphire,
+nothing for any other game) and freed in `retro_unload_game`; nothing is allocated in between (measured
 with the counting build below). At `retro_unload_game` the core logs one info line, `stats: ...`: how many
 `retro_run`, their average and longest time, the bottom painting's average and longest time, how often the painter drew
 and how many new bottom pictures went out.
@@ -146,8 +146,9 @@ picture. FireRed's fixtures (Emerald's have the same names, but `route101_grass`
 | level-up: message, page 1, page 2, the battle's end fade, the idle party (Emerald: 480, 530, 580, 700, 1000 with `200-700/45:A`) | `levelup_ready.ss` | `20:A 50:A 200-2160/45:A` | 1880, 1930, 1980, 2100, 2400 |
 | a trainer's intro | `rival_battle_intro.ss` | | 100 |
 
-Ruby and Sapphire (`Pokemon - Ruby Version (USA, Europe) (Rev 2).gba`): `wild_action_menu`, `wild_move_menu`,
-`wild_battle_intro` show the band. The RG DS Plus's canvases from the two-frame core: `--screens 256x192,256x192`.
+Ruby and Sapphire (`Pokemon - Ruby Version (USA, Europe) (Rev 2).gba`): `wild_action_menu` (Birch's first battle),
+`wild_move_menu`, `wild_battle_intro`, `route101_grass` (the idle party; START: the Bag, the party, the summary) and
+`levelup_ready` (the foe at 2 HP: `20:A 50:A 200-1100/45:A`, page 1 at frame 850 in Ruby, 990 in Sapphire). The RG DS Plus's canvases from the two-frame core: `--screens 256x192,256x192`.
 
 ### duo-run
 
@@ -222,8 +223,8 @@ The top picture, made in `core/emu` as the frontend asks:
 | When | Size | Contents |
 |---|---|---|
 | nothing asked (no battle scene, no menu, or no bottom screen) | 240x160 | the game's frame |
-| a Gen III battle's scene (FireRed, LeafGreen, Emerald) | 284x160 | the scene (the frame's rows 0..111) with its background drawn on around it; a top canvas narrower than 284 shows its middle columns (256x160 on a 256-wide canvas) |
-| a battle split without the widened look (Ruby, Sapphire; `DUO_BATTLE_WIDE` 0) | 240x112 | the frame's rows above the split |
+| a Gen III battle's scene (FireRed, LeafGreen, Emerald, Ruby, Sapphire) | 284x160 | the scene (the frame's rows 0..111) with its background drawn on around it; a top canvas narrower than 284 shows its middle columns (256x160 on a 256-wide canvas) |
+| a battle split without the widened look (`DUO_BATTLE_WIDE` 0) | 240x112 | the frame's rows above the split |
 | held (a menu on its way in or out, the level-up window), or mirrored (the Bag, the party) | as it was | the picture as it was when the hold began, or the kept picture from before the fade |
 
 The bottom canvas: the frontend's picture, in game pixels. The Gen III layouts are 213x160, centred on a larger canvas
